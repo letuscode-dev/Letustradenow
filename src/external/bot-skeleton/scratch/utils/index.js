@@ -8,42 +8,13 @@ import { error_message_map } from '../../utils/error-config';
 import { saveWorkspaceToRecent } from '../../utils/local-storage';
 import { observer as globalObserver } from '../../utils/observer';
 import { removeLimitedBlocks } from '../../utils/workspace';
+import { isInPurchaseConditions, isPurchaseSubstituteBlock, PURCHASE_SUBSTITUTE_BLOCK_TYPES } from '../../utils/purchase-blocks';
 import BlockConversion from '../backward-compatibility';
 import DBotStore from '../dbot-store';
 import { saveAs } from '../shared';
 import { evaluateExpression } from './evaluate-expression';
 
 export { evaluateExpression };
-
-const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
-    'purchase',
-    'override_contract_type_purchase',
-    'apollo_purchase',
-    'apollo_purchase2',
-    'rise_fall_hedge_purchase',
-    'over_under_switch_purchase',
-    'mirror_bot_run',
-    'last_tick_digit_differ_purchase',
-    'first_decimal_digit_differ_purchase',
-];
-
-const isPurchaseSubstituteBlock = block => PURCHASE_SUBSTITUTE_BLOCK_TYPES.includes(block?.type);
-
-const isInPurchaseConditions = block => {
-    if (block?.type === 'before_purchase' || block?.isDescendantOf?.('before_purchase')) {
-        return true;
-    }
-
-    let parent_block = block?.getParent?.();
-    while (parent_block) {
-        if (parent_block.type === 'before_purchase') {
-            return true;
-        }
-        parent_block = parent_block.getParent?.();
-    }
-
-    return false;
-};
 
 const isRequiredBlockPresent = (workspace, required_block_type) => {
     return workspace.getAllBlocks().some(block => {
@@ -578,7 +549,7 @@ const getDisabledBlocks = required_blocks_check => {
     const required_block_types = [
         getSelectedTradeType(workspace),
         ...config().mandatoryMainBlocks,
-        'override_contract_type_purchase',
+        ...PURCHASE_SUBSTITUTE_BLOCK_TYPES,
     ];
     const disabled_block_types = new Set(
         workspace
@@ -587,14 +558,13 @@ const getDisabledBlocks = required_blocks_check => {
                 block =>
                     required_block_types.includes(block.type) &&
                     block.disabled &&
-                    (block.type !== 'override_contract_type_purchase' || isInPurchaseConditions(block))
+                    (!isPurchaseSubstituteBlock(block) || isInPurchaseConditions(block))
             )
             .map(block => block.type)
     );
     const mandatory_blocks = [
         'before_purchase',
-        'purchase',
-        'override_contract_type_purchase',
+        ...PURCHASE_SUBSTITUTE_BLOCK_TYPES,
         'trade_definition',
         'trade_definition_tradeoptions',
     ];
@@ -612,7 +582,8 @@ const throwNewErrorMessage = (error_blocks, key) => {
         else if (key === 'missing' && block) globalObserver.emit('ui.log.error', error_message_map?.()?.[block]?.[key]);
         else if (key === 'disabled' && block) {
             let parent_block_error = false;
-            const parent_error_message = error_message_map?.()?.[block.type]?.[key];
+            const parent_error_message = error_message_map?.()?.[block.type]?.[key] ||
+                (isPurchaseSubstituteBlock(block) ? error_message_map?.()?.purchase?.[key] : undefined);
             if (block.disabled && parent_error_message) {
                 globalObserver.emit('ui.log.error', parent_error_message);
                 parent_block_error = true;

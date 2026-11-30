@@ -27,4 +27,14 @@ describe('Over/Under switch workspace', () => {
         window.Blockly = { derivWorkspace: { getAllBlocks: () => blocks } };
         expect(hasAllRequiredBlocks()).toBe(true);
     });
+    it('recognizes the Even/Odd bot only inside purchase conditions', () => {
+        const blocks = [
+            { type: 'trade_definition_tradeoptions' }, { type: 'trade_definition' }, { type: 'before_purchase' },
+            { type: 'even_odd_multiple_run', isDescendantOf: type => type === 'before_purchase' },
+        ];
+        window.Blockly = { derivWorkspace: { getAllBlocks: () => blocks } };
+        expect(hasAllRequiredBlocks()).toBe(true);
+        blocks[3].isDescendantOf = () => false;
+        expect(hasAllRequiredBlocks()).toBe(false);
+    });
 });
