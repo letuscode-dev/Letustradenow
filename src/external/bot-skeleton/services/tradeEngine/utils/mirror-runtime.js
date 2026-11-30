@@ -138,7 +138,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         };
         let request;
         try {
-            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}) });
+            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}) });
         } catch (error) {
             request = Promise.reject(error);
         }
@@ -202,10 +202,11 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
 
     const tick = (digit, timestamp, executable = true, symbol = '1HZ75V') => {
         if (!enabled) return;
-        const pattern = strategy.evaluate(detector, digit, risk, symbol, timestamp);
+        const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
+        const pattern = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available);
         if (!pattern) return;
         strategy?.recordEvaluation?.(risk);
-        const signal = { ...pattern, timestamp, symbol,
+        const signal = { ...pattern, timestamp, symbol: pattern.symbol || symbol,
             pattern: strategy?.formatPattern ? strategy.formatPattern(pattern) : `Digit Differs ${pattern.barrier}`,
             status: 'detected' };
         if (strategy?.statistics) signal.market = 'Volatility 75 (1s)';

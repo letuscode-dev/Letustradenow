@@ -16,7 +16,8 @@ export const registerMirrorPurchase = (tracker, signal, response) => {
     const buy = response?.buy;
     const id = contractKey(buy?.contract_id);
     const stake = monetaryValue(buy?.buy_price);
-    if (!id || stake === null || stake <= 0 || !Number.isInteger(signal?.barrier) || signal.barrier < 0 || signal.barrier > 9) {
+    const isParity = ['DIGITEVEN', 'DIGITODD'].includes(signal?.contractType);
+    if (!id || stake === null || stake <= 0 || (!isParity && (!Number.isInteger(signal?.barrier) || signal.barrier < 0 || signal.barrier > 9))) {
         return false;
     }
     if (tracker.active.has(id) || tracker.settled.has(id)) return false;

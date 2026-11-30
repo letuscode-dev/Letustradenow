@@ -150,7 +150,7 @@ export const faq_content = (): TFaqContent[] => [
     },
     {
         title: localize('Do you offer pre-built trading bots on Deriv Bot?'),
-        description: [{ type: 'text', content: localize('Yes. Choose Least Digit Decrease Differs or Alternating Over/Under from Free Bots.') }],
+        description: [{ type: 'text', content: localize('Yes. Choose a bot from Free Bots and configure it in Bot Builder.') }],
         search_id: 'faq-4',
     },
     {
@@ -405,7 +405,7 @@ export const faq_content = (): TFaqContent[] => [
         description: [
             {
                 type: 'text',
-                content: localize('Explore the two available strategies in Free Bots, or use Bot Builder to create your own.'),
+                content: localize('Explore the available strategies in Free Bots, or use Bot Builder to create your own.'),
             },
         ],
         search_id: 'faq-16',

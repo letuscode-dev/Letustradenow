@@ -5,6 +5,8 @@ import { contract as emitContract } from '../utils/broadcast';
 import { createMirrorBotSession } from '../utils/mirror-bot-session';
 import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import { leastDigitDecreaseStrategy } from '../utils/least-digit-decrease';
+import { createEvenOddMultipleStrategy, validateEvenOddSettings, EVEN_ODD_MARKETS } from '../utils/even-odd-multiple';
+import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { formatLeastDigitDecreaseJournal } from '../utils/least-digit-decrease-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
 import {
@@ -441,6 +443,9 @@ const getBotInterface = tradeEngine => {
                 if (strategy === leastDigitDecreaseStrategy) {
                     const notice = formatLeastDigitDecreaseJournal(event, currency);
                     notifyHedge(notice.message, notice.className);
+                } else if (strategy?.formatJournal) {
+                    const notice = strategy.formatJournal(event, currency) || formatTradeEventJournal(event, currency, label);
+                    notifyHedge(notice.message, notice.className);
                 } else notifyHedge(`${label} | ${JSON.stringify(event)}`, 'journal__text');
             },
             onContract: contract => globalObserver.emit('mirror.contract', contract),
@@ -635,6 +640,28 @@ const getBotInterface = tradeEngine => {
             }
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols }, strategy: leastDigitDecreaseStrategy,
                 label: 'Least Digit Decrease Differs' });
+        },
+        runEvenOddMultiple: async (stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit) => {
+            const settings = validateEvenOddSettings({ stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit });
+            const api = api_base.api;
+            const account = api_base.account_info?.loginid || api_base.account_id;
+            if (!api || !account) throw new Error('An authenticated Deriv account is required.');
+            const response = await api.send({ active_symbols: 'brief', contract_type: ['DIGITEVEN', 'DIGITODD'] });
+            if (response?.error) throw new Error(response.error.message || 'Unable to load Even/Odd markets.');
+            if (!Array.isArray(response?.active_symbols)) throw new Error('Invalid active-market response from Deriv.');
+            if (tradeEngine.$scope?.stopped) return;
+            if (api !== api_base.api || account !== (api_base.account_info?.loginid || api_base.account_id)) {
+                throw new Error('The account or connection changed while loading markets. Restart the bot.');
+            }
+            const active = new Set(response.active_symbols.filter(item =>
+                ![true, 1, '1'].includes(item.is_trading_suspended) && ![false, 0, '0'].includes(item.exchange_is_open)
+            ).map(item => item.underlying_symbol || item.symbol));
+            const symbols = EVEN_ODD_MARKETS.filter(symbol => active.has(symbol));
+            if (!symbols.length) throw new Error('No supported Even/Odd Volatility markets are currently available.');
+            if (symbols.length < EVEN_ODD_MARKETS.length) notifyHedge(`Even Odd Multiple 2026 | Scanning ${symbols.length} available markets; ${EVEN_ODD_MARKETS.filter(symbol => !active.has(symbol)).join(', ')} unavailable.`, 'journal__text--warn');
+            const fullSettings = { ...settings, symbols };
+            notifyHedge(`Even Odd Multiple 2026 | STARTING | Markets: ${symbols.join(', ')} | Lookback: ${settings.lookback} | Threshold: ${settings.threshold}%.`, 'journal__text');
+            return runTickDigitBot({ settings: fullSettings, strategy: createEvenOddMultipleStrategy(fullSettings), label: 'Even Odd Multiple 2026' });
         },
         roundOverUnderSwitchValue: value => getRoundedNumber(Number(value), tradeEngine.tradeOptions?.currency),
         validateOverUnderSwitchSettings: (over, under, stake, multiplier, target) => {
