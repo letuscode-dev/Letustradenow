@@ -23,9 +23,10 @@ it('selects the strongest fresh market and trades the opposite parity on its own
     expect(feed(ctx, 'R_10', [1], 104, true)[0]).toMatchObject({ symbol: 'R_10', contractType: 'DIGITEVEN' });
 });
 
-it('requires every market history, ignores historical ticks and avoids stale market decisions', () => {
+it('trades ready markets without waiting for other histories, while ignoring historical and stale ticks', () => {
     const ctx = create();
-    expect(feed(ctx, '1HZ10V', [0, 2, 4, 6], 100, true).every(value => value === null)).toBe(true);
+    expect(feed(ctx, '1HZ10V', [0, 2, 4], 99, true).every(value => value === null)).toBe(true);
+    expect(feed(ctx, '1HZ10V', [6], 100, true)[0]).toMatchObject({ symbol: '1HZ10V', contractType: 'DIGITODD' });
     expect(feed(ctx, 'R_10', [1, 3, 5, 7], 100, false).every(value => value === null)).toBe(true);
     expect(feed(ctx, '1HZ10V', [8], 120, true)[0]).toMatchObject({ symbol: '1HZ10V' });
 });
@@ -91,4 +92,22 @@ it('expands the XML scan limit one market at a time, without advancing while a t
     expect(strategy.evaluate(detector, 2, risk, '1HZ25V', 101, true, true)).toBeNull();
     expect(detector.scanLimit).toBe(2);
     expect(strategy.evaluate(detector, 8, risk, '1HZ50V', 101, true, true)).toMatchObject({ symbol: '1HZ50V', contractType: 'DIGITODD' });
+});
+
+
+it('compares an already-received newer market tick when feeds arrive out of order', () => {
+    const ctx = create();
+    feed(ctx, '1HZ10V', [0, 2, 4, 6], 102, false);
+    feed(ctx, 'R_10', [1, 3, 5, 0], 99, false);
+    // R_10 qualifies, but the already-received 1HZ10V quote is stronger.
+    expect(feed(ctx, 'R_10', [7], 101, true)[0]).toBeNull();
+    expect(feed(ctx, '1HZ10V', [8], 103, true)[0]).toMatchObject({ symbol: '1HZ10V', contractType: 'DIGITODD', percent: 100 });
+});
+
+
+it('does not enter from a triggering tick that is too far behind another ready market', () => {
+    const ctx = create();
+    feed(ctx, '1HZ10V', [0, 2, 4, 6], 100, false);
+    feed(ctx, 'R_10', [1, 3, 5, 7], 110, false);
+    expect(feed(ctx, '1HZ10V', [8], 101, true)[0]).toBeNull();
 });

@@ -48,15 +48,26 @@ export const createEvenOddMultipleStrategy = rawSettings => {
             market.evens += digit % 2 === 0 ? 1 : 0;
             market.next = (market.next + 1) % settings.lookback;
             market.epoch = timestamp;
-            if (!executable || !available || symbols.some(code => detector.markets.get(code)?.filled !== settings.lookback)) return null;
+            if (!executable || !available) return null;
             // The supplied XML gradually expands its scan from two markets to all markets.
             detector.scanLimit = Math.min(symbols.length, detector.scanLimit + 1);
+            const scannedSymbols = symbols.slice(0, detector.scanLimit);
+            const readyMarkets = scannedSymbols.map(code => detector.markets.get(code))
+                .filter(item => item && item.filled === settings.lookback);
+            if (!readyMarkets.length) return null;
+            // A newer quote from another market may already have arrived. Compare
+            // all available markets against that shared latest epoch, and never
+            // place an order from an excessively delayed triggering tick.
+            const referenceEpoch = Math.max(...readyMarkets.map(item => item.epoch));
+            const triggerMaxAge = (symbol.startsWith('R_') ? 2 : 1) * 3;
+            if (referenceEpoch - timestamp > triggerMaxAge) return null;
             let best = null;
-            for (const code of symbols.slice(0, detector.scanLimit)) {
+            for (const code of scannedSymbols) {
                 const item = detector.markets.get(code);
-                // Do not use delayed market quotes or future history from another stream.
+                // A slow or unavailable market must not hold ready markets back.
+                if (!item || item.filled !== settings.lookback) continue;
                 const maxAge = (code.startsWith('R_') ? 2 : 1) * 3;
-                if (item.epoch > timestamp || timestamp - item.epoch > maxAge) continue;
+                if (referenceEpoch - item.epoch > maxAge) continue;
                 const percent = item.evens * 100 / settings.lookback;
                 const contractType = percent >= settings.threshold ? 'DIGITODD' :
                     percent <= 100 - settings.threshold ? 'DIGITEVEN' : null;
