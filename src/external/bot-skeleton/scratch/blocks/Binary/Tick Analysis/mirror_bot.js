@@ -13,7 +13,7 @@ window.Blockly.Blocks.mirror_bot_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades one-tick Digit Differs on a least-frequent digit when its percentage falls in a rolling 1,000-tick window. Use ALL or enter comma-separated Volatility symbols.'),
+            tooltip: localize('Trades one-tick Digit Differs on a falling least-frequent digit when the previous tick differs, switching markets after each confirmed purchase. Use ALL or enter comma-separated Volatility symbols.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

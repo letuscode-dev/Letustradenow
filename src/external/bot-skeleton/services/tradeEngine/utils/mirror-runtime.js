@@ -153,7 +153,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             signal.status = 'executed';
             if (strategy?.recordPurchase) {
                 signal.executed = true;
-                strategy.recordPurchase(risk);
+                strategy.recordPurchase(risk, signal);
             }
             const purchaseEvent = { type: 'purchase', signal, contractId: signal.contractId, stake: response.buy.buy_price,
                 barrier: signal.barrier, duration: 1, entryTimestamp: response.buy.start_time ?? response.buy.purchase_time ?? null,

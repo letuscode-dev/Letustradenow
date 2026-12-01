@@ -8,7 +8,7 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'least-digit-decrease-v1',
         title: 'Least Digit Decrease Differs',
-        description: 'Scans all available Volatility markets and trades Differs when a least-frequent digit decreases in a rolling 1,000-tick window.',
+        description: 'Scans Volatility markets for a falling least-frequent digit, checks the previous tick, and switches markets after each trade.',
         tags: ['Digit Differs', 'Multi-Market', '1,000 Ticks', 'Recovery', 'Take Profit'],
         xml: LEAST_DIGIT_DECREASE_XML,
     },

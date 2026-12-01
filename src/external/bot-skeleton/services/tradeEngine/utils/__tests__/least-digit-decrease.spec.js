@@ -35,10 +35,11 @@ it('matches independent rolling counts across many ticks and market switches', (
         const sample = samples[market];
         const prior = sample.length === 1000 ? sample[0] : null;
         const previousCount = prior === null ? 0 : sample.filter(value => value === prior).length;
+        const previousDigit = sample.length ? sample[sample.length - 1] : null;
         sample.push(digit);
         if (sample.length > 1000) sample.shift();
         const counts = Array.from({ length: 10 }, (_, target) => sample.filter(value => value === target).length);
-        const expected = prior !== null && counts[prior] < previousCount && counts[prior] === Math.min(...counts) ? prior : null;
+        const expected = prior !== null && counts[previousDigit] > counts[prior] && counts[prior] < previousCount && counts[prior] === Math.min(...counts) ? prior : null;
         const signal = strategy.evaluate(detector, digit, null, market, index);
         expect(signal?.barrier ?? null).toBe(expected);
     }
@@ -52,4 +53,43 @@ it('uses the existing 9.6% recovery and stops after the configured consecutive l
     strategy.applySettlement(risk, { result: 'lost', profit: -52.08 }, round);
     expect(risk.stopped).toBe(true);
     expect(risk.stopReason).toBe('Maximum consecutive losses reached');
+});
+
+
+it('requires the tick immediately before the signal to differ from the falling least digit', () => {
+    const detector = strategy.createDetector();
+    const history = initial();
+    [history[2], history[history.length - 1]] = [history[history.length - 1], history[2]];
+    feed(detector, 'A', history);
+    expect(strategy.evaluate(detector, 9, null, 'A', 1001)).toBeNull();
+    // The rejected signal still updates the window and its previous digit.
+    expect(strategy.evaluate(detector, 9, null, 'A', 1002)).toMatchObject({ barrier: 0, previousDigit: 9 });
+});
+
+it('switches after confirmed purchases and keeps a single-market selection usable', () => {
+    const risk = strategy.createRisk({ symbols: ['A', 'B'] });
+    const detector = strategy.createDetector();
+    feed(detector, 'A', initial());
+    const first = strategy.evaluate(detector, 9, risk, 'A');
+    expect(first).toMatchObject({ barrier: 0, previousDigit: 9 });
+    strategy.recordPurchase(risk, { ...first, symbol: 'A' });
+    expect(strategy.evaluate(detector, 9, risk, 'A')).toMatchObject({ entryPassed: false, reason: 'Waiting for a different volatility market' });
+    feed(detector, 'B', initial());
+    const second = strategy.evaluate(detector, 9, risk, 'B');
+    expect(second.entryPassed).toBeUndefined();
+    strategy.recordPurchase(risk, { ...second, symbol: 'B' });
+    expect(strategy.evaluate(detector, 9, risk, 'A')?.entryPassed).toBeUndefined();
+    const single = strategy.createRisk({ symbols: ['A', 'A'] });
+    strategy.recordPurchase(single, { symbol: 'A' });
+    expect(strategy.evaluate(detector, 9, single, 'A')?.entryPassed).toBeUndefined();
+});
+
+
+it('rejects a previous tick that is another digit tied for least frequent', () => {
+    const detector = strategy.createDetector();
+    const history = initial();
+    [history[81], history[history.length - 1]] = [history[history.length - 1], history[81]];
+    feed(detector, 'A', history);
+    expect(strategy.evaluate(detector, 9, null, 'A')).toBeNull();
+    expect(strategy.evaluate(detector, 9, null, 'A')).toMatchObject({ barrier: 0, previousDigit: 9 });
 });

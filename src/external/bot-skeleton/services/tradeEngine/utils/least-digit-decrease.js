@@ -12,9 +12,11 @@ export const leastDigitDecreaseStrategy = {
     reportPurchaseBeforeSettlement: true,
     skipBusySignals: true,
     staleBufferedAnalysisOnly: true,
-    createRisk: settings => createMirrorRiskState(settings),
+    createRisk: settings => ({ ...createMirrorRiskState(settings),
+        rotateMarkets: new Set(settings?.symbols || []).size > 1, lastPurchaseSymbol: null }),
+    recordPurchase: (risk, signal) => { risk.lastPurchaseSymbol = signal.symbol; },
     createDetector: () => ({ markets: new Map(), signalId: 0 }),
-    evaluate(detector, digit, _risk, symbol) {
+    evaluate(detector, digit, risk, symbol) {
         if (!Number.isInteger(digit) || digit < 0 || digit > 9) {
             detector.markets.delete(symbol);
             return null;
@@ -31,6 +33,7 @@ export const leastDigitDecreaseStrategy = {
             state.filled += 1;
             return null;
         }
+        const previousDigit = state.digits[(state.next + LEAST_DIGIT_WINDOW - 1) % LEAST_DIGIT_WINDOW];
         const outgoing = state.digits[state.next];
         const previousCount = state.counts[outgoing];
         state.counts[outgoing] -= 1;
@@ -38,8 +41,12 @@ export const leastDigitDecreaseStrategy = {
         state.digits[state.next] = digit;
         state.next = (state.next + 1) % LEAST_DIGIT_WINDOW;
         const currentCount = state.counts[outgoing];
-        if (currentCount >= previousCount || state.counts.some(count => count < currentCount)) return null;
-        return { tickIndex: ++detector.signalId, barrier: outgoing, previousPercentage: previousCount / 10,
+        if (currentCount >= previousCount || state.counts.some(count => count < currentCount) ||
+            state.counts[previousDigit] === currentCount) return null;
+        const sameMarket = risk?.rotateMarkets && risk.lastPurchaseSymbol === symbol;
+        return { tickIndex: ++detector.signalId, barrier: outgoing, previousDigit,
+            ...(sameMarket ? { entryPassed: false, reason: 'Waiting for a different volatility market' } : {}),
+            previousPercentage: previousCount / 10,
             currentPercentage: currentCount / 10, decrease: (previousCount - currentCount) / 10,
             windowSize: LEAST_DIGIT_WINDOW, tiedDigits: state.counts.map((count, index) => count === currentCount ? index : -1).filter(index => index >= 0) };
     },

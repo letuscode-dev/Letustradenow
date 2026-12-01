@@ -59,6 +59,9 @@ it('loads 1,000 ticks per market and buys the falling least digit on the correct
     expect(onContract).toHaveBeenCalledWith(expect.objectContaining({ contract_id: 1, underlying_symbol: '1HZ10V', barrier: 0 }));
     expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'signal', symbol: 'R_10', barrier: 0, status: 'skipped' }));
     live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -5 } });
+    live.emit(live.tick('1HZ10V', 2002, 9));
+    expect(buys()).toHaveLength(1);
+    expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'signal', symbol: '1HZ10V', status: 'skipped', reason: 'Waiting for a different volatility market' }));
     live.emit(live.tick('R_10', 4003, 9));
     await flush();
     expect(buys()[1]).toMatchObject({ price: 52.08, parameters: { underlying_symbol: 'R_10', barrier: '0' } });
