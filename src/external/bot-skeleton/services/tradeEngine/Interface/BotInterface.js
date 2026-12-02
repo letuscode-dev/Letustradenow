@@ -3,6 +3,8 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as emitContract } from '../utils/broadcast';
 import { createMirrorBotSession } from '../utils/mirror-bot-session';
+import { createMirrorDerivStream } from '../utils/mirror-deriv-stream';
+import { createRdrsEngine } from '../utils/random-digit-recurrence';
 import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import { leastDigitDecreaseStrategy } from '../utils/least-digit-decrease';
 import { createEvenOddMultipleStrategy, validateEvenOddSettings, EVEN_ODD_MARKETS } from '../utils/even-odd-multiple';
@@ -640,6 +642,59 @@ const getBotInterface = tradeEngine => {
             }
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols }, strategy: leastDigitDecreaseStrategy,
                 label: 'Least Digit Decrease Differs' });
+        },
+        runRandomDigitRecurrence: async (stake, payout, maxContracts, takeProfit, stopLoss, maxLosses) => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            const account = api_base.account_info?.loginid || api_base.account_id;
+            const api = api_base.api;
+            if (!symbol || !account || !api) throw new Error('Select a market and connect your Deriv account before starting.');
+            let stream;
+            let finished = false;
+            let resolveFinished;
+            const completion = new Promise(resolve => { resolveFinished = resolve; });
+            const nullableLimit = value => Number(value) === 0 ? null : Number(value);
+            const stop = reason => {
+                if (finished) return;
+                finished = true;
+                engine.stop(reason);
+                stream?.detach();
+                if (globalObserver.isRegistered('bot.stop')) globalObserver.unregister('bot.stop', onUserStop);
+                resolveFinished();
+            };
+            const engine = createRdrsEngine({ stake, maxContracts, virtual: true, virtualPayout: payout,
+                takeProfit: nullableLimit(takeProfit), stopLoss: nullableLimit(stopLoss),
+                maxConsecutiveLosses: nullableLimit(maxLosses),
+                onEvent: event => {
+                    notifyHedge(`Random Digit Recurrence | VIRTUAL | ${JSON.stringify(event)}`, 'journal__text');
+                    if (event.type === 'stop' && !finished) {
+                        stop(event.reason);
+                        if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click');
+                    }
+                },
+            });
+            const onUserStop = () => stop('Stopped by user');
+            const runtime = {
+                staleBufferedAnalysisOnly: true,
+                tick: (digit, epoch, executable) => { if (executable && engine.isRunning()) engine.tick(digit, epoch); },
+                resetWindow: () => engine.resetIncomplete(),
+                stop: reason => { stop(reason); if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click'); },
+                settle: () => {},
+            };
+            stream = createMirrorDerivStream({ runtime, getApi: () => api_base.api, symbol, monitorContracts: false,
+                getExistingSubscription: () => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', symbol]),
+                journal: event => notifyHedge(`Random Digit Recurrence | VIRTUAL | ${JSON.stringify(event)}`, 'journal__text'),
+                onDisconnect: () => { engine.resetIncomplete(); stop('Connection interrupted; virtual session stopped');
+                    if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click'); },
+            });
+            globalObserver.register('bot.stop', onUserStop);
+            notifyHedge(`Random Digit Recurrence | VIRTUAL ONLY | Market: ${symbol} | Reference digits: ${engine.references.join(', ')} | Payout is an estimate; no real trades will be made.`, 'journal__text');
+            try {
+                await stream.attach();
+                await completion;
+            } catch (error) {
+                stop('Unable to start virtual tick stream');
+                throw error;
+            }
         },
         runEvenOddMultiple: async (stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit) => {
             const settings = validateEvenOddSettings({ stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit });

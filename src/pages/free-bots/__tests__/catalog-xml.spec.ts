@@ -1,8 +1,8 @@
 import { FREE_BOTS } from '../catalog';
 
 it('offers the requested bots with valid loadable workspaces', () => {
-    expect(FREE_BOTS.map(bot => bot.title)).toEqual(['Least Digit Decrease Differs', 'Even Odd Multiple 2026', 'Alternating Over/Under']);
-    expect(new Set(FREE_BOTS.map(bot => bot.id)).size).toBe(3);
+    expect(FREE_BOTS.map(bot => bot.title)).toEqual(['Least Digit Decrease Differs', 'Even Odd Multiple 2026', 'Random Digit Recurrence (Virtual)', 'Alternating Over/Under']);
+    expect(new Set(FREE_BOTS.map(bot => bot.id)).size).toBe(4);
     for (const bot of FREE_BOTS) {
         const document = new DOMParser().parseFromString(bot.xml, 'text/xml');
         expect(document.querySelector('parsererror')).toBeNull();

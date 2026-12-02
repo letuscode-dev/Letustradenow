@@ -1,3 +1,4 @@
+import { RANDOM_DIGIT_RECURRENCE_XML } from './bots/random-digit-recurrence';
 import { EVEN_ODD_MULTIPLE_XML } from './bots/even-odd-multiple';
 import { LEAST_DIGIT_DECREASE_XML } from './bots/least-digit-decrease';
 import { ALTERNATING_OVER_UNDER_XML } from './bots/alternating-over-under';
@@ -18,6 +19,13 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Scans the available Volatility markets from the supplied bot and trades the opposite parity on the strongest qualifying market, with configurable risk limits.',
         tags: ['Even/Odd', 'Multi-Market', 'Martingale', 'Take Profit', 'Stop Loss'],
         xml: EVEN_ODD_MULTIPLE_XML,
+    },
+    {
+        id: 'random-digit-recurrence-virtual',
+        title: 'Random Digit Recurrence (Virtual)',
+        description: 'Virtual observation of the ten-digit recurrence strategy. No real contracts are purchased; live trading is not yet available.',
+        tags: ['Digit Differs', 'Virtual Only', '3 Ticks'],
+        xml: RANDOM_DIGIT_RECURRENCE_XML,
     },
     {
         id: 'alternating-over-under-v1',
