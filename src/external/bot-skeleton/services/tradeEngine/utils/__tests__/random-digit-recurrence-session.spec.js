@@ -1,0 +1,129 @@
+import { createRdrsSession } from '../random-digit-recurrence-session';
+import { RDRS_STATES } from '../random-digit-recurrence';
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const fixture = () => {
+    const listeners = new Set();
+    const emit = data => listeners.forEach(fn => fn({ data }));
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' }, tick: { symbol: '1HZ75V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    let id = 0;
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(async request => {
+            if (request.contracts_for) return { contracts_for: { available: [{ contract_type: 'DIGITDIFF', min_contract_duration: '1t', max_contract_duration: '10t' }] } };
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks) { const first = tick(1, 0); emit(first); return first; }
+            if (request.buy) return { buy: { contract_id: ++id, buy_price: request.price } };
+            if (request.proposal_open_contract) return { proposal_open_contract: { contract_id: request.contract_id, status: 'open' } };
+            return {};
+        }) };
+    const stop = jest.fn(); const display = jest.fn(); const journal = jest.fn();
+    const session = createRdrsSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD', symbol: '1HZ75V',
+        settings: { stake: 1, maxContracts: 2 }, journal, onStop: stop, onContract: display });
+    const setReady = reference => Object.assign(session.engine.trackers.find(t => t.reference === reference),
+        { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    return { api, session, stop, display, journal, emit, tick, setReady };
+};
+
+it('purchases real three-tick contracts concurrently and uses actual settlements after stop', async () => {
+    const f = fixture(); await f.session.attach();
+    f.setReady(4); f.setReady(5);
+    f.emit(f.tick(2, 4)); f.emit(f.tick(3, 5)); await flush();
+    const orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders).toHaveLength(2);
+    expect(orders[0]).toEqual({ buy: '1', price: 1, parameters: { amount: 1, basis: 'stake', contract_type: 'DIGITDIFF',
+        currency: 'USD', duration: 3, duration_unit: 't', underlying_symbol: '1HZ75V', barrier: '3' } });
+    expect(f.display).toHaveBeenCalledWith(expect.objectContaining({ contract_id: 1, tick_count: 3, status: 'open' }));
+    f.session.stop('Stopped by user');
+    for (const contract of [{ contract_id: 2, status: 'lost', sell_price: 0, profit: -1 },
+        { contract_id: 1, status: 'won', sell_price: 1.1, profit: 0.1 }])
+        f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: contract });
+    expect(f.session.engine.totals).toMatchObject({ trades: 2, wins: 1, losses: 1 });
+});
+
+it('stops safely after an uncertain buy without resending it', async () => {
+    const f = fixture();
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.buy ? Promise.reject(new Error('connection lost')) : initial(request));
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    expect(f.session.engine.isRunning()).toBe(false);
+    expect(f.session.engine.pendingCount()).toBe(1);
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('uncertain'));
+});
+
+it('does not start if the market lacks three-tick Differs contracts', async () => {
+    const f = fixture();
+    f.api.send.mockResolvedValue({ contracts_for: { available: [{ contract_type: 'DIGITDIFF', min_contract_duration: '5t', max_contract_duration: '10t' }] } });
+    await f.session.attach();
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('three-tick'));
+    expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
+
+it('buffers a settlement that arrives before purchase confirmation', async () => {
+    const f = fixture();
+    const initial = f.api.send.getMockImplementation();
+    let resolveBuy;
+    f.api.send.mockImplementation(request => request.buy ? new Promise(resolve => { resolveBuy = resolve; }) : initial(request));
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 8, status: 'won', sell_price: 1.1, profit: 0.1 } });
+    resolveBuy({ buy: { contract_id: 8, buy_price: 1 } });
+    await flush();
+    expect(f.session.engine.totals).toMatchObject({ trades: 1, wins: 1 });
+    expect(f.session.engine.pendingCount()).toBe(0);
+    f.session.stop('Stopped by user');
+});
+
+it('resets a definitively rejected signal without retrying the purchase', async () => {
+    const f = fixture();
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.buy ? Promise.resolve({ error: { code: 'InvalidContract', message: 'Rejected' } }) : initial(request));
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    expect(f.session.engine.totals.rejected).toBe(1);
+    expect(f.session.engine.trackers.find(t => t.reference === 4).state).toBe(RDRS_STATES.FIRST);
+    expect(f.session.engine.isRunning()).toBe(true);
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    f.session.stop('Stopped by user');
+});
+
+
+it('reconciles a confirmed contract after reconnecting without buying it again', async () => {
+    const f = fixture(); await f.session.attach();
+    f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    const close = f.api.connection.addEventListener.mock.calls.find(([name]) => name === 'close')[1];
+    f.api.connection.readyState = 3; close();
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.proposal_open_contract && request.contract_id
+        ? Promise.resolve({ proposal_open_contract: { contract_id: request.contract_id, status: 'won', sell_price: 1.1, profit: 0.1 } })
+        : initial(request));
+    f.api.connection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    await f.session.attach();
+    expect(f.session.engine.totals).toMatchObject({ trades: 1, wins: 1 });
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    f.session.stop('Stopped by user');
+});
+
+
+it('treats a coded disconnect as an uncertain purchase rather than a rejection', async () => {
+    const f = fixture();
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.buy
+        ? Promise.reject({ error: { code: 'DisconnectError', message: 'Disconnected' } }) : initial(request));
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    expect(f.session.engine.totals.rejected).toBe(0);
+    expect(f.session.engine.pendingCount()).toBe(1);
+    expect(f.session.engine.isRunning()).toBe(false);
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('uncertain'));
+});
+
+
+it('does not trade when account-wide contract monitoring is not confirmed', async () => {
+    const f = fixture();
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.proposal_open_contract && request.subscribe
+        ? Promise.resolve({}) : initial(request));
+    await f.session.attach();
+    expect(f.stop).toHaveBeenCalledWith('Contract monitoring was not confirmed');
+    expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});

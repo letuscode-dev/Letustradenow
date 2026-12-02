@@ -1,0 +1,171 @@
+import { createRdrsEngine, RDRS_STATES } from './random-digit-recurrence';
+import { createMirrorDerivStream } from './mirror-deriv-stream';
+import { mirrorContractForDisplay } from './mirror-contract-display';
+
+const terminal = contract => contract && ['won', 'lost'].includes(contract.status) &&
+    contract.profit != null && contract.profit !== '' && Number.isFinite(Number(contract.profit)) &&
+    contract.sell_price != null && contract.sell_price !== '' && Number.isFinite(Number(contract.sell_price));
+
+/** A session never retries an uncertain buy. It tracks confirmed contracts after stop. */
+export const createRdrsSession = ({ getApi, getAccount, account, currency, symbol, settings, journal,
+    onContract = () => {}, onStop = () => {}, onCleanup = () => {}, getExistingSubscription = () => null, round = value => value }) => {
+    let stopped = false, cleaned = false, attached = false, attachVersion = 0, resolveFinished;
+    const finished = new Promise(resolve => { resolveFinished = resolve; });
+    const pending = new Map(), early = new Map(), buys = new Map(), timers = new Map();
+    const getCurrentApi = () => {
+        if (!getApi() || getAccount() !== account) throw new Error('Account or connection changed');
+        return getApi();
+    };
+    const request = async body => {
+        const response = await getCurrentApi().send(body);
+        if (response?.error) { const error = new Error(response.error.message || 'Deriv request failed'); error.code = response.error.code; error.definitive = true; throw error; }
+        return response;
+    };
+    const cleanup = () => {
+        if (!stopped || cleaned || pending.size || engine.pendingCount()) return;
+        cleaned = true; attachVersion++; stream.detach();
+        timers.forEach(timer => clearTimeout(timer)); timers.clear(); onCleanup();
+    };
+    const stop = reason => {
+        if (stopped) return;
+        stopped = true; engine.stop(reason); resolveFinished(); onStop(reason); cleanup();
+    };
+    const processContract = contract => {
+        const id = contract?.contract_id;
+        if (id == null) return;
+        const item = buys.get(String(id));
+        if (!item) {
+            if (pending.size && terminal(contract)) {
+                if (early.size >= 100) early.delete(early.keys().next().value);
+                early.set(String(id), contract);
+            }
+            return;
+        }
+        try { onContract(mirrorContractForDisplay({ account, currency, buy: item.buy, signal: item.signal, contract })); }
+        catch (error) { journal({ type: 'display_error', reason: error.message }); }
+        if (!terminal(contract)) return;
+        if (!engine.settle(id, { status: contract.status, payout: Number(contract.sell_price), profit: Number(contract.profit),
+            expiryDigit: contract.exit_tick_display_value != null ? Number(String(contract.exit_tick_display_value).slice(-1)) : null })) {
+            stop('Invalid contract settlement; check the account before restarting'); return;
+        }
+        buys.delete(String(id));
+        const timer = timers.get(String(id)); if (timer) clearTimeout(timer); timers.delete(String(id));
+        cleanup();
+    };
+    const monitor = id => {
+        const key = String(id);
+        if (!buys.has(key) || timers.has(key)) return;
+        const check = async () => {
+            timers.delete(key);
+            if (!buys.has(key)) return;
+            if (!attached) return;
+            try {
+                const response = await request({ proposal_open_contract: 1, contract_id: id });
+                processContract(response?.proposal_open_contract);
+                if (buys.has(key)) timers.set(key, setTimeout(check, 5000));
+            } catch (error) {
+                if (attached && error.definitive) stop('Unable to confirm contract settlement; check the account before restarting');
+                if (buys.has(key) && attached) timers.set(key, setTimeout(check, 5000));
+            }
+        };
+        timers.set(key, setTimeout(check, 5000));
+    };
+    const submit = signal => {
+        const signalKey = String(signal.signalId);
+        pending.set(signalKey, signal);
+        let buyApi;
+        try { buyApi = getCurrentApi(); } catch (error) { stop('Purchase outcome uncertain; check the account before restarting'); return; }
+        // Reserve the slot in the strategy before sending; never retry this request.
+        let buyRequest;
+        try {
+            buyRequest = buyApi.send({ buy: '1', price: signal.stake, parameters: {
+                amount: signal.stake, basis: 'stake', contract_type: 'DIGITDIFF', currency,
+                duration: 3, duration_unit: 't', underlying_symbol: symbol, barrier: String(signal.barrier),
+            } });
+        } catch (_error) {
+            stop('Purchase outcome uncertain; check the account before restarting'); return;
+        }
+        Promise.resolve(buyRequest).then(response => {
+            if (response?.error) {
+                pending.delete(signalKey); engine.reject(signal.reference, signal.signalId, response.error.message || 'Purchase rejected');
+                if (/ratelimit|insufficient/i.test(String(response.error.code || ''))) stop('Purchase rejected; check the account or rate limits before restarting');
+                cleanup(); return;
+            }
+            const buy = response?.buy;
+            if (buy?.contract_id == null || !Number.isFinite(Number(buy.buy_price)) || Number(buy.buy_price) <= 0 ||
+                !engine.confirm(signal.reference, signal.signalId, buy.contract_id)) {
+                stop('Purchase confirmation incomplete; check the account before restarting'); return;
+            }
+            pending.delete(signalKey);
+            const displaySignal = { ...signal, symbol };
+            buys.set(String(buy.contract_id), { buy, signal: displaySignal });
+            try { onContract(mirrorContractForDisplay({ account, currency, buy, signal: displaySignal, contract: { tick_count: 3 } })); }
+            catch (error) { journal({ type: 'display_error', reason: error.message }); }
+            const cached = early.get(String(buy.contract_id)); early.delete(String(buy.contract_id));
+            if (cached) processContract(cached);
+            if (buys.has(String(buy.contract_id))) monitor(buy.contract_id);
+            cleanup();
+        }).catch(error => {
+            const code = error?.error?.code ?? error?.code;
+            // Rejected promises can represent transport failures even when they carry a code.
+            // Release the reservation only for an explicit, known broker rejection.
+            const brokerRejection = /^(InvalidContract|InvalidAmount|InvalidStake|InputValidationFailed|ContractBuyValidationError|InsufficientBalance|RateLimit|InvalidToken)$/i.test(String(code || ''));
+            if (error?.definitive || (error?.error?.code && brokerRejection)) {
+                pending.delete(signalKey); engine.reject(signal.reference, signal.signalId, error?.error?.message || error?.message || 'Purchase rejected');
+                if (/ratelimit|insufficient/i.test(String(error?.error?.code || error.code || ''))) {
+                    stop('Purchase rejected; check the account or rate limits before restarting');
+                }
+                cleanup();
+            } else stop('Purchase outcome uncertain; check the account before restarting');
+        });
+    };
+    const engine = createRdrsEngine({ ...settings, virtual: false, round, onSignal: submit,
+        onEvent: event => { journal(event); if (event.type === 'stop') stop(event.reason); } });
+    const runtime = {
+        staleBufferedAnalysisOnly: true,
+        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (engine.isRunning()) engine.tick(digit, epoch); },
+        resetWindow: () => engine.resetIncomplete(),
+        stop: reason => stop(reason), settle: processContract,
+    };
+    const stream = createMirrorDerivStream({ runtime, getApi, symbol, getExistingSubscription,
+        journal, monitorContracts: true, onDisconnect: () => {
+            attachVersion++; attached = false; engine.pause(); engine.resetIncomplete();
+            timers.forEach(timer => clearTimeout(timer)); timers.clear();
+            if (pending.size) stop('Connection lost during purchase; check the account before restarting');
+            else journal({ type: 'connection_interrupted', reason: 'Waiting for account reconnection' });
+        },
+    });
+    const attach = async () => {
+        if (cleaned || attached) return;
+        const version = ++attachVersion;
+        try {
+            const api = getCurrentApi();
+            const availability = await request({ contracts_for: symbol });
+            const contracts = availability?.contracts_for?.available;
+            if (!Array.isArray(contracts) || !contracts.some(item => {
+                if (item.contract_type !== 'DIGITDIFF') return false;
+                const min = /^(\d+)t$/.exec(item.min_contract_duration || '');
+                const max = /^(\d+)t$/.exec(item.max_contract_duration || '');
+                return min && max && Number(min[1]) <= 3 && Number(max[1]) >= 3;
+            })) throw new Error('The selected market does not advertise three-tick Digit Differs contracts');
+            try {
+                const monitoring = await request({ proposal_open_contract: 1, subscribe: 1 });
+                if (!monitoring?.subscription?.id) throw new Error('Contract monitoring was not confirmed');
+            } catch (error) { if ((error?.error?.code ?? error?.code) !== 'AlreadySubscribed') throw error; }
+            for (const id of [...buys.keys()]) {
+                const result = await request({ proposal_open_contract: 1, contract_id: Number(id) });
+                processContract(result?.proposal_open_contract);
+            }
+            if (cleaned || version !== attachVersion || getApi() !== api) return;
+            await stream.attach();
+            if (cleaned || version !== attachVersion) return;
+            attached = true;
+            for (const id of buys.keys()) monitor(Number(id));
+            if (!stopped) engine.resume();
+        } catch (error) {
+            if (version !== attachVersion || cleaned) return;
+            stop(error.message || 'Unable to start Deriv session');
+        }
+    };
+    return { engine, attach, stop, finished };
+};

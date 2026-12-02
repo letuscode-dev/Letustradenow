@@ -5,6 +5,7 @@ import { contract as emitContract } from '../utils/broadcast';
 import { createMirrorBotSession } from '../utils/mirror-bot-session';
 import { createMirrorDerivStream } from '../utils/mirror-deriv-stream';
 import { createRdrsEngine } from '../utils/random-digit-recurrence';
+import { createRdrsSession } from '../utils/random-digit-recurrence-session';
 import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import { leastDigitDecreaseStrategy } from '../utils/least-digit-decrease';
 import { createEvenOddMultipleStrategy, validateEvenOddSettings, EVEN_ODD_MARKETS } from '../utils/even-odd-multiple';
@@ -643,11 +644,40 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols }, strategy: leastDigitDecreaseStrategy,
                 label: 'Least Digit Decrease Differs' });
         },
-        runRandomDigitRecurrence: async (stake, payout, maxContracts, takeProfit, stopLoss, maxLosses) => {
+        runRandomDigitRecurrence: async (stake, payout, maxContracts, takeProfit, stopLoss, maxLosses, liveMode) => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             const account = api_base.account_info?.loginid || api_base.account_id;
             const api = api_base.api;
             if (!symbol || !account || !api) throw new Error('Select a market and connect your Deriv account before starting.');
+            if (![0, 1].includes(Number(liveMode))) throw new Error('Live mode must be 0 (virtual) or 1 (live).');
+            if (Number(liveMode) === 1) {
+                const currency = api_base.account_info?.currency;
+                if (!currency) throw new Error('The selected account has no currency.');
+                const optional = value => Number(value) === 0 ? null : Number(value);
+                let session;
+                const onUserStop = () => session?.stop('Stopped by user');
+                const authorized = () => { session?.attach(); };
+                session = createRdrsSession({ getApi: () => api_base.api,
+                    getAccount: () => api_base.account_info?.loginid || api_base.account_id,
+                    account, currency, symbol, round: value => getRoundedNumber(value, currency),
+                    settings: { stake, maxContracts, takeProfit: optional(takeProfit), stopLoss: optional(stopLoss),
+                        maxConsecutiveLosses: optional(maxLosses) },
+                    getExistingSubscription: () => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', symbol]),
+                    journal: event => notifyHedge(`Random Digit Recurrence | LIVE | ${JSON.stringify(event)}`, 'journal__text'),
+                    onContract: contract => globalObserver.emit('mirror.contract', contract),
+                    onStop: () => { if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click'); },
+                    onCleanup: () => {
+                        if (globalObserver.isRegistered('bot.stop')) globalObserver.unregister('bot.stop', onUserStop);
+                        if (globalObserver.isRegistered('api.authorize')) globalObserver.unregister('api.authorize', authorized);
+                    },
+                });
+                globalObserver.register('bot.stop', onUserStop);
+                globalObserver.register('api.authorize', authorized);
+                notifyHedge(`Random Digit Recurrence | LIVE | Market: ${symbol} | Account: ${account} | Reference digits: ${session.engine.references.join(', ')}`, 'journal__text');
+                await session.attach();
+                await session.finished;
+                return;
+            }
             let stream;
             let finished = false;
             let resolveFinished;

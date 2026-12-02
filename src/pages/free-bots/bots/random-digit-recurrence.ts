@@ -1,15 +1,16 @@
 import { blockHelpers } from './blocks';
 
 const VARIABLES: [string, string][] = [
-    ['rdrs_stake', 'Virtual Stake'], ['rdrs_payout', 'Estimated Virtual Payout'],
+    ['rdrs_stake', 'Stake'], ['rdrs_payout', 'Estimated Virtual Payout'],
     ['rdrs_max', 'Maximum Simultaneous Contracts'], ['rdrs_tp', 'Take Profit (0 disables)'],
     ['rdrs_sl', 'Stop Loss (0 disables)'], ['rdrs_losses', 'Maximum Consecutive Losses (0 disables)'],
+    ['rdrs_live', 'Live Mode (0 virtual, 1 live)'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 const INIT = chain([
     n => set('rdrs_stake', num(1), n), n => set('rdrs_payout', num(1.1), n),
     n => set('rdrs_max', num(1), n), n => set('rdrs_tp', num(0), n),
-    n => set('rdrs_sl', num(0), n), () => set('rdrs_losses', num(0)),
+    n => set('rdrs_sl', num(0), n), n => set('rdrs_losses', num(0), n), () => set('rdrs_live', num(0)),
 ]);
 
 export const RANDOM_DIGIT_RECURRENCE_XML = `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
@@ -32,7 +33,7 @@ export const RANDOM_DIGIT_RECURRENCE_XML = `<xml xmlns="https://developers.googl
   <block type="before_purchase" id="rdrs_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="random_digit_recurrence_run">
     <value name="STAKE">${v('rdrs_stake')}</value><value name="PAYOUT">${v('rdrs_payout')}</value>
     <value name="MAX_CONTRACTS">${v('rdrs_max')}</value><value name="TP">${v('rdrs_tp')}</value>
-    <value name="SL">${v('rdrs_sl')}</value><value name="MAX_LOSSES">${v('rdrs_losses')}</value>
+    <value name="SL">${v('rdrs_sl')}</value><value name="MAX_LOSSES">${v('rdrs_losses')}</value><value name="LIVE">${v('rdrs_live')}</value>
   </block></statement></block>
   <block type="after_purchase" id="rdrs_after" x="900" y="60"></block>
 </xml>`;

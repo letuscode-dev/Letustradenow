@@ -109,3 +109,18 @@ it('preserves an uncertain purchase and stops new entries if the execution adapt
     expect(get(engine, 4).state).toBe(RDRS_STATES.PURCHASING);
     expect(engine.pendingCount()).toBe(1);
 });
+
+
+it('uses account precision when evaluating the take-profit limit', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, takeProfit: 1, round: n => Math.round(n * 100) / 100, onSignal: signal => signals.push(signal) });
+    const tracker = get(engine, 4);
+    for (let i = 0; i < 10; i++) {
+        Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+        engine.tick(4, i);
+        expect(engine.confirm(4, signals[i].signalId, i + 1)).toBe(true);
+        expect(engine.settle(i + 1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
+    }
+    expect(engine.totals.net).toBe(1);
+    expect(engine.isRunning()).toBe(false);
+});

@@ -27,7 +27,7 @@ export const shuffleReferenceDigits = (random = Math.random) => {
  */
 export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, virtualPayout,
     takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, random = Math.random,
-    onSignal = () => {}, onEvent = () => {} }) => {
+    onSignal = () => {}, onEvent = () => {}, round = value => value }) => {
     stake = Number(stake);
     maxContracts = Number(maxContracts);
     if (!Number.isFinite(stake) || stake <= 0 || !Number.isInteger(maxContracts) || maxContracts < 1 || maxContracts > 10)
@@ -57,7 +57,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
         if (!tracker || tracker.state !== RDRS_STATES.PURCHASING || tracker.signalId !== signalId || contractId == null || contractId === '') return false;
         if (trackers.some(t => t !== tracker && t.contractId != null && String(t.contractId) === String(contractId))) return false;
         tracker.state = RDRS_STATES.ACTIVE; tracker.contractId = contractId;
-        tracker.trades++; totals.trades++; totals.stake += stake;
+        tracker.trades++; totals.trades++; totals.stake = round(totals.stake + stake);
         event('purchase', { reference, signalId, contractId, barrier: tracker.barrier, stake, virtual });
         return true;
     };
@@ -76,14 +76,14 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
         const record = { reference: tracker.reference, stage1: [...tracker.stage1], stage2: [...tracker.stage2],
             comparison: tracker.comparison, barrier: tracker.barrier, signalEpoch: tracker.signalEpoch,
             contractId, stake, payout, profit, status: result.status, expiryDigit: result.expiryDigit ?? null, virtual };
-        history.push(record); tracker.cycles++; tracker.net += profit;
+        history.push(record); tracker.cycles++; tracker.net = round(tracker.net + profit);
         if (won) { tracker.wins++; totals.wins++; totals.consecutiveWins++; totals.consecutiveLosses = 0; }
         else { tracker.losses++; totals.losses++; totals.consecutiveLosses++; totals.consecutiveWins = 0; }
-        totals.payout += payout; totals.net += profit;
+        totals.payout = round(totals.payout + payout); totals.net = round(totals.net + profit);
         totals.maxWins = Math.max(totals.maxWins, totals.consecutiveWins);
         totals.maxLosses = Math.max(totals.maxLosses, totals.consecutiveLosses);
         totals.peak = Math.max(totals.peak, totals.net);
-        totals.maxDrawdown = Math.max(totals.maxDrawdown, totals.peak - totals.net);
+        totals.maxDrawdown = Math.max(totals.maxDrawdown, round(totals.peak - totals.net));
         reset(tracker);
         event('settlement', record);
         if (takeProfit != null && totals.net >= Number(takeProfit)) stop('Take profit reached');
@@ -136,8 +136,8 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
                     tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
                     const signal = { reference: tracker.reference, signalId: tracker.signalId, epoch, tickIndex,
                         barrier: tracker.barrier, stake, duration: 3, stage1: [...tracker.stage1], stage2: [...tracker.stage2], comparison: tracker.comparison };
-                    event('signal', signal);
                     if (virtual) {
+                        event('signal', signal);
                         const id = `virtual-${tracker.signalId}`;
                         confirm(tracker.reference, tracker.signalId, id); tracker.remaining = 3;
                     } else {
@@ -145,6 +145,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
                             // The adapter must reconcile the reserved purchase before retrying.
                             stop('Purchase outcome uncertain');
                         }
+                        event('signal', signal);
                     }
                     break;
                 default: break;
