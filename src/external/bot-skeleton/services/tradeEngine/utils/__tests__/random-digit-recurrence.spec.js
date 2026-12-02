@@ -124,3 +124,70 @@ it('uses account precision when evaluating the take-profit limit', () => {
     expect(engine.totals.net).toBe(1);
     expect(engine.isRunning()).toBe(false);
 });
+
+
+it.each([1, 2, 3])('observes %i ticks per stage and uses the final second-stage digit as barrier', count => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, observationTicks: count, duration: 5, onSignal: signal => signals.push(signal) });
+    const first = [7, 2, 8].slice(0, count);
+    const second = [6, 9, 3].slice(0, count);
+    feed(engine, [4, ...first, 4, ...second]);
+    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.THIRD, stage1: first, stage2: second,
+        comparison: 'DIFFERENT', barrier: second[count - 1] });
+    engine.tick(4);
+    expect(signals).toContainEqual(expect.objectContaining({ reference: 4, barrier: second[count - 1], duration: 5 }));
+});
+
+it('enforces valid observation length, duration and one active contract for recovery', () => {
+    for (const change of [{ observationTicks: 0 }, { observationTicks: 4 }, { observationTicks: 1.5 }, { duration: 0 },
+        { duration: 1.5 }, { recovery: true, maxContracts: 2 }])
+        expect(() => createRdrsEngine({ ...options, ...change })).toThrow();
+});
+
+it('sets each recovery stake from accumulated confirmed losses and resets on win', () => {
+    const signals = [];
+    const round = value => Math.round(value * 100) / 100;
+    const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, round, onSignal: signal => signals.push(signal) });
+    const tracker = get(engine, 4);
+    const trade = (id, status, profit, payout) => {
+        Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+        engine.tick(4, id);
+        expect(engine.confirm(4, signals[signals.length - 1].signalId, id)).toBe(true);
+        expect(engine.settle(id, { status, profit, payout })).toBe(true);
+    };
+    trade(1, 'lost', -1, 0);
+    expect(engine.getNextStake()).toBe(10.42);
+    trade(2, 'lost', -10.42, 0);
+    expect(engine.getAccumulatedLoss()).toBe(11.42);
+    expect(engine.getNextStake()).toBe(118.96);
+    trade(3, 'won', 12, 130.96);
+    expect(engine.history.map(item => item.stake)).toEqual([1, 10.42, 118.96]);
+    expect(engine.getNextStake()).toBe(1);
+    expect(engine.getAccumulatedLoss()).toBe(0);
+});
+
+
+it.each([1, 2, 3])('does not filter matching first observations with %i observation ticks', count => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, observationTicks: count, onSignal: signal => signals.push(signal) });
+    const first = [7, 2, 8].slice(0, count);
+    const second = [7, 9, 3].slice(0, count);
+    feed(engine, [4, ...first, 4, ...second, 4]);
+    expect(signals).toContainEqual(expect.objectContaining({ reference: 4, comparison: 'MATCH', barrier: second[count - 1] }));
+});
+
+it('stops recovery at the configured consecutive loss limit', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, maxConsecutiveLosses: 2,
+        round: n => Math.round(n * 100) / 100, onSignal: signal => signals.push(signal) });
+    const tracker = get(engine, 4);
+    for (let id = 1; id <= 2; id++) {
+        Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+        engine.tick(4, id);
+        const signal = signals[id - 1];
+        expect(engine.confirm(4, signal.signalId, id)).toBe(true);
+        expect(engine.settle(id, { status: 'lost', profit: -signal.stake, payout: 0 })).toBe(true);
+    }
+    expect(engine.isRunning()).toBe(false);
+    expect(engine.totals.consecutiveLosses).toBe(2);
+});

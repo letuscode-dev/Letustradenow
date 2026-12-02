@@ -1,15 +1,15 @@
 import { blockHelpers } from './blocks';
 
 const VARIABLES: [string, string][] = [
-    ['rdrs_stake', 'Stake'],
-    ['rdrs_max', 'Maximum Simultaneous Contracts'], ['rdrs_tp', 'Take Profit (0 disables)'],
+    ['rdrs_stake', 'Stake'], ['rdrs_duration', 'Duration (ticks)'], ['rdrs_observe', 'Observation Ticks (1 to 3)'],
+    ['rdrs_max', 'Maximum Simultaneous Contracts (1 for recovery)'], ['rdrs_tp', 'Take Profit (0 disables)'],
     ['rdrs_sl', 'Stop Loss (0 disables)'], ['rdrs_losses', 'Maximum Consecutive Losses (0 disables)'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 const INIT = chain([
-    n => set('rdrs_stake', num(1), n),
-    n => set('rdrs_max', num(1), n), n => set('rdrs_tp', num(0), n),
-    n => set('rdrs_sl', num(0), n), () => set('rdrs_losses', num(0)),
+    n => set('rdrs_stake', num(1), n), n => set('rdrs_duration', num(3), n), n => set('rdrs_observe', num(3), n),
+    n => set('rdrs_max', num(1), n), n => set('rdrs_tp', num(10), n),
+    n => set('rdrs_sl', num(0), n), () => set('rdrs_losses', num(2)),
 ]);
 
 export const RANDOM_DIGIT_RECURRENCE_XML = `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
@@ -25,12 +25,12 @@ export const RANDOM_DIGIT_RECURRENCE_XML = `<xml xmlns="https://developers.googl
       </block></next></block></next></block></next></block></next></block></statement>
     <statement name="INITIALIZATION">${INIT}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
-      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${num(3)}</value>
+      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('rdrs_duration')}</value>
       <value name="AMOUNT">${v('rdrs_stake')}</value><value name="PREDICTION">${num(0)}</value>
     </block></statement>
   </block>
   <block type="before_purchase" id="rdrs_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="random_digit_recurrence_run">
-    <value name="STAKE">${v('rdrs_stake')}</value>
+    <value name="STAKE">${v('rdrs_stake')}</value><value name="DURATION">${v('rdrs_duration')}</value><value name="OBSERVATIONS">${v('rdrs_observe')}</value>
     <value name="MAX_CONTRACTS">${v('rdrs_max')}</value><value name="TP">${v('rdrs_tp')}</value>
     <value name="SL">${v('rdrs_sl')}</value><value name="MAX_LOSSES">${v('rdrs_losses')}</value>
   </block></statement></block>

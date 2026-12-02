@@ -15,6 +15,6 @@ it.each(['VRTC123', 'CR123'])('uses the selected account %s even when a saved wo
     const bot = getBotInterface({ tradeOptions: { symbol: '1HZ75V' }, $scope: { stopped: false } });
     await bot.runRandomDigitRecurrence(1, 1.1, 2, 0, 0, 0, 0);
     expect(createRdrsSession).toHaveBeenCalledWith(expect.objectContaining({ account, currency: 'USD', symbol: '1HZ75V',
-        settings: { stake: 1, maxContracts: 2, takeProfit: null, stopLoss: null, maxConsecutiveLosses: null } }));
+        settings: { stake: 1, maxContracts: 2, duration: 3, observationTicks: 3, recovery: true, takeProfit: null, stopLoss: null, maxConsecutiveLosses: null } }));
     expect(session.attach).toHaveBeenCalled();
 });

@@ -80,7 +80,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         try {
             buyRequest = buyApi.send({ buy: '1', price: signal.stake, parameters: {
                 amount: signal.stake, basis: 'stake', contract_type: 'DIGITDIFF', currency,
-                duration: 3, duration_unit: 't', underlying_symbol: symbol, barrier: String(signal.barrier),
+                duration: signal.duration, duration_unit: 't', underlying_symbol: symbol, barrier: String(signal.barrier),
             } });
         } catch (_error) {
             stop('Purchase outcome uncertain; check the account before restarting'); return;
@@ -99,7 +99,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             pending.delete(signalKey);
             const displaySignal = { ...signal, symbol };
             buys.set(String(buy.contract_id), { buy, signal: displaySignal });
-            try { onContract(mirrorContractForDisplay({ account, currency, buy, signal: displaySignal, contract: { tick_count: 3 } })); }
+            try { onContract(mirrorContractForDisplay({ account, currency, buy, signal: displaySignal, contract: { tick_count: signal.duration } })); }
             catch (error) { journal({ type: 'display_error', reason: error.message }); }
             const cached = early.get(String(buy.contract_id)); early.delete(String(buy.contract_id));
             if (cached) processContract(cached);
@@ -146,8 +146,9 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
                 if (item.contract_type !== 'DIGITDIFF') return false;
                 const min = /^(\d+)t$/.exec(item.min_contract_duration || '');
                 const max = /^(\d+)t$/.exec(item.max_contract_duration || '');
-                return min && max && Number(min[1]) <= 3 && Number(max[1]) >= 3;
-            })) throw new Error('The selected market does not advertise three-tick Digit Differs contracts');
+                const duration = Number(settings.duration ?? 3);
+                return min && max && Number(min[1]) <= duration && Number(max[1]) >= duration;
+            })) throw new Error('The selected market does not advertise Digit Differs for the configured tick duration');
             try {
                 const monitoring = await request({ proposal_open_contract: 1, subscribe: 1 });
                 if (!monitoring?.subscription?.id) throw new Error('Contract monitoring was not confirmed');

@@ -25,11 +25,18 @@ export const shuffleReferenceDigits = (random = Math.random) => {
  * Every tick is processed once in caller-provided order. Live adapters must
  * reconcile uncertain purchases and use broker settlement data.
  */
-export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, virtualPayout,
+export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observationTicks = 3, recovery = false, virtual = false, virtualPayout,
     takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, random = Math.random,
     onSignal = () => {}, onEvent = () => {}, round = value => value }) => {
     stake = Number(stake);
     maxContracts = Number(maxContracts);
+    duration = Number(duration);
+    observationTicks = Number(observationTicks);
+    if (!Number.isInteger(observationTicks) || observationTicks < 1 || observationTicks > 3)
+        throw new Error('Observation ticks must be 1, 2, or 3.');
+    if (recovery && maxContracts !== 1)
+        throw new Error('Loss recovery requires maximum simultaneous contracts to be 1.');
+    if (!Number.isInteger(duration) || duration < 1) throw new Error('Duration must be a positive whole number of ticks.');
     if (!Number.isFinite(stake) || stake <= 0 || !Number.isInteger(maxContracts) || maxContracts < 1 || maxContracts > 10)
         throw new Error('Stake must be positive and maximum simultaneous contracts must be between 1 and 10.');
     for (const value of [takeProfit, stopLoss]) if (value != null && (!Number.isFinite(Number(value)) || Number(value) <= 0))
@@ -45,20 +52,21 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
     const totals = { signals: 0, missed: 0, rejected: 0, trades: 0, wins: 0, losses: 0, stake: 0,
         payout: 0, net: 0, consecutiveWins: 0, consecutiveLosses: 0, maxWins: 0, maxLosses: 0, peak: 0, maxDrawdown: 0 };
     let running = true, paused = false, tickIndex = 0, nextSignal = 0;
+    let nextStake = stake, accumulatedLoss = 0;
     const event = (type, details = {}) => onEvent({ type, ...details });
     const pendingCount = () => trackers.filter(t => t.state === RDRS_STATES.PURCHASING || t.state === RDRS_STATES.ACTIVE).length;
     const reset = tracker => {
         tracker.state = RDRS_STATES.FIRST; tracker.stage1 = []; tracker.stage2 = [];
         tracker.comparison = null; tracker.barrier = null; tracker.signalEpoch = null;
-        tracker.contractId = null; tracker.signalId = null; tracker.remaining = null;
+        tracker.contractId = null; tracker.signalId = null; tracker.remaining = null; tracker.tradeStake = null;
     };
     const confirm = (reference, signalId, contractId) => {
         const tracker = byDigit.get(reference);
         if (!tracker || tracker.state !== RDRS_STATES.PURCHASING || tracker.signalId !== signalId || contractId == null || contractId === '') return false;
         if (trackers.some(t => t !== tracker && t.contractId != null && String(t.contractId) === String(contractId))) return false;
         tracker.state = RDRS_STATES.ACTIVE; tracker.contractId = contractId;
-        tracker.trades++; totals.trades++; totals.stake = round(totals.stake + stake);
-        event('purchase', { reference, signalId, contractId, barrier: tracker.barrier, stake, virtual });
+        tracker.trades++; totals.trades++; totals.stake = round(totals.stake + tracker.tradeStake);
+        event('purchase', { reference, signalId, contractId, barrier: tracker.barrier, stake: tracker.tradeStake, duration, virtual });
         return true;
     };
     const reject = (reference, signalId, reason) => {
@@ -75,27 +83,32 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
         const won = result.status === 'won';
         const record = { reference: tracker.reference, stage1: [...tracker.stage1], stage2: [...tracker.stage2],
             comparison: tracker.comparison, barrier: tracker.barrier, signalEpoch: tracker.signalEpoch,
-            contractId, stake, payout, profit, status: result.status, expiryDigit: result.expiryDigit ?? null, virtual };
+            contractId, stake: tracker.tradeStake, duration, payout, profit, status: result.status, expiryDigit: result.expiryDigit ?? null, virtual };
         history.push(record); tracker.cycles++; tracker.net = round(tracker.net + profit);
         if (won) { tracker.wins++; totals.wins++; totals.consecutiveWins++; totals.consecutiveLosses = 0; }
         else { tracker.losses++; totals.losses++; totals.consecutiveLosses++; totals.consecutiveWins = 0; }
         totals.payout = round(totals.payout + payout); totals.net = round(totals.net + profit);
+        if (recovery) {
+            if (won) { accumulatedLoss = 0; nextStake = stake; }
+            else { accumulatedLoss = round(accumulatedLoss - profit); nextStake = round(accumulatedLoss / 0.096); }
+        }
         totals.maxWins = Math.max(totals.maxWins, totals.consecutiveWins);
         totals.maxLosses = Math.max(totals.maxLosses, totals.consecutiveLosses);
         totals.peak = Math.max(totals.peak, totals.net);
         totals.maxDrawdown = Math.max(totals.maxDrawdown, round(totals.peak - totals.net));
         reset(tracker);
-        event('settlement', record);
+        event('settlement', { ...record, nextStake, accumulatedLoss });
         if (takeProfit != null && totals.net >= Number(takeProfit)) stop('Take profit reached');
         else if (stopLoss != null && totals.net <= -Number(stopLoss)) stop('Stop loss reached');
         else if (maxConsecutiveLosses != null && totals.consecutiveLosses >= Number(maxConsecutiveLosses)) stop('Maximum consecutive losses reached');
+        else if (!Number.isFinite(nextStake) || nextStake <= 0) stop('Invalid calculated recovery stake');
         return true;
     };
     const stop = reason => { if (running) { running = false; event('stop', { reason: reason || 'Stopped by user' }); } };
     const tick = (digit, epoch = null) => {
         if (!Number.isInteger(digit) || digit < 0 || digit > 9) throw new Error('Invalid tick digit');
         tickIndex++;
-        // Virtual results use the third subsequent tick, not an intermediate digit.
+        // Virtual results use the configured expiry tick, not an intermediate digit.
         const completed = new Set();
         if (virtual) for (const tracker of trackers) {
             if (tracker.state !== RDRS_STATES.ACTIVE) continue;
@@ -103,8 +116,10 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
             if (tracker.remaining === 0) {
                 completed.add(tracker.reference);
                 const won = digit !== tracker.barrier;
-                settle(tracker.contractId, { status: won ? 'won' : 'lost', payout: won ? Number(virtualPayout) : 0,
-                    profit: won ? Number(virtualPayout) - stake : -stake, expiryDigit: digit });
+                const virtualStake = tracker.tradeStake;
+                const payout = round(Number(virtualPayout) * virtualStake / stake);
+                settle(tracker.contractId, { status: won ? 'won' : 'lost', payout: won ? payout : 0,
+                    profit: won ? round(payout - virtualStake) : -virtualStake, expiryDigit: digit });
             }
         }
         if (!running) return;
@@ -116,7 +131,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
                     break;
                 case RDRS_STATES.OBSERVE_FIRST:
                     tracker.stage1.push(digit);
-                    if (tracker.stage1.length === 3) { tracker.state = RDRS_STATES.SECOND; event('stage1', { reference: tracker.reference, digits: [...tracker.stage1] }); }
+                    if (tracker.stage1.length === observationTicks) { tracker.state = RDRS_STATES.SECOND; event('stage1', { reference: tracker.reference, digits: [...tracker.stage1] }); }
                     break;
                 case RDRS_STATES.SECOND:
                     if (digit === tracker.reference) { tracker.stage2 = []; tracker.state = RDRS_STATES.OBSERVE_SECOND; event('second_occurrence', { reference: tracker.reference, epoch }); }
@@ -124,7 +139,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
                 case RDRS_STATES.OBSERVE_SECOND:
                     tracker.stage2.push(digit);
                     if (tracker.stage2.length === 1) { tracker.comparison = digit === tracker.stage1[0] ? 'MATCH' : 'DIFFERENT'; event('comparison', { reference: tracker.reference, result: tracker.comparison, stage1: tracker.stage1[0], stage2: digit }); }
-                    if (tracker.stage2.length === 3) { tracker.barrier = digit; tracker.state = RDRS_STATES.THIRD; event('stage2', { reference: tracker.reference, digits: [...tracker.stage2], barrier: digit }); }
+                    if (tracker.stage2.length === observationTicks) { tracker.barrier = digit; tracker.state = RDRS_STATES.THIRD; event('stage2', { reference: tracker.reference, digits: [...tracker.stage2], barrier: digit }); }
                     break;
                 case RDRS_STATES.THIRD:
                     if (digit !== tracker.reference) break;
@@ -134,12 +149,13 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
                         reset(tracker); break;
                     }
                     tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
+                    tracker.tradeStake = nextStake;
                     const signal = { reference: tracker.reference, signalId: tracker.signalId, epoch, tickIndex,
-                        barrier: tracker.barrier, stake, duration: 3, stage1: [...tracker.stage1], stage2: [...tracker.stage2], comparison: tracker.comparison };
+                        barrier: tracker.barrier, stake: tracker.tradeStake, duration, stage1: [...tracker.stage1], stage2: [...tracker.stage2], comparison: tracker.comparison };
                     if (virtual) {
                         event('signal', signal);
                         const id = `virtual-${tracker.signalId}`;
-                        confirm(tracker.reference, tracker.signalId, id); tracker.remaining = 3;
+                        confirm(tracker.reference, tracker.signalId, id); tracker.remaining = duration;
                     } else {
                         try { onSignal(signal); } catch (_error) {
                             // The adapter must reconcile the reserved purchase before retrying.
@@ -158,5 +174,6 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, virtual = false, vir
     };
     return { references, trackers, totals, history, tick, confirm, reject, settle, resetIncomplete, stop,
         pause: () => { paused = true; }, resume: () => { if (running) paused = false; },
-        isRunning: () => running, isPaused: () => paused, pendingCount };
+        isRunning: () => running, isPaused: () => paused, pendingCount,
+        getNextStake: () => nextStake, getAccumulatedLoss: () => accumulatedLoss };
 };

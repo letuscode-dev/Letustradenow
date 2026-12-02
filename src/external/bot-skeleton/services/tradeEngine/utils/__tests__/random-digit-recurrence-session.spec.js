@@ -2,7 +2,7 @@ import { createRdrsSession } from '../random-digit-recurrence-session';
 import { RDRS_STATES } from '../random-digit-recurrence';
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-const fixture = () => {
+const fixture = (overrides = {}) => {
     const listeners = new Set();
     const emit = data => listeners.forEach(fn => fn({ data }));
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' }, tick: { symbol: '1HZ75V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
@@ -19,7 +19,7 @@ const fixture = () => {
         }) };
     const stop = jest.fn(); const display = jest.fn(); const journal = jest.fn();
     const session = createRdrsSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD', symbol: '1HZ75V',
-        settings: { stake: 1, maxContracts: 2 }, journal, onStop: stop, onContract: display });
+        settings: { stake: 1, maxContracts: 2, ...overrides }, journal, onStop: stop, onContract: display });
     const setReady = reference => Object.assign(session.engine.trackers.find(t => t.reference === reference),
         { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
     return { api, session, stop, display, journal, emit, tick, setReady };
@@ -56,7 +56,7 @@ it('does not start if the market lacks three-tick Differs contracts', async () =
     const f = fixture();
     f.api.send.mockResolvedValue({ contracts_for: { available: [{ contract_type: 'DIGITDIFF', min_contract_duration: '5t', max_contract_duration: '10t' }] } });
     await f.session.attach();
-    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('three-tick'));
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('configured tick duration'));
     expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
 });
 
@@ -126,4 +126,23 @@ it('does not trade when account-wide contract monitoring is not confirmed', asyn
     await f.session.attach();
     expect(f.stop).toHaveBeenCalledWith('Contract monitoring was not confirmed');
     expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
+
+it('buys the configured duration and applies confirmed 9.6% recovery before the next trade', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true, duration: 5, observationTicks: 1 });
+    await f.session.attach();
+    f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    let orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders[0]).toMatchObject({ price: 1, parameters: { duration: 5 } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
+    expect(f.session.engine.getNextStake()).toBeCloseTo(1 / 0.096);
+    f.setReady(5); f.emit(f.tick(3, 5)); await flush();
+    orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders[1].price).toBeCloseTo(1 / 0.096);
+    expect(orders[1].parameters.duration).toBe(5);
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 12, profit: 1.5 } });
+    expect(f.session.engine.getNextStake()).toBe(1);
+    expect(f.session.engine.history[1].stake).toBeCloseTo(1 / 0.096);
+    f.session.stop('Stopped by user');
 });
