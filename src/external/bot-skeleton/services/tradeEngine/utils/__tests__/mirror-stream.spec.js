@@ -109,4 +109,17 @@ describe('mirror tick stream ordering', () => {
         await expect(waiting).rejects.toThrow('Tick history did not fully restore the missing sequence');
         expect(runtime.stop).toHaveBeenCalledWith('Tick history did not fully restore the missing sequence');
     });
+    it('preserves same-second ticks and natural gaps on irregular markets', () => {
+        const runtime = makeRuntime();
+        const history = jest.fn();
+        const stream = createMirrorStream({ runtime, history, journal: jest.fn(), tickInterval: null });
+        stream.ingest({ epoch: 10, digit: 4, quote: 100.04 });
+        stream.ingest({ epoch: 10, digit: 4, quote: 100.04 });
+        stream.ingest({ epoch: 10, digit: 5, quote: 100.05 });
+        stream.ingest({ epoch: 25, digit: 6, quote: 100.06 });
+        expect(runtime.tick.mock.calls).toEqual([[4, 10, true], [4, 10, true], [5, 10, true], [6, 25, true]]);
+        expect(history).not.toHaveBeenCalled();
+        stream.ingest({ epoch: 24, digit: 7 });
+        expect(runtime.stop).toHaveBeenCalledWith('Duplicate or out-of-order tick');
+    });
 });

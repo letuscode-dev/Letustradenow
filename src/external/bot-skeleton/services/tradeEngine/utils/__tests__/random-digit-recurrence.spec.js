@@ -191,3 +191,16 @@ it('stops recovery at the configured consecutive loss limit', () => {
     expect(engine.isRunning()).toBe(false);
     expect(engine.totals.consecutiveLosses).toBe(2);
 });
+
+
+it('records the broker-confirmed buy price in stake statistics and trade history', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
+    const tracker = get(engine, 4);
+    Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    engine.tick(4);
+    expect(engine.confirm(4, signals[0].signalId, 42, 0.98)).toBe(true);
+    expect(engine.totals.stake).toBe(0.98);
+    expect(engine.settle(42, { status: 'lost', profit: -0.98, payout: 0 })).toBe(true);
+    expect(engine.history[0].stake).toBe(0.98);
+});

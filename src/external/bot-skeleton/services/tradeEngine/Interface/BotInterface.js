@@ -671,7 +671,8 @@ const getBotInterface = tradeEngine => {
             globalObserver.register('bot.stop', onUserStop);
             globalObserver.register('api.authorize', authorized);
             notifyHedge(`Random Digit Recurrence | LIVE | Market: ${symbol} | Account: ${account} | Reference digits: ${session.engine.references.join(', ')}`, 'journal__text');
-            await session.attach();
+            // A stop must complete even if a startup API request never answers.
+            await Promise.race([session.attach(), session.finished]);
             await session.finished;
         },
         runEvenOddMultiple: async (stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit) => {

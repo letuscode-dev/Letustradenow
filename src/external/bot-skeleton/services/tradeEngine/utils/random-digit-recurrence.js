@@ -60,11 +60,13 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
         tracker.comparison = null; tracker.barrier = null; tracker.signalEpoch = null;
         tracker.contractId = null; tracker.signalId = null; tracker.remaining = null; tracker.tradeStake = null;
     };
-    const confirm = (reference, signalId, contractId) => {
+    const confirm = (reference, signalId, contractId, buyPrice) => {
         const tracker = byDigit.get(reference);
         if (!tracker || tracker.state !== RDRS_STATES.PURCHASING || tracker.signalId !== signalId || contractId == null || contractId === '') return false;
+        const actualStake = buyPrice == null ? tracker.tradeStake : Number(buyPrice);
+        if (!Number.isFinite(actualStake) || actualStake <= 0) return false;
         if (trackers.some(t => t !== tracker && t.contractId != null && String(t.contractId) === String(contractId))) return false;
-        tracker.state = RDRS_STATES.ACTIVE; tracker.contractId = contractId;
+        tracker.state = RDRS_STATES.ACTIVE; tracker.contractId = contractId; tracker.tradeStake = actualStake;
         tracker.trades++; totals.trades++; totals.stake = round(totals.stake + tracker.tradeStake);
         event('purchase', { reference, signalId, contractId, barrier: tracker.barrier, stake: tracker.tradeStake, duration, virtual });
         return true;

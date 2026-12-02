@@ -52,9 +52,9 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
                 journal({ type: 'replayed_subscription_snapshot', epoch: tick.epoch });
                 continue;
             }
-            if (lastEpoch !== null && tick.epoch <= lastEpoch) return fail('Duplicate or out-of-order tick');
-            if (lastEpoch !== null && (tick.epoch - lastEpoch) % tickInterval !== 0) return fail('Unexpected tick interval; continuity cannot be verified');
-            if (lastEpoch !== null && tick.epoch > lastEpoch + tickInterval) {
+            if (lastEpoch !== null && (tick.epoch < lastEpoch || (tickInterval !== null && tick.epoch === lastEpoch))) return fail('Duplicate or out-of-order tick');
+            if (tickInterval !== null && lastEpoch !== null && (tick.epoch - lastEpoch) % tickInterval !== 0) return fail('Unexpected tick interval; continuity cannot be verified');
+            if (tickInterval !== null && lastEpoch !== null && tick.epoch > lastEpoch + tickInterval) {
                 const start = lastEpoch + tickInterval;
                 const end = tick.epoch - tickInterval;
                 const recoveryGeneration = generation;
@@ -77,7 +77,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
             }
             // During gap recovery later ticks may already be buffered. Analyze
             // each in order, but only the latest can still be an immediate entry.
-            const stale = tick.receivedAt != null && Date.now() - tick.receivedAt >= tickInterval * 1000;
+            const stale = tick.receivedAt != null && Date.now() - tick.receivedAt >= (tickInterval ?? 1) * 1000;
             process(tick, !(runtime.staleBufferedAnalysisOnly && (queue.length || stale)));
         }
         resolveWaiters();

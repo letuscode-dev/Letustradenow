@@ -2,10 +2,10 @@ import { createRdrsSession } from '../random-digit-recurrence-session';
 import { RDRS_STATES } from '../random-digit-recurrence';
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-const fixture = (overrides = {}) => {
+const fixture = (overrides = {}, symbol = '1HZ75V', getAccount = () => 'A') => {
     const listeners = new Set();
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' }, tick: { symbol: '1HZ75V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' }, tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
     let id = 0;
     const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
         onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
@@ -18,7 +18,7 @@ const fixture = (overrides = {}) => {
             return {};
         }) };
     const stop = jest.fn(); const display = jest.fn(); const journal = jest.fn();
-    const session = createRdrsSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD', symbol: '1HZ75V',
+    const session = createRdrsSession({ getApi: () => api, getAccount, account: 'A', currency: 'USD', symbol,
         settings: { stake: 1, maxContracts: 2, ...overrides }, journal, onStop: stop, onContract: display });
     const setReady = reference => Object.assign(session.engine.trackers.find(t => t.reference === reference),
         { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
@@ -145,4 +145,34 @@ it('buys the configured duration and applies confirmed 9.6% recovery before the 
     expect(f.session.engine.getNextStake()).toBe(1);
     expect(f.session.engine.history[1].stake).toBeCloseTo(1 / 0.096);
     f.session.stop('Stopped by user');
+});
+
+
+it('accepts repeated same-second ticks and natural gaps on an irregular supported market', async () => {
+    const f = fixture({}, 'frxEURUSD');
+    await f.session.attach();
+    f.setReady(4); f.emit(f.tick(1, 4));
+    await flush();
+    const orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].parameters.underlying_symbol).toBe('frxEURUSD');
+    f.emit(f.tick(1, 5));
+    f.emit(f.tick(20, 6));
+    expect(f.session.engine.isRunning()).toBe(true);
+    expect(f.api.send.mock.calls.some(([request]) => request.ticks_history)).toBe(false);
+    f.session.stop('Stopped by user');
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', sell_price: 1.1, profit: 0.1 } });
+});
+
+
+it('releases the reservation and stops if the account changes before a purchase is sent', async () => {
+    let account = 'A';
+    const f = fixture({}, '1HZ75V', () => account);
+    await f.session.attach();
+    account = 'B';
+    f.setReady(4); f.emit(f.tick(2, 4));
+    expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+    expect(f.session.engine.pendingCount()).toBe(0);
+    expect(f.session.engine.isRunning()).toBe(false);
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
 });

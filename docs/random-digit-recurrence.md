@@ -11,7 +11,9 @@ settlements, recovery requires a maximum of one simultaneous contract. The backt
 requires an explicit payout and treats it as an estimate; it does not model broker
 execution latency or claim profitability. Input ticks must already be deduplicated and
 in order. When continuity is lost, the caller must invoke `resetIncomplete` and must
-reconcile uncertain purchases before issuing new orders.
+reconcile uncertain purchases before issuing new orders. Fixed-interval Volatility streams
+can detect gaps; for irregular markets the feed does not provide enough information to
+infer a missing tick from elapsed time alone. Disconnects still reset incomplete observations.
 
 Outstanding work includes the dedicated responsive monitoring dashboard, history export,
 backtest data retrieval, overlap-aware confidence analysis, and end-to-end testing against

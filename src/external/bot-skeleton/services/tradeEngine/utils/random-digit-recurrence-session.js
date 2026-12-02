@@ -74,7 +74,13 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         const signalKey = String(signal.signalId);
         pending.set(signalKey, signal);
         let buyApi;
-        try { buyApi = getCurrentApi(); } catch (error) { stop('Purchase outcome uncertain; check the account before restarting'); return; }
+        try { buyApi = getCurrentApi(); } catch (error) {
+            // No request was sent, so this reservation can safely be released.
+            pending.delete(signalKey);
+            engine.reject(signal.reference, signal.signalId, 'Account or connection changed before purchase');
+            stop('Account or connection changed; restart on the intended account');
+            cleanup(); return;
+        }
         // Reserve the slot in the strategy before sending; never retry this request.
         let buyRequest;
         try {
@@ -93,7 +99,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             }
             const buy = response?.buy;
             if (buy?.contract_id == null || !Number.isFinite(Number(buy.buy_price)) || Number(buy.buy_price) <= 0 ||
-                !engine.confirm(signal.reference, signal.signalId, buy.contract_id)) {
+                !engine.confirm(signal.reference, signal.signalId, buy.contract_id, buy.buy_price)) {
                 stop('Purchase confirmation incomplete; check the account before restarting'); return;
             }
             pending.delete(signalKey);
@@ -127,7 +133,10 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         resetWindow: () => engine.resetIncomplete(),
         stop: reason => stop(reason), settle: processContract,
     };
-    const stream = createMirrorDerivStream({ runtime, getApi, symbol, getExistingSubscription,
+    // Volatility indices have known intervals; other instruments can tick multiple
+    // times per second or pause naturally, so their continuity cannot use that assumption.
+    const interval = /^1HZ\d+V$/.test(symbol) ? 1 : /^R_\d+$/.test(symbol) ? 2 : null;
+    const stream = createMirrorDerivStream({ runtime, getApi, symbol, getExistingSubscription, tickInterval: interval,
         journal, monitorContracts: true, onDisconnect: () => {
             attachVersion++; attached = false; engine.pause(); engine.resetIncomplete();
             timers.forEach(timer => clearTimeout(timer)); timers.clear();
