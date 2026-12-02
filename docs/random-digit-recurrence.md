@@ -2,7 +2,7 @@
 
 The strategy core and an offline virtual backtest are implemented in
 `src/external/bot-skeleton/services/tradeEngine/utils/random-digit-recurrence.js`
-and `random-digit-recurrence-backtest.js`. The Free Bots workspace supports virtual observation and live three-tick Digit Differs contracts on the selected demo or real account. Live mode defaults to off.
+and `random-digit-recurrence-backtest.js`. The Free Bots workspace places live three-tick Digit Differs contracts on the selected demo or real account. No mode setting is required.
 
 The core maintains ten independent trackers, reserves pending slots, resets only the
 settled or missed tracker, and supports simulated three-tick contracts. The backtest
