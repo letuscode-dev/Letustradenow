@@ -1,0 +1,111 @@
+import { createRdrsEngine, RDRS_STATES, shuffleReferenceDigits } from '../random-digit-recurrence';
+
+const options = { stake: 1, maxContracts: 10, random: () => 0.5 };
+const get = (engine, reference) => engine.trackers.find(item => item.reference === reference);
+const feed = (engine, digits) => digits.forEach((digit, i) => engine.tick(digit, i));
+
+it('shuffles ten unique references once and never regenerates them', () => {
+    const random = jest.fn(() => 0.5);
+    const engine = createRdrsEngine({ ...options, random });
+    expect(random).toHaveBeenCalledTimes(9);
+    expect([...engine.references].sort((a, b) => a - b)).toEqual([0,1,2,3,4,5,6,7,8,9]);
+    feed(engine, [4,7,2,8,4,6,9,3,4]);
+    expect(random).toHaveBeenCalledTimes(9);
+    expect(() => shuffleReferenceDigits(() => 1)).toThrow();
+});
+
+it.each([[7, 'MATCH'], [6, 'DIFFERENT']])('uses stage 2 third digit regardless of comparison %s', (first, comparison) => {
+    const onSignal = jest.fn();
+    const engine = createRdrsEngine({ ...options, onSignal });
+    feed(engine, [4,7,2,8,4,first,9,3]);
+    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.THIRD, stage1: [7,2,8], stage2: [first,9,3], comparison, barrier: 3 });
+    expect(onSignal.mock.calls.some(([signal]) => signal.reference === 4)).toBe(false);
+    engine.tick(4, 123);
+    expect(onSignal).toHaveBeenCalledWith(expect.objectContaining({ reference: 4, barrier: 3, duration: 3, epoch: 123, comparison }));
+});
+
+it('records repeated reference digits in observations without treating the completion tick as another occurrence', () => {
+    const engine = createRdrsEngine(options);
+    feed(engine, [4,4,4,4]);
+    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.SECOND, stage1: [4,4,4] });
+    feed(engine, [4,4,4,4]);
+    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.THIRD, stage2: [4,4,4], barrier: 4, comparison: 'MATCH' });
+});
+
+it('reserves pending slots, marks blocked signals missed, and rejects stale confirmations', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, maxContracts: 1, onSignal: signal => signals.push(signal) });
+    const a = get(engine, 0), b = get(engine, 1);
+    Object.assign(a, { state: RDRS_STATES.THIRD, barrier: 2, stage1: [1,2,3], stage2: [1,2,2], comparison: 'MATCH' });
+    Object.assign(b, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1,2,3], stage2: [4,5,3], comparison: 'DIFFERENT' });
+    engine.tick(0); engine.tick(1);
+    expect(signals).toHaveLength(1);
+    expect(engine.pendingCount()).toBe(1);
+    expect(engine.totals.missed).toBe(1);
+    expect(b.state).toBe(RDRS_STATES.FIRST);
+    expect(engine.reject(0, signals[0].signalId, 'rejected')).toBe(true);
+    expect(engine.confirm(0, signals[0].signalId, 5)).toBe(false);
+    expect(engine.totals.rejected).toBe(1);
+});
+
+it('settles virtual trades on the third subsequent tick and resets only that tracker', () => {
+    const engine = createRdrsEngine({ ...options, virtual: true, virtualPayout: 1.9 });
+    const ref = get(engine, 4);
+    Object.assign(ref, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    engine.tick(4); expect(ref.state).toBe(RDRS_STATES.ACTIVE);
+    engine.tick(3); engine.tick(8);
+    expect(engine.totals.trades).toBe(1); expect(engine.totals.wins).toBe(0);
+    engine.tick(5);
+    expect(engine.history[0]).toMatchObject({ reference: 4, status: 'won', expiryDigit: 5, barrier: 3, virtual: true });
+    expect(ref.state).toBe(RDRS_STATES.FIRST);
+    expect(get(engine, 3).state).not.toBe(RDRS_STATES.FIRST);
+});
+
+it('records confirmed broker settlement after stop without accepting further signals', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    engine.tick(4); const signal = signals[0];
+    expect(engine.confirm(4, signal.signalId, 42)).toBe(true);
+    engine.stop(); engine.tick(4);
+    expect(signals).toHaveLength(1);
+    expect(engine.settle(42, { status: 'lost', profit: -1, payout: 0 })).toBe(true);
+    expect(engine.settle(42, { status: 'lost', profit: -1, payout: 0 })).toBe(false);
+    expect(engine.totals).toMatchObject({ trades: 1, losses: 1, net: -1 });
+});
+
+it('resets incomplete observations on a feed interruption but preserves uncertain and active contracts', () => {
+    const engine = createRdrsEngine(options);
+    Object.assign(get(engine, 0), { state: RDRS_STATES.OBSERVE_FIRST, stage1: [1] });
+    Object.assign(get(engine, 1), { state: RDRS_STATES.PURCHASING, signalId: 7 });
+    Object.assign(get(engine, 2), { state: RDRS_STATES.ACTIVE, contractId: 8 });
+    engine.resetIncomplete();
+    expect(get(engine, 0).state).toBe(RDRS_STATES.FIRST);
+    expect(get(engine, 1).state).toBe(RDRS_STATES.PURCHASING);
+    expect(get(engine, 2).state).toBe(RDRS_STATES.ACTIVE);
+});
+
+
+it('stops new entries at a loss limit while continuing to accept other confirmed settlements', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, maxConsecutiveLosses: 1, onSignal: signal => signals.push(signal) });
+    for (const digit of [4, 5]) Object.assign(get(engine, digit), { state: RDRS_STATES.THIRD, barrier: 3,
+        stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    engine.tick(4); engine.tick(5);
+    expect(signals).toHaveLength(2);
+    expect(engine.confirm(4, signals[0].signalId, 41)).toBe(true);
+    expect(engine.confirm(5, signals[1].signalId, 42)).toBe(true);
+    expect(engine.settle(41, { status: 'lost', profit: -1, payout: 0 })).toBe(true);
+    expect(engine.isRunning()).toBe(false);
+    expect(engine.settle(42, { status: 'won', profit: 0.9, payout: 1.9 })).toBe(true);
+    expect(engine.totals).toMatchObject({ trades: 2, wins: 1, losses: 1 });
+});
+
+it('preserves an uncertain purchase and stops new entries if the execution adapter fails', () => {
+    const engine = createRdrsEngine({ ...options, onSignal: () => { throw new Error('connection interrupted'); } });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    engine.tick(4);
+    expect(engine.isRunning()).toBe(false);
+    expect(get(engine, 4).state).toBe(RDRS_STATES.PURCHASING);
+    expect(engine.pendingCount()).toBe(1);
+});
