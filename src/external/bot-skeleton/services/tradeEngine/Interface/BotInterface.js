@@ -3,13 +3,8 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as emitContract } from '../utils/broadcast';
 import { createMirrorBotSession } from '../utils/mirror-bot-session';
-import { createRdrsSession } from '../utils/random-digit-recurrence-session';
-import { resolveMirrorMarkets } from '../utils/volatility-markets';
-import { leastDigitDecreaseStrategy } from '../utils/least-digit-decrease';
 import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
-import { createEvenOddMultipleStrategy, validateEvenOddSettings, EVEN_ODD_MARKETS } from '../utils/even-odd-multiple';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
-import { createLeastDigitJournalFilter, formatLeastDigitDecreaseJournal } from '../utils/least-digit-decrease-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
 import {
     createAscendingRankNextState,
@@ -97,7 +92,6 @@ import {
     syncFddSettings,
 } from '../utils/first-decimal-digit-differ';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
-import { validOverUnderSwitchSettings } from '../utils/over-under-validation';
 import { createDetails, getLastDigit } from '../utils/helpers';
 import {
     applyHybridMultiScanSettlement,
@@ -433,7 +427,6 @@ const getBotInterface = tradeEngine => {
             throw new Error(strategy?.multiMarket ? `${label} bot requires an authenticated account.` : `${label} bot requires an authenticated account and Volatility 75 (1s).`);
         }
         let session;
-        const showLeastDigitEvent = createLeastDigitJournalFilter();
         const userStop = () => session?.stop('Stopped by user');
         const authorized = () => { session?.attach(); };
         session = createMirrorBotSession({
@@ -444,11 +437,7 @@ const getBotInterface = tradeEngine => {
             round: value => getRoundedNumber(value, currency),
             journal: event => {
                 if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted') return;
-                if (strategy === leastDigitDecreaseStrategy) {
-                    if (!showLeastDigitEvent(event)) return;
-                    const notice = formatLeastDigitDecreaseJournal(event, currency);
-                    notifyHedge(notice.message, notice.className);
-                } else if (strategy?.formatJournal) {
+                if (strategy?.formatJournal) {
                     const notice = strategy.formatJournal(event, currency) || formatTradeEventJournal(event, currency, label);
                     notifyHedge(notice.message, notice.className);
                 } else notifyHedge(`${label} | ${JSON.stringify(event)}`, 'journal__text');
@@ -464,9 +453,6 @@ const getBotInterface = tradeEngine => {
         });
         globalObserver.register('bot.stop', userStop);
         globalObserver.register('api.authorize', authorized);
-        if (strategy === leastDigitDecreaseStrategy) {
-            notifyHedge(`Least Digit Decrease Differs | STARTING — 1,000-tick rolling window | Markets: ${settings.symbols.join(', ')} | Stake: ${settings.stake} ${currency} | Maximum consecutive losses: ${settings.maxLosses} | Take profit: ${settings.profitThreshold} ${currency}.`);
-        }
         await session.attach();
         await session.finished;
     };
@@ -634,89 +620,12 @@ const getBotInterface = tradeEngine => {
             return tradeEngine.stop(...args);
         },
         purchase: contract_type => tradeEngine.purchase(contract_type),
-        purchaseOverUnderOnce: contract_type => tradeEngine.purchaseOverUnderOnce(contract_type),
-        runMirrorBot: async (stake, maxLosses, profitThreshold, markets) => {
-            const api = api_base.api;
-            const account = api_base.account_info?.loginid || api_base.account_id;
-            const symbols = await resolveMirrorMarkets(markets, api);
-            if (tradeEngine.$scope?.stopped) return;
-            if (api !== api_base.api || account !== (api_base.account_info?.loginid || api_base.account_id)) {
-                throw new Error('The account or connection changed while loading Volatility markets. Restart the bot.');
-            }
-            return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols }, strategy: leastDigitDecreaseStrategy,
-                label: 'Least Digit Decrease Differs' });
-        },
         runSwiftOddOverUnder: async (stake, side, prediction, payoutPercent, maxLosses, profitThreshold) => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             if (!symbol) throw new Error('Select a market before starting the bot.');
             const strategy = createSwiftOddStrategy({ side, prediction, payoutPercent });
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
                 strategy, label: 'Swift Odd Over/Under', seedHistory: false });
-        },
-        // Keep the legacy positional arguments for previously saved workspaces; mode is always live.
-        runRandomDigitRecurrence: async (stake, _payout, maxContracts, takeProfit, stopLoss, maxLosses, _legacyMode, duration = 3, _legacyObservationTicks = 3, recoveryPayoutPercent = 40) => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            const account = api_base.account_info?.loginid || api_base.account_id;
-            if (!symbol || !account || !api_base.api) throw new Error('Select a market and connect your Deriv account before starting.');
-            const currency = api_base.account_info?.currency;
-            if (!currency) throw new Error('The selected account has no currency.');
-            const optional = value => Number(value) === 0 ? null : Number(value);
-            let session;
-            const onUserStop = () => session?.stop('Stopped by user');
-            const authorized = () => { session?.attach(); };
-            session = createRdrsSession({ getApi: () => api_base.api,
-                getAccount: () => api_base.account_info?.loginid || api_base.account_id,
-                account, currency, symbol, round: value => getRoundedNumber(value, currency),
-                settings: { stake, maxContracts, duration: duration == null ? 3 : duration,
-                    recoveryPayoutPercent: recoveryPayoutPercent == null ? 40 : recoveryPayoutPercent, recovery: true, takeProfit: optional(takeProfit), stopLoss: optional(stopLoss),
-                    maxConsecutiveLosses: optional(maxLosses) },
-                getExistingSubscription: market => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', market]),
-                journal: event => notifyHedge(`Random Digit Recurrence | LIVE | ${JSON.stringify(event)}`, 'journal__text'),
-                onContract: contract => globalObserver.emit('mirror.contract', contract),
-                onStop: () => { if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click'); },
-                onCleanup: () => {
-                    if (globalObserver.isRegistered('bot.stop')) globalObserver.unregister('bot.stop', onUserStop);
-                    if (globalObserver.isRegistered('api.authorize')) globalObserver.unregister('api.authorize', authorized);
-                },
-            });
-            globalObserver.register('bot.stop', onUserStop);
-            globalObserver.register('api.authorize', authorized);
-            notifyHedge(`Random Digit Recurrence | LIVE | Market: ${symbol} | Account: ${account} | Recovery payout: ${recoveryPayoutPercent == null ? 40 : recoveryPayoutPercent}% | Reference digits: ${session.engine.references.join(', ')}`, 'journal__text');
-            // A stop must complete even if a startup API request never answers.
-            await Promise.race([session.attach(), session.finished]);
-            await session.finished;
-        },
-        runEvenOddMultiple: async (stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit) => {
-            const settings = validateEvenOddSettings({ stake, multiplier, takeProfit, stopLoss, lookback, threshold, maxSteps, maxSameLosses, scanLimit });
-            const api = api_base.api;
-            const account = api_base.account_info?.loginid || api_base.account_id;
-            if (!api || !account) throw new Error('An authenticated Deriv account is required.');
-            const response = await api.send({ active_symbols: 'brief', contract_type: ['DIGITEVEN', 'DIGITODD'] });
-            if (response?.error) throw new Error(response.error.message || 'Unable to load Even/Odd markets.');
-            if (!Array.isArray(response?.active_symbols)) throw new Error('Invalid active-market response from Deriv.');
-            if (tradeEngine.$scope?.stopped) return;
-            if (api !== api_base.api || account !== (api_base.account_info?.loginid || api_base.account_id)) {
-                throw new Error('The account or connection changed while loading markets. Restart the bot.');
-            }
-            const active = new Set(response.active_symbols.filter(item =>
-                ![true, 1, '1'].includes(item.is_trading_suspended) && ![false, 0, '0'].includes(item.exchange_is_open)
-            ).map(item => item.underlying_symbol || item.symbol));
-            const symbols = EVEN_ODD_MARKETS.filter(symbol => active.has(symbol));
-            if (!symbols.length) throw new Error('No supported Even/Odd Volatility markets are currently available.');
-            if (symbols.length < EVEN_ODD_MARKETS.length) notifyHedge(`Even Odd Multiple 2026 | Scanning ${symbols.length} available markets; ${EVEN_ODD_MARKETS.filter(symbol => !active.has(symbol)).join(', ')} unavailable.`, 'journal__text--warn');
-            const fullSettings = { ...settings, symbols };
-            notifyHedge(`Even Odd Multiple 2026 | STARTING | Markets: ${symbols.join(', ')} | Lookback: ${settings.lookback} | Threshold: ${settings.threshold}%.`, 'journal__text');
-            return runTickDigitBot({ settings: fullSettings, strategy: createEvenOddMultipleStrategy(fullSettings), label: 'Even Odd Multiple 2026' });
-        },
-        roundOverUnderSwitchValue: value => getRoundedNumber(Number(value), tradeEngine.tradeOptions?.currency),
-        validateOverUnderSwitchSettings: (over, under, stake, multiplier, target) => {
-            if (validOverUnderSwitchSettings(over, under, stake, multiplier, target)) return true;
-            notifyHedge(
-                'Bot stopped: Over must be a whole digit 0–8, Under a whole digit 1–9, and stake, Martingale, and take profit must be positive.',
-                'journal__text--error'
-            );
-            globalObserver.emit('bot.stop_button_click');
-            return false;
         },
         purchaseOverrideContractType: (contract_type, prediction) => {
             if (prediction !== undefined && prediction !== null && prediction !== '') {

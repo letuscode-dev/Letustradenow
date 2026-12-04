@@ -131,27 +131,7 @@ const Interpreter = () => {
             'purchase',
             createAsync(js_interpreter, bot_interface.purchase)
         );
-        js_interpreter.setProperty(
-            pseudo_bot_interface,
-            'purchaseOverUnderOnce',
-            createAsync(js_interpreter, bot_interface.purchaseOverUnderOnce)
-        );
-        js_interpreter.setProperty(
-            pseudo_bot_interface,
-            'runMirrorBot',
-            createAsync(js_interpreter, bot_interface.runMirrorBot)
-        );
         js_interpreter.setProperty(pseudo_bot_interface, 'runSwiftOddOverUnder', createAsync(js_interpreter, bot_interface.runSwiftOddOverUnder));
-        js_interpreter.setProperty(
-            pseudo_bot_interface,
-            'runRandomDigitRecurrence',
-            createAsync(js_interpreter, bot_interface.runRandomDigitRecurrence)
-        );
-        js_interpreter.setProperty(
-            pseudo_bot_interface,
-            'runEvenOddMultiple',
-            createAsync(js_interpreter, bot_interface.runEvenOddMultiple)
-        );
         js_interpreter.setProperty(
             pseudo_bot_interface,
             'purchaseOverrideContractType',

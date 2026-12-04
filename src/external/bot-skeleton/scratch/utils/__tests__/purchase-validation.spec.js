@@ -12,11 +12,11 @@ const makeWorkspace = block => {
         makeBlock('before_purchase'), ...(block ? [block] : [])];
     return { getAllBlocks: () => blocks };
 };
-const makePurchase = extra => makeBlock('even_odd_multiple_run', {
+const makePurchase = extra => makeBlock('swift_odd_over_under_run', {
     isDescendantOf: type => type === 'before_purchase', ...extra,
 });
 
-describe('Even/Odd bot purchase validation', () => {
+describe('Swift bot purchase validation', () => {
     const originalBlockly = window.Blockly;
     afterEach(() => { window.Blockly = originalBlockly; jest.clearAllMocks(); });
     it('allows the enabled runner in purchase conditions to start', () => {

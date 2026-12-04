@@ -4,10 +4,7 @@ export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'apollo_purchase',
     'apollo_purchase2',
     'rise_fall_hedge_purchase',
-    'over_under_switch_purchase',
-    'mirror_bot_run',
-    'random_digit_recurrence_run',
-    'even_odd_multiple_run',
+    'swift_odd_over_under_run',
     'last_tick_digit_differ_purchase',
     'first_decimal_digit_differ_purchase',
 ];

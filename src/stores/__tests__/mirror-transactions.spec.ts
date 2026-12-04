@@ -3,7 +3,7 @@ import { observer as botObserver } from '@/external/bot-skeleton/utils/observer'
 import { getStoredItemsByKey } from '@/utils/session-storage';
 import * as sessionStorageUtils from '@/utils/session-storage';
 import { createMirrorBotSession } from '@/external/bot-skeleton/services/tradeEngine/utils/mirror-bot-session';
-import { leastDigitDecreaseStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/least-digit-decrease';
+import { createSwiftOddStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/swift-odd-over-under';
 import { createTestSignalStrategy } from '../../test-utils/trade-signal-strategy';
 import TransactionsStore from '../transactions-store';
 
@@ -131,7 +131,7 @@ describe('mirror contracts in Transactions', () => {
         store.disposeMirrorListener();
     });
 
-    it('shows a confirmed least-digit purchase immediately and updates its final result', async () => {
+    it('shows a confirmed Swift purchase immediately and updates its final result', async () => {
         const client = observable({ loginid: 'A' });
         const store = new TransactionsStore({ run_panel: { run_id: 'run-1' } } as any, { client } as any);
         let listener: (message: any) => void = () => {};
@@ -143,12 +143,7 @@ describe('mirror contracts in Transactions', () => {
                 listener = callback; return { unsubscribe: jest.fn() };
             } }),
             send: jest.fn(async (request: any) => {
-                if (request.ticks) { const first = tick(1001, 9); listener({ data: first }); return first; }
-                if (request.ticks_history) {
-                    const digits = [...Array(81).fill(0), ...Array(80).fill(1),
-                        ...Array.from({ length: 7 }, (_, i) => Array(105).fill(i + 2)).flat(), ...Array(104).fill(9)];
-                    return { pip_size: 2, history: { times: digits.map((_, i) => i + 1), prices: digits.map(digit => 100 + digit / 100) } };
-                }
+                if (request.ticks) { const first = tick(1001, 8); listener({ data: first }); return first; }
                 if (request.proposal_open_contract && !request.contract_id) return { subscription: { id: 'all' } };
                 if (request.buy) return { buy: { contract_id: 777, buy_price: request.price } };
                 return {};
@@ -156,14 +151,14 @@ describe('mirror contracts in Transactions', () => {
         };
         const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
             settings: { stake: 5, maxLosses: 2, profitThreshold: 10, symbols: ['1HZ75V'] },
-            strategy: leastDigitDecreaseStrategy, journal: jest.fn(), onStop: jest.fn(), round: (value: number) => value,
+            strategy: createSwiftOddStrategy({ side: 'OVER', prediction: 2, payoutPercent: 40 }), journal: jest.fn(), onStop: jest.fn(), round: (value: number) => value,
             onContract: (contract: any) => botObserver.emit('mirror.contract', contract) });
         await session.attach();
         listener({ data: tick(1002, 9) });
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(store.transactions).toHaveLength(1);
-        expect(store.transactions[0].data).toMatchObject({ contract_id: 777, contract_type: 'DIGITDIFF',
-            barrier: 0, tick_count: 1, buy_price: 5, is_completed: false });
+        expect(store.transactions[0].data).toMatchObject({ contract_id: 777, contract_type: 'DIGITOVER',
+            barrier: 2, tick_count: 1, buy_price: 5, is_completed: false });
         expect((store.transactions[0].data as any).date_start).toBeUndefined();
         listener({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: {
             contract_id: 777, status: 'won', sell_price: 5.48, profit: 0.48,
