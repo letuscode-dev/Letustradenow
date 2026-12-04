@@ -10,14 +10,19 @@ const terminal = contract => contract && ['won', 'lost'].includes(contract.statu
 export const createRdrsSession = ({ getApi, getAccount, account, currency, symbol, settings, journal,
     onContract = () => {}, onStop = () => {}, onCleanup = () => {}, getExistingSubscription = () => null, round = value => value }) => {
     let stopped = false, cleaned = false, attached = false, attachVersion = 0, resolveFinished;
+    let attachedApi = null, attachedConnection = null;
     const finished = new Promise(resolve => { resolveFinished = resolve; });
     const pending = new Map(), early = new Map(), buys = new Map(), timers = new Map();
-    const getCurrentApi = () => {
-        if (!getApi() || getAccount() !== account) throw new Error('Account or connection changed');
-        return getApi();
+    const getCurrentApi = (requireAttached = false) => {
+        const api = getApi();
+        if (!api || getAccount() !== account || (requireAttached &&
+            (!attached || api !== attachedApi || api.connection !== attachedConnection || api.connection?.readyState !== 1))) {
+            const error = new Error('Account or connection changed'); error.code = 'RDRS_CONTEXT_CHANGED'; throw error;
+        }
+        return api;
     };
-    const request = async body => {
-        const response = await getCurrentApi().send(body);
+    const request = async (body, requireAttached = false) => {
+        const response = await getCurrentApi(requireAttached).send(body);
         if (response?.error) { const error = new Error(response.error.message || 'Deriv request failed'); error.code = response.error.code; error.definitive = true; throw error; }
         return response;
     };
@@ -29,6 +34,15 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
     const stop = reason => {
         if (stopped) return;
         stopped = true; engine.stop(reason); resolveFinished(); onStop(reason); cleanup();
+    };
+    const stopForContextChange = () => {
+        attached = false; attachedApi = null; attachedConnection = null;
+        engine.pause(); engine.resetIncomplete();
+        timers.forEach(timer => clearTimeout(timer)); timers.clear();
+        stop('Account or connection changed; check open contracts and restart on the intended account');
+    };
+    const currentContextIsValid = () => {
+        try { getCurrentApi(true); return true; } catch (_error) { stopForContextChange(); return false; }
     };
     const processContract = contract => {
         const id = contract?.contract_id;
@@ -60,10 +74,11 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             if (!buys.has(key)) return;
             if (!attached) return;
             try {
-                const response = await request({ proposal_open_contract: 1, contract_id: id });
+                const response = await request({ proposal_open_contract: 1, contract_id: id }, true);
                 processContract(response?.proposal_open_contract);
                 if (buys.has(key)) timers.set(key, setTimeout(check, 5000));
             } catch (error) {
+                if (error.code === 'RDRS_CONTEXT_CHANGED') { stopForContextChange(); return; }
                 if (attached && error.definitive) stop('Unable to confirm contract settlement; check the account before restarting');
                 if (buys.has(key) && attached) timers.set(key, setTimeout(check, 5000));
             }
@@ -74,11 +89,11 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         const signalKey = String(signal.signalId);
         pending.set(signalKey, signal);
         let buyApi;
-        try { buyApi = getCurrentApi(); } catch (error) {
+        try { buyApi = getCurrentApi(true); } catch (error) {
             // No request was sent, so this reservation can safely be released.
             pending.delete(signalKey);
             engine.reject(signal.reference, signal.signalId, 'Account or connection changed before purchase');
-            stop('Account or connection changed; restart on the intended account');
+            stopForContextChange();
             cleanup(); return;
         }
         // Reserve the slot in the strategy before sending; never retry this request.
@@ -94,7 +109,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         Promise.resolve(buyRequest).then(response => {
             if (response?.error) {
                 pending.delete(signalKey); engine.reject(signal.reference, signal.signalId, response.error.message || 'Purchase rejected');
-                if (/ratelimit|insufficient/i.test(String(response.error.code || ''))) stop('Purchase rejected; check the account or rate limits before restarting');
+                stop(`Purchase rejected${response.error.code ? ` (${response.error.code})` : ''}: ${response.error.message || 'Check the account and contract settings before restarting'}`);
                 cleanup(); return;
             }
             const buy = response?.buy;
@@ -118,9 +133,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             const brokerRejection = /^(InvalidContract|InvalidAmount|InvalidStake|InputValidationFailed|ContractBuyValidationError|InsufficientBalance|RateLimit|InvalidToken)$/i.test(String(code || ''));
             if (error?.definitive || (error?.error?.code && brokerRejection)) {
                 pending.delete(signalKey); engine.reject(signal.reference, signal.signalId, error?.error?.message || error?.message || 'Purchase rejected');
-                if (/ratelimit|insufficient/i.test(String(error?.error?.code || error.code || ''))) {
-                    stop('Purchase rejected; check the account or rate limits before restarting');
-                }
+                stop(`Purchase rejected${code ? ` (${code})` : ''}: ${error?.error?.message || error?.message || 'Check the account and contract settings before restarting'}`);
                 cleanup();
             } else stop('Purchase outcome uncertain; check the account before restarting');
         });
@@ -129,7 +142,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         onEvent: event => { journal(event); if (event.type === 'stop') stop(event.reason); } });
     const runtime = {
         staleBufferedAnalysisOnly: true,
-        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning()) { engine.tick(digit, epoch); if (symbol === '1HZ75V') engine.recoveryTick(digit, epoch); } },
+        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning() && currentContextIsValid()) { engine.tick(digit, epoch); if (symbol === '1HZ75V') engine.recoveryTick(digit, epoch); } },
         resetWindow: () => engine.resetIncomplete(),
         stop: reason => stop(reason), settle: processContract,
     };
@@ -137,7 +150,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
     // times per second or pause naturally, so their continuity cannot use that assumption.
     const interval = /^1HZ\d+V$/.test(symbol) ? 1 : /^R_\d+$/.test(symbol) ? 2 : null;
     const disconnected = () => {
-        attachVersion++; attached = false; engine.pause(); engine.resetIncomplete();
+        attachVersion++; attached = false; attachedApi = null; attachedConnection = null; engine.pause(); engine.resetIncomplete();
         timers.forEach(timer => clearTimeout(timer)); timers.clear();
         if (pending.size) stop('Connection lost during purchase; check the account before restarting');
         else journal({ type: 'connection_interrupted', reason: 'Waiting for account reconnection' });
@@ -146,7 +159,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         journal, monitorContracts: true, onDisconnect: disconnected });
     const recoveryRuntime = {
         staleBufferedAnalysisOnly: true,
-        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning()) engine.recoveryTick(digit, epoch); },
+        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning() && currentContextIsValid()) engine.recoveryTick(digit, epoch); },
         resetWindow: () => engine.resetIncomplete(), stop, settle: processContract,
     };
     const recoveryStream = settings.recovery && symbol !== '1HZ75V' ? createMirrorDerivStream({
@@ -158,6 +171,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         const version = ++attachVersion;
         try {
             const api = getCurrentApi();
+            const connection = api.connection;
             const availability = await request({ contracts_for: symbol });
             const contracts = availability?.contracts_for?.available;
             const supports = (available, type) => Array.isArray(available) && available.some(item => {
@@ -180,12 +194,14 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
                 const result = await request({ proposal_open_contract: 1, contract_id: Number(id) });
                 processContract(result?.proposal_open_contract);
             }
-            if (cleaned || version !== attachVersion || getApi() !== api) return;
+            if (cleaned || version !== attachVersion) return;
+            if (getCurrentApi() !== api || api.connection !== connection) throw new Error('Account or connection changed during startup');
             await stream.attach();
             if (cleaned || version !== attachVersion) return;
             if (recoveryStream) await recoveryStream.attach();
             if (cleaned || version !== attachVersion) return;
-            attached = true;
+            if (getCurrentApi() !== api || api.connection !== connection) throw new Error('Account or connection changed during startup');
+            attachedApi = api; attachedConnection = connection; attached = true;
             for (const id of buys.keys()) monitor(Number(id));
             if (!stopped) engine.resume();
         } catch (error) {

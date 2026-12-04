@@ -26,5 +26,5 @@ infer a missing tick from elapsed time alone. Disconnects still reset incomplete
 Outstanding work includes the dedicated responsive monitoring dashboard, history export,
 backtest data retrieval, overlap-aware confidence analysis, and end-to-end testing against
 an authenticated Deriv account. An uncertain purchase stops new orders and requires the
-user to inspect account transactions before restarting. The implementation does not yet satisfy the complete
+user to inspect account transactions before restarting. A definitive purchase rejection stops the bot and reports the broker error rather than repeatedly submitting the same invalid contract. Trading and settlement polling are bound to the selected account and attached connection; changing either stops new entries. The implementation does not yet satisfy the complete
 bot specification.

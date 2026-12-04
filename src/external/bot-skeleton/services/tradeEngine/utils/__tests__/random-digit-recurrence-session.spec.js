@@ -75,16 +75,17 @@ it('buffers a settlement that arrives before purchase confirmation', async () =>
     f.session.stop('Stopped by user');
 });
 
-it('resets a definitively rejected signal without retrying the purchase', async () => {
+it('stops after a definitive purchase rejection instead of repeatedly buying', async () => {
     const f = fixture();
     const initial = f.api.send.getMockImplementation();
     f.api.send.mockImplementation(request => request.buy ? Promise.resolve({ error: { code: 'InvalidContract', message: 'Rejected' } }) : initial(request));
     await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
     expect(f.session.engine.totals.rejected).toBe(1);
     expect(f.session.engine.trackers.find(t => t.reference === 4).state).toBe(RDRS_STATES.FIRST);
-    expect(f.session.engine.isRunning()).toBe(true);
+    expect(f.session.engine.isRunning()).toBe(false);
+    expect(f.stop).toHaveBeenCalledWith('Purchase rejected (InvalidContract): Rejected');
+    f.setReady(5); f.emit(f.tick(3, 5));
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
-    f.session.stop('Stopped by user');
 });
 
 
@@ -248,4 +249,99 @@ it('clears a partial recovery pair after a disconnect', async () => {
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
     f.session.stop('Stopped by user');
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 12, profit: 1.5 } });
+});
+
+
+it('stops after a definitive rejected promise and preserves the broker message', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true });
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.buy
+        ? Promise.reject({ error: { code: 'InvalidStake', message: 'Stake too low' } }) : initial(request));
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    expect(f.stop).toHaveBeenCalledWith('Purchase rejected (InvalidStake): Stake too low');
+    expect(f.session.engine.pendingCount()).toBe(0);
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+});
+
+it('stops when the connection changes without a close event before buying', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true });
+    await f.session.attach();
+    f.api.connection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    f.setReady(4); f.emit(f.tick(2, 4));
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
+    expect(f.session.engine.pendingCount()).toBe(0);
+    expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
+it('stops when the account changes during an active contract, while accepting its original settlement', async () => {
+    let account = 'A';
+    const f = fixture({ maxContracts: 1, recovery: true }, '1HZ75V', () => account);
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    account = 'B'; f.emit(f.tick(3, 1));
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
+    expect(f.session.engine.pendingCount()).toBe(1);
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
+    expect(f.session.engine.totals.losses).toBe(1);
+    expect(f.session.engine.pendingCount()).toBe(0);
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+});
+
+it('stops if the account changes while the tick subscription is being attached', async () => {
+    let account = 'A';
+    const f = fixture({ maxContracts: 1, recovery: true }, '1HZ75V', () => account);
+    const initial = f.api.send.getMockImplementation();
+    let resolveTick;
+    f.api.send.mockImplementation(request => request.ticks
+        ? new Promise(resolve => { resolveTick = resolve; }) : initial(request));
+    const attaching = f.session.attach();
+    while (!resolveTick) await flush();
+    account = 'B';
+    resolveTick(f.tick(1, 0));
+    await attaching;
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
+    expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
+
+it('discards a partial Under signal when a missing tick is recovered from history', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true });
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => request.ticks_history
+        ? Promise.resolve({ history: { times: [4], prices: [100.06] }, pip_size: 2 }) : initial(request));
+    await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
+    f.emit(f.tick(3, 2)); f.emit(f.tick(5, 3)); await flush();
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    f.emit(f.tick(6, 4)); await flush();
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
+    f.session.stop('Stopped by user');
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 12, profit: 1.5 } });
+});
+
+it('detects an account change during settlement polling even when no tick arrives', async () => {
+    let account = 'A';
+    const f = fixture({ maxContracts: 1, recovery: true }, '1HZ75V', () => account);
+    await f.session.attach();
+    jest.useFakeTimers();
+    try {
+        f.setReady(4); f.emit(f.tick(2, 4));
+        await Promise.resolve(); await Promise.resolve();
+        account = 'B';
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
+        expect(f.api.send.mock.calls.filter(([request]) => request.proposal_open_contract && request.contract_id)).toHaveLength(0);
+        f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
+        expect(f.session.engine.totals.losses).toBe(1);
+    } finally { jest.useRealTimers(); }
+});
+
+
+it('does not send a buy if the attached socket is already closed without a close event', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true });
+    await f.session.attach();
+    f.api.connection.readyState = 3;
+    f.setReady(4); f.emit(f.tick(2, 4));
+    expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
+    expect(f.session.engine.pendingCount()).toBe(0);
+    expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
 });
