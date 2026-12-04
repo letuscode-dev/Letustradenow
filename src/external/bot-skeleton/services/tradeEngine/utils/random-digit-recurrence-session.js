@@ -23,7 +23,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
     };
     const cleanup = () => {
         if (!stopped || cleaned || pending.size || engine.pendingCount()) return;
-        cleaned = true; attachVersion++; stream.detach();
+        cleaned = true; attachVersion++; stream.detach(); if (recoveryStream) recoveryStream.detach();
         timers.forEach(timer => clearTimeout(timer)); timers.clear(); onCleanup();
     };
     const stop = reason => {
@@ -85,8 +85,8 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         let buyRequest;
         try {
             buyRequest = buyApi.send({ buy: '1', price: signal.stake, parameters: {
-                amount: signal.stake, basis: 'stake', contract_type: 'DIGITDIFF', currency,
-                duration: signal.duration, duration_unit: 't', underlying_symbol: symbol, barrier: String(signal.barrier),
+                amount: signal.stake, basis: 'stake', contract_type: signal.contractType || 'DIGITDIFF', currency,
+                duration: signal.duration, duration_unit: 't', underlying_symbol: signal.symbol || symbol, barrier: String(signal.barrier),
             } });
         } catch (_error) {
             stop('Purchase outcome uncertain; check the account before restarting'); return;
@@ -103,7 +103,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
                 stop('Purchase confirmation incomplete; check the account before restarting'); return;
             }
             pending.delete(signalKey);
-            const displaySignal = { ...signal, symbol };
+            const displaySignal = { ...signal, symbol: signal.symbol || symbol };
             buys.set(String(buy.contract_id), { buy, signal: displaySignal });
             try { onContract(mirrorContractForDisplay({ account, currency, buy, signal: displaySignal, contract: { tick_count: signal.duration } })); }
             catch (error) { journal({ type: 'display_error', reason: error.message }); }
@@ -125,25 +125,34 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             } else stop('Purchase outcome uncertain; check the account before restarting');
         });
     };
-    const engine = createRdrsEngine({ ...settings, virtual: false, round, onSignal: submit,
+    const engine = createRdrsEngine({ ...settings, underRecovery: Boolean(settings.recovery), virtual: false, round, onSignal: submit,
         onEvent: event => { journal(event); if (event.type === 'stop') stop(event.reason); } });
     const runtime = {
         staleBufferedAnalysisOnly: true,
-        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (engine.isRunning()) engine.tick(digit, epoch); },
+        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning()) { engine.tick(digit, epoch); if (symbol === '1HZ75V') engine.recoveryTick(digit, epoch); } },
         resetWindow: () => engine.resetIncomplete(),
         stop: reason => stop(reason), settle: processContract,
     };
     // Volatility indices have known intervals; other instruments can tick multiple
     // times per second or pause naturally, so their continuity cannot use that assumption.
     const interval = /^1HZ\d+V$/.test(symbol) ? 1 : /^R_\d+$/.test(symbol) ? 2 : null;
-    const stream = createMirrorDerivStream({ runtime, getApi, symbol, getExistingSubscription, tickInterval: interval,
-        journal, monitorContracts: true, onDisconnect: () => {
-            attachVersion++; attached = false; engine.pause(); engine.resetIncomplete();
-            timers.forEach(timer => clearTimeout(timer)); timers.clear();
-            if (pending.size) stop('Connection lost during purchase; check the account before restarting');
-            else journal({ type: 'connection_interrupted', reason: 'Waiting for account reconnection' });
-        },
-    });
+    const disconnected = () => {
+        attachVersion++; attached = false; engine.pause(); engine.resetIncomplete();
+        timers.forEach(timer => clearTimeout(timer)); timers.clear();
+        if (pending.size) stop('Connection lost during purchase; check the account before restarting');
+        else journal({ type: 'connection_interrupted', reason: 'Waiting for account reconnection' });
+    };
+    const stream = createMirrorDerivStream({ runtime, getApi, symbol, getExistingSubscription: () => getExistingSubscription(symbol), tickInterval: interval,
+        journal, monitorContracts: true, onDisconnect: disconnected });
+    const recoveryRuntime = {
+        staleBufferedAnalysisOnly: true,
+        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning()) engine.recoveryTick(digit, epoch); },
+        resetWindow: () => engine.resetIncomplete(), stop, settle: processContract,
+    };
+    const recoveryStream = settings.recovery && symbol !== '1HZ75V' ? createMirrorDerivStream({
+        runtime: recoveryRuntime, getApi, symbol: '1HZ75V', tickInterval: 1,
+        getExistingSubscription: () => getExistingSubscription('1HZ75V'), journal, onDisconnect: disconnected,
+    }) : null;
     const attach = async () => {
         if (cleaned || attached) return;
         const version = ++attachVersion;
@@ -151,13 +160,18 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             const api = getCurrentApi();
             const availability = await request({ contracts_for: symbol });
             const contracts = availability?.contracts_for?.available;
-            if (!Array.isArray(contracts) || !contracts.some(item => {
-                if (item.contract_type !== 'DIGITDIFF') return false;
+            const supports = (available, type) => Array.isArray(available) && available.some(item => {
+                if (item.contract_type !== type) return false;
                 const min = /^(\d+)t$/.exec(item.min_contract_duration || '');
                 const max = /^(\d+)t$/.exec(item.max_contract_duration || '');
                 const duration = Number(settings.duration ?? 3);
                 return min && max && Number(min[1]) <= duration && Number(max[1]) >= duration;
-            })) throw new Error('The selected market does not advertise Digit Differs for the configured tick duration');
+            });
+            if (!supports(contracts, 'DIGITDIFF')) throw new Error('The selected market does not advertise Digit Differs for the configured tick duration');
+            if (settings.recovery) {
+                const recoveryContracts = symbol === '1HZ75V' ? contracts : (await request({ contracts_for: '1HZ75V' }))?.contracts_for?.available;
+                if (!supports(recoveryContracts, 'DIGITUNDER')) throw new Error('Volatility 75 (1s) does not advertise Digit Under for the configured tick duration');
+            }
             try {
                 const monitoring = await request({ proposal_open_contract: 1, subscribe: 1 });
                 if (!monitoring?.subscription?.id) throw new Error('Contract monitoring was not confirmed');
@@ -168,6 +182,8 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             }
             if (cleaned || version !== attachVersion || getApi() !== api) return;
             await stream.attach();
+            if (cleaned || version !== attachVersion) return;
+            if (recoveryStream) await recoveryStream.attach();
             if (cleaned || version !== attachVersion) return;
             attached = true;
             for (const id of buys.keys()) monitor(Number(id));

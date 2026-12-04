@@ -204,3 +204,14 @@ it('records the broker-confirmed buy price in stake statistics and trade history
     expect(engine.settle(42, { status: 'lost', profit: -0.98, payout: 0 })).toBe(true);
     expect(engine.history[0].stake).toBe(0.98);
 });
+
+
+it('preserves other recurrence observations after a normal Differs win', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, underRecovery: true, onSignal: signal => signals.push(signal) });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    engine.tick(4); expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
+    Object.assign(get(engine, 5), { state: RDRS_STATES.SECOND, stage1: [2] });
+    expect(engine.settle(1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
+    expect(get(engine, 5)).toMatchObject({ state: RDRS_STATES.SECOND, stage1: [2] });
+});

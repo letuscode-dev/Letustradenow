@@ -26,7 +26,7 @@ export const shuffleReferenceDigits = (random = Math.random) => {
  * reconcile uncertain purchases and use broker settlement data.
  */
 export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observationTicks = 3, recovery = false, virtual = false, virtualPayout,
-    takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, random = Math.random,
+    takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, underRecovery = false, random = Math.random,
     onSignal = () => {}, onEvent = () => {}, round = value => value }) => {
     stake = Number(stake);
     maxContracts = Number(maxContracts);
@@ -34,6 +34,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
     observationTicks = Number(observationTicks);
     if (!Number.isInteger(observationTicks) || observationTicks < 1 || observationTicks > 3)
         throw new Error('Observation ticks must be 1, 2, or 3.');
+    if (underRecovery && (!recovery || virtual)) throw new Error('Under recovery requires live loss recovery.');
     if (recovery && maxContracts !== 1)
         throw new Error('Loss recovery requires maximum simultaneous contracts to be 1.');
     if (!Number.isInteger(duration) || duration < 1) throw new Error('Duration must be a positive whole number of ticks.');
@@ -52,13 +53,13 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
     const totals = { signals: 0, missed: 0, rejected: 0, trades: 0, wins: 0, losses: 0, stake: 0,
         payout: 0, net: 0, consecutiveWins: 0, consecutiveLosses: 0, maxWins: 0, maxLosses: 0, peak: 0, maxDrawdown: 0 };
     let running = true, paused = false, tickIndex = 0, nextSignal = 0;
-    let nextStake = stake, accumulatedLoss = 0;
+    let nextStake = stake, accumulatedLoss = 0, recoveryDigits = [];
     const event = (type, details = {}) => onEvent({ type, ...details });
     const pendingCount = () => trackers.filter(t => t.state === RDRS_STATES.PURCHASING || t.state === RDRS_STATES.ACTIVE).length;
     const reset = tracker => {
         tracker.state = RDRS_STATES.FIRST; tracker.stage1 = []; tracker.stage2 = [];
         tracker.comparison = null; tracker.barrier = null; tracker.signalEpoch = null;
-        tracker.contractId = null; tracker.signalId = null; tracker.remaining = null; tracker.tradeStake = null;
+        tracker.contractId = null; tracker.signalId = null; tracker.remaining = null; tracker.tradeStake = null; tracker.contractType = null;
     };
     const confirm = (reference, signalId, contractId, buyPrice) => {
         const tracker = byDigit.get(reference);
@@ -68,7 +69,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
         if (trackers.some(t => t !== tracker && t.contractId != null && String(t.contractId) === String(contractId))) return false;
         tracker.state = RDRS_STATES.ACTIVE; tracker.contractId = contractId; tracker.tradeStake = actualStake;
         tracker.trades++; totals.trades++; totals.stake = round(totals.stake + tracker.tradeStake);
-        event('purchase', { reference, signalId, contractId, barrier: tracker.barrier, stake: tracker.tradeStake, duration, virtual });
+        event('purchase', { reference, signalId, contractId, contractType: tracker.contractType || 'DIGITDIFF', symbol: tracker.contractType === 'DIGITUNDER' ? '1HZ75V' : undefined, barrier: tracker.barrier, stake: tracker.tradeStake, duration, virtual });
         return true;
     };
     const reject = (reference, signalId, reason) => {
@@ -84,14 +85,21 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
             (result.status === 'won' && profit < 0) || (result.status === 'lost' && profit >= 0)) return false;
         const won = result.status === 'won';
         const record = { reference: tracker.reference, stage1: [...tracker.stage1], stage2: [...tracker.stage2],
-            comparison: tracker.comparison, barrier: tracker.barrier, signalEpoch: tracker.signalEpoch,
+            comparison: tracker.comparison, contractType: tracker.contractType || 'DIGITDIFF', symbol: tracker.contractType === 'DIGITUNDER' ? '1HZ75V' : undefined, barrier: tracker.barrier, signalEpoch: tracker.signalEpoch,
             contractId, stake: tracker.tradeStake, duration, payout, profit, status: result.status, expiryDigit: result.expiryDigit ?? null, virtual };
         history.push(record); tracker.cycles++; tracker.net = round(tracker.net + profit);
         if (won) { tracker.wins++; totals.wins++; totals.consecutiveWins++; totals.consecutiveLosses = 0; }
         else { tracker.losses++; totals.losses++; totals.consecutiveLosses++; totals.consecutiveWins = 0; }
         totals.payout = round(totals.payout + payout); totals.net = round(totals.net + profit);
         if (recovery) {
-            if (won) { accumulatedLoss = 0; nextStake = stake; }
+            if (underRecovery) {
+                const wasRecovering = accumulatedLoss > 0;
+                accumulatedLoss = Math.max(0, round(accumulatedLoss - profit));
+                nextStake = accumulatedLoss > 0 ? round(accumulatedLoss / 0.096) : stake;
+                recoveryDigits = [];
+                if (wasRecovering || accumulatedLoss > 0)
+                    for (const other of trackers) if (other !== tracker && other.state !== RDRS_STATES.ACTIVE && other.state !== RDRS_STATES.PURCHASING) reset(other);
+            } else if (won) { accumulatedLoss = 0; nextStake = stake; }
             else { accumulatedLoss = round(accumulatedLoss - profit); nextStake = round(accumulatedLoss / 0.096); }
         }
         totals.maxWins = Math.max(totals.maxWins, totals.consecutiveWins);
@@ -124,7 +132,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
                     profit: won ? round(payout - virtualStake) : -virtualStake, expiryDigit: digit });
             }
         }
-        if (!running) return;
+        if (!running || (underRecovery && accumulatedLoss > 0)) return;
         for (const tracker of trackers) {
             if (!running || completed.has(tracker.reference)) continue;
             switch (tracker.state) {
@@ -151,7 +159,7 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
                         reset(tracker); break;
                     }
                     tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
-                    tracker.tradeStake = nextStake;
+                    tracker.tradeStake = nextStake; tracker.contractType = 'DIGITDIFF';
                     const signal = { reference: tracker.reference, signalId: tracker.signalId, epoch, tickIndex,
                         barrier: tracker.barrier, stake: tracker.tradeStake, duration, stage1: [...tracker.stage1], stage2: [...tracker.stage2], comparison: tracker.comparison };
                     if (virtual) {
@@ -170,11 +178,30 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
             }
         }
     };
+    // Called only for ordered, fresh Volatility 75 (1s) ticks. Start a new pair
+    // after each settlement or interrupted feed, so stale observations cannot buy.
+    const recoveryTick = (digit, epoch = null) => {
+        if (!Number.isInteger(digit) || digit < 0 || digit > 9) throw new Error('Invalid tick digit');
+        if (!underRecovery || !running || paused || accumulatedLoss <= 0 || pendingCount()) return;
+        recoveryDigits.push(digit);
+        if (recoveryDigits.length > 2) recoveryDigits.shift();
+        if (recoveryDigits.length < 2 || recoveryDigits.some(value => value >= 5)) return;
+        const tracker = trackers[0];
+        reset(tracker);
+        tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
+        tracker.tradeStake = nextStake; tracker.barrier = 7; tracker.contractType = 'DIGITUNDER';
+        const signal = { reference: tracker.reference, signalId: tracker.signalId, epoch, tickIndex,
+            contractType: 'DIGITUNDER', symbol: '1HZ75V', barrier: 7, stake: nextStake, duration, digits: [...recoveryDigits] };
+        recoveryDigits = []; totals.signals++;
+        try { onSignal(signal); } catch (_error) { stop('Purchase outcome uncertain'); }
+        event('signal', signal);
+    };
     const resetIncomplete = () => {
+        recoveryDigits = [];
         for (const tracker of trackers) if (tracker.state !== RDRS_STATES.ACTIVE && tracker.state !== RDRS_STATES.PURCHASING) reset(tracker);
         event('observation_reset', { reason: 'Tick continuity interrupted' });
     };
-    return { references, trackers, totals, history, tick, confirm, reject, settle, resetIncomplete, stop,
+    return { references, trackers, totals, history, tick, recoveryTick, confirm, reject, settle, resetIncomplete, stop,
         pause: () => { paused = true; }, resume: () => { if (running) paused = false; },
         isRunning: () => running, isPaused: () => paused, pendingCount,
         getNextStake: () => nextStake, getAccumulatedLoss: () => accumulatedLoss };

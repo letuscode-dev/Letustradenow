@@ -659,7 +659,7 @@ const getBotInterface = tradeEngine => {
                 settings: { stake, maxContracts, duration: duration == null ? 3 : duration,
                     observationTicks: observationTicks == null ? 3 : observationTicks, recovery: true, takeProfit: optional(takeProfit), stopLoss: optional(stopLoss),
                     maxConsecutiveLosses: optional(maxLosses) },
-                getExistingSubscription: () => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', symbol]),
+                getExistingSubscription: market => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', market]),
                 journal: event => notifyHedge(`Random Digit Recurrence | LIVE | ${JSON.stringify(event)}`, 'journal__text'),
                 onContract: contract => globalObserver.emit('mirror.contract', contract),
                 onStop: () => { if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click'); },
