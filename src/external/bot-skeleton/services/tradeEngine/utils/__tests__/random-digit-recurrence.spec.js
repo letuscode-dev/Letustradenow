@@ -215,7 +215,7 @@ it.each([[undefined, 2.5], [25, 4], [80, 1.25]])('calculates recovery using payo
     expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
     expect(engine.settle(1, { status: 'lost', profit: -1, payout: 0 })).toBe(true);
     expect(engine.getNextStake()).toBeCloseTo(expected);
-    engine.recoveryTick(2); engine.recoveryTick(3);
+    engine.recoveryTick(2); engine.recoveryTick(8);
     expect(signals[1]).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, stake: expected });
 });
 
@@ -243,7 +243,7 @@ it('still accepts and applies a small representable recovery stake', () => {
     engine.tick(4);
     expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
     expect(engine.settle(1, { status: 'lost', profit: -0.01, payout: 0 })).toBe(true);
-    engine.recoveryTick(1); engine.recoveryTick(2);
+    engine.recoveryTick(0); engine.recoveryTick(2);
     expect(signals[1].stake).toBe(0.01);
 });
 
@@ -260,4 +260,38 @@ it('uses a blocked signal tick as the first occurrence of the next pattern', () 
     expect(engine.settle(1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
     engine.tick(6); engine.tick(4);
     expect(signals[1]).toMatchObject({ reference: 4, barrier: 6 });
+});
+
+
+it.each([0, 2, 4, 6, 8])('enters Under 7 immediately after two consecutive %i digits', digit => {
+    const signals = [];
+    const engine = createRdrsEngine({ stake: 1, recovery: true, underRecovery: true, onSignal: signal => signals.push(signal) });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3 });
+    engine.tick(4); expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
+    expect(engine.settle(1, { status: 'lost', profit: -1, payout: 0 })).toBe(true);
+    engine.recoveryTick(digit, 2);
+    expect(signals).toHaveLength(1);
+    engine.recoveryTick(digit, 3);
+    expect(signals[1]).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, symbol: '1HZ75V', digits: [digit, digit], epoch: 3, stake: 2.5 });
+});
+
+it('clears an even recovery digit whenever an odd digit interrupts the pair', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ stake: 1, recovery: true, underRecovery: true, onSignal: signal => signals.push(signal) });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3 });
+    engine.tick(4); expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
+    engine.settle(1, { status: 'lost', profit: -1, payout: 0 });
+    [0, 1, 8, 7, 2, 9, 4].forEach(digit => engine.recoveryTick(digit));
+    expect(signals).toHaveLength(1);
+    engine.recoveryTick(8);
+    expect(signals[1]).toMatchObject({ contractType: 'DIGITUNDER', digits: [4, 8] });
+});
+
+it('submits a live Differs signal before journaling and avoids per-tick observation events', () => {
+    const order = [];
+    const engine = createRdrsEngine({ stake: 1, onSignal: () => order.push('submit'), onEvent: e => order.push(e.type) });
+    engine.tick(4); engine.tick(7);
+    expect(order).toEqual([]);
+    engine.tick(4);
+    expect(order).toEqual(['submit', 'signal']);
 });

@@ -15,7 +15,7 @@ queued for a stale purchase; their reference tick can start the next pattern. Th
 fresh subscription tick received while starting can seed a pattern once attachment completes.
 After a confirmed loss, the bot pauses Differs, clears
 its incomplete patterns, and watches Volatility 75 (1s) for two consecutive fresh
-digits below 5. It then buys Under 7 with the configured duration. If the selected
+even digits (0, 2, 4, 6, or 8). It then buys Under 7 with the configured duration. If the selected
 Differs market is different, the recovery feed is separate and only used for recovery
 signals. The next stake is accumulated loss divided by the configured estimated net
 profit payout percentage (default 40%). The actual payout is set by Deriv and may
@@ -35,3 +35,6 @@ not provide enough information to infer a missing tick from elapsed time alone.
 Disconnects reset incomplete observations. Orders depend on connectivity and broker
 response, so execution on every tick cannot be guaranteed. The offline backtest uses
 an explicitly estimated payout and does not model execution latency or profitability.
+
+Routine per-tick observation events are not written to the journal; trade signals,
+purchases, settlements, stops and errors remain visible.

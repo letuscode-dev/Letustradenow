@@ -18,7 +18,7 @@ window.Blockly.Blocks.random_digit_recurrence_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('For each digit, trades Differs against the next digit when the reference recurs. Recovery uses the estimated net profit percentage (default 40%). Set maximum simultaneous contracts to 1.'),
+            tooltip: localize('For each digit, trades Differs against the next digit when the reference recurs. After a loss, Under 7 waits for two even digits on Volatility 75 (1s). Recovery uses the estimated net profit percentage (default 40%). Set maximum simultaneous contracts to 1.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

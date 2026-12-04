@@ -138,7 +138,7 @@ it('buys the configured duration and applies the default 40% recovery before the
     expect(orders[0]).toMatchObject({ price: 1, parameters: { duration: 5 } });
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
     expect(f.session.engine.getNextStake()).toBeCloseTo(1 / 0.4);
-    f.setReady(5); f.emit(f.tick(3, 5)); f.emit(f.tick(4, 1)); await flush();
+    f.setReady(5); f.emit(f.tick(3, 5)); f.emit(f.tick(4, 2)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
     f.emit(f.tick(5, 4)); await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
@@ -182,7 +182,7 @@ it('releases the reservation and stops if the account changes before a purchase 
 });
 
 
-it('uses a separate 75 1s feed for recovery, waits for two low digits and resumes Differs only after full recovery', async () => {
+it('uses a separate 75 1s feed for recovery, waits for two even digits and resumes Differs only after full recovery', async () => {
     const f = fixture({ maxContracts: 1, recovery: true, duration: 1, recoveryPayoutPercent: 25 }, 'R_100');
     await f.session.attach();
     f.setReady(4); f.emit(f.tick(3, 4)); await flush();
@@ -195,7 +195,7 @@ it('uses a separate 75 1s feed for recovery, waits for two low digits and resume
     expect(orders[1].parameters).toMatchObject({ contract_type: 'DIGITUNDER', underlying_symbol: '1HZ75V', barrier: '7', duration: 1 });
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 4.5, profit: 0.5 } });
     expect(f.session.engine.getAccumulatedLoss()).toBeCloseTo(0.5);
-    f.emit(f.tick(6, 2, '1HZ75V')); f.emit(f.tick(7, 3, '1HZ75V')); await flush();
+    f.emit(f.tick(6, 2, '1HZ75V')); f.emit(f.tick(7, 8, '1HZ75V')); await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(orders[2].parameters.contract_type).toBe('DIGITUNDER');
     expect(orders[2].price).toBeCloseTo(0.5 / 0.25);
@@ -222,7 +222,7 @@ it('applies the consecutive loss limit to an Under loss and never sends another 
     const f = fixture({ maxContracts: 1, recovery: true, maxConsecutiveLosses: 2 });
     await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
-    f.emit(f.tick(3, 2)); f.emit(f.tick(4, 1)); await flush();
+    f.emit(f.tick(3, 2)); f.emit(f.tick(4, 0)); await flush();
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'lost', sell_price: 0, profit: -2.5 } });
     f.emit(f.tick(5, 1)); f.emit(f.tick(6, 2)); await flush();
     expect(f.stop).toHaveBeenCalledWith('Maximum consecutive losses reached');
@@ -243,7 +243,7 @@ it('clears a partial recovery pair after a disconnect', async () => {
         return initial(request);
     });
     await f.session.attach();
-    f.emit(f.tick(4, 3)); await flush();
+    f.emit(f.tick(4, 6)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
     f.emit(f.tick(5, 4)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
@@ -310,7 +310,7 @@ it('discards a partial Under signal when a missing tick is recovered from histor
         ? Promise.resolve({ history: { times: [4], prices: [100.06] }, pip_size: 2 }) : initial(request));
     await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
-    f.emit(f.tick(3, 2)); f.emit(f.tick(5, 3)); await flush();
+    f.emit(f.tick(3, 2)); f.emit(f.tick(5, 6)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
     f.emit(f.tick(6, 4)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
@@ -357,9 +357,16 @@ it('buys Differs on the second occurrence and then follows Under 7 recovery', as
     expect(orders).toHaveLength(1);
     expect(orders[0].parameters).toMatchObject({ contract_type: 'DIGITDIFF', underlying_symbol: '1HZ75V', barrier: '7' });
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
-    f.emit(f.tick(5, 1)); f.emit(f.tick(6, 3)); await flush();
+    f.emit(f.tick(5, 8));
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    f.emit(f.tick(6, 6));
+    // The buy is sent synchronously with the second qualifying tick.
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
+    await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(orders[1]).toMatchObject({ price: 2.5, parameters: { contract_type: 'DIGITUNDER', underlying_symbol: '1HZ75V', barrier: '7' } });
+    expect(f.journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'signal', contractType: 'DIGITUNDER', digits: [8, 6] }));
+    expect(f.journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'purchase', contractType: 'DIGITUNDER' }));
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 3.5, profit: 1 } });
     f.emit(f.tick(7, 4)); f.emit(f.tick(8, 8)); f.emit(f.tick(9, 4)); await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
