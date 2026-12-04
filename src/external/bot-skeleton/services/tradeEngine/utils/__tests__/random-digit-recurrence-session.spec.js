@@ -21,7 +21,7 @@ const fixture = (overrides = {}, symbol = '1HZ75V', getAccount = () => 'A') => {
     const session = createRdrsSession({ getApi: () => api, getAccount, account: 'A', currency: 'USD', symbol,
         settings: { stake: 1, maxContracts: 2, ...overrides }, journal, onStop: stop, onContract: display });
     const setReady = reference => Object.assign(session.engine.trackers.find(t => t.reference === reference),
-        { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+        { state: RDRS_STATES.SECOND, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
     return { api, session, stop, display, journal, emit, tick, setReady };
 };
 
@@ -131,7 +131,7 @@ it('does not trade when account-wide contract monitoring is not confirmed', asyn
 
 
 it('buys the configured duration and applies the default 40% recovery before the next trade', async () => {
-    const f = fixture({ maxContracts: 1, recovery: true, duration: 5, observationTicks: 1 });
+    const f = fixture({ maxContracts: 1, recovery: true, duration: 5 });
     await f.session.attach();
     f.setReady(4); f.emit(f.tick(2, 4)); await flush();
     let orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
@@ -344,4 +344,26 @@ it('does not send a buy if the attached socket is already closed without a close
     expect(f.stop).toHaveBeenCalledWith(expect.stringContaining('Account or connection changed'));
     expect(f.session.engine.pendingCount()).toBe(0);
     expect(f.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
+
+it('buys Differs on the second occurrence and then follows Under 7 recovery', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true, duration: 1 });
+    await f.session.attach();
+    f.emit(f.tick(2, 4)); f.emit(f.tick(3, 7));
+    expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(0);
+    f.emit(f.tick(4, 4)); await flush();
+    let orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].parameters).toMatchObject({ contract_type: 'DIGITDIFF', underlying_symbol: '1HZ75V', barrier: '7' });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
+    f.emit(f.tick(5, 1)); f.emit(f.tick(6, 3)); await flush();
+    orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders[1]).toMatchObject({ price: 2.5, parameters: { contract_type: 'DIGITUNDER', underlying_symbol: '1HZ75V', barrier: '7' } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 3.5, profit: 1 } });
+    f.emit(f.tick(7, 4)); f.emit(f.tick(8, 8)); f.emit(f.tick(9, 4)); await flush();
+    orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders[2]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITDIFF', barrier: '8' } });
+    f.session.stop('Stopped by user');
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 3, status: 'won', sell_price: 1.1, profit: 0.1 } });
 });

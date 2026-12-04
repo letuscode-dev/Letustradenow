@@ -23,8 +23,8 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'random-digit-recurrence-virtual',
         title: 'Random Digit Recurrence',
-        description: 'Trades Digit Differs on the selected market, then uses Under 7 on Volatility 75 (1s) to recover losses after two digits below 5.',
-        tags: ['Digit Differs', 'Under 7 Recovery', 'Configurable Ticks'],
+        description: 'Tracks all digits on the selected market and trades Differs on their second occurrence, with Under 7 recovery on Volatility 75 (1s).',
+        tags: ['Digit Differs', 'Under 7 Recovery', 'Configurable Duration'],
         xml: RANDOM_DIGIT_RECURRENCE_XML,
     },
     {

@@ -10,7 +10,7 @@ it('uses the same virtual engine and preserves incomplete contracts at the data 
     expect(result.trades).toBe(live.history.length);
     expect(result.history).toEqual(live.history);
     expect(result.pending).toBe(live.pendingCount());
-    expect(result.byComparison.MATCH.trades + result.byComparison.DIFFERENT.trades).toBe(result.trades);
+    expect(Object.values(result.byBarrier).reduce((sum, group) => sum + group.trades, 0)).toBe(result.trades);
     expect(result.breakEvenWinRate).toBeCloseTo(1 / 1.9);
     expect(result.theoreticalUniformWinRate).toBe(0.9);
 });

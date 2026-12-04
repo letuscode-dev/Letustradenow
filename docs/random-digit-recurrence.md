@@ -1,32 +1,35 @@
-# Random Digit Recurrence: implementation status
+# Random Digit Recurrence
 
-The strategy core and an offline virtual backtest are implemented in
-`src/external/bot-skeleton/services/tradeEngine/utils/random-digit-recurrence.js`
-and `random-digit-recurrence-backtest.js`. The Free Bots workspace places live Digit Differs and recovery Digit Under contracts with a configurable tick duration on the selected demo or real account. No mode setting is required.
+The Free Bot tracks each digit from 0 to 9 independently on one selected market,
+which defaults to Volatility 75 (1s). For each reference digit, it records the next
+live digit and buys Digit Differs against that recorded digit when the reference next
+appears. For example, `4, 7, 4` buys Differs 7 at the second 4. If the next digit is
+itself the reference, as in `4, 4`, it is both the recorded digit and the second
+occurrence. Contracts use the configured tick duration and the selected demo or real
+account. Existing saved workspaces may contain the old observation-count input; it is
+ignored because the strategy now records exactly one digit.
 
-The core maintains ten independent trackers, reserves pending slots, resets only the
-settled or missed tracker, and supports configurable virtual contract durations. The Free Bot uses one to three
-observation ticks per stage and a user-selected duration. After a loss, the bot pauses the
-Differs strategy and watches Volatility 75 (1s) for two consecutive live digits below 5.
-It then buys a Digit Under contract with barrier 7 and the configured duration. Recovery
-uses accumulated loss divided by the user-configured net profit payout percentage
-(default 40%), based on confirmed settlements, and requires a maximum of one simultaneous
-contract. The percentage is an estimate used to calculate stake; the actual payout is set
-by Deriv and may differ. Saved workspaces without this input default to 40%. The bot rejects percentages that would make the first recovery stake non-finite or zero at the account currency precision before placing a trade. A winning Under
-contract returns the bot to Differs only once its actual profit has covered the accumulated
-loss; a partial recovery continues in Under mode. Each new recovery attempt waits for two
-fresh qualifying ticks. Take profit, stop loss and the consecutive-loss limit apply across
-both contract types. The selected market continues to be used for Differs, while all Under
-recovery trades use Volatility 75 (1s). The backtest
-requires an explicit payout and treats it as an estimate; it does not model broker
-execution latency or claim profitability. Input ticks must already be deduplicated and
-in order. When continuity is lost, the caller must invoke `resetIncomplete` and must
-reconcile uncertain purchases before issuing new orders. Fixed-interval Volatility streams
-can detect gaps; for irregular markets the feed does not provide enough information to
-infer a missing tick from elapsed time alone. Disconnects still reset incomplete observations.
+Only one contract can be active or pending when recovery is enabled. Other signals
+that occur during a pending or active contract are recorded as missed rather than
+queued for a stale purchase. After a confirmed loss, the bot pauses Differs, clears
+its incomplete patterns, and watches Volatility 75 (1s) for two consecutive fresh
+digits below 5. It then buys Under 7 with the configured duration. If the selected
+Differs market is different, the recovery feed is separate and only used for recovery
+signals. The next stake is accumulated loss divided by the configured estimated net
+profit payout percentage (default 40%). The actual payout is set by Deriv and may
+differ, so a partial recovery continues in Under mode until confirmed profit covers
+the loss. Take profit, stop loss, and the consecutive-loss limit apply across both
+contract types.
 
-Outstanding work includes the dedicated responsive monitoring dashboard, history export,
-backtest data retrieval, overlap-aware confidence analysis, and end-to-end testing against
-an authenticated Deriv account. An uncertain purchase stops new orders and requires the
-user to inspect account transactions before restarting. A definitive purchase rejection stops the bot and reports the broker error rather than repeatedly submitting the same invalid contract. Trading and settlement polling are bound to the selected account and attached connection; changing either stops new entries. The implementation does not yet satisfy the complete
-bot specification.
+The bot rejects percentages that produce a non-finite or zero first recovery stake at
+the account currency precision before placing a trade. A definitive purchase rejection
+stops the bot and reports the broker error. An uncertain purchase stops new orders and
+requires the user to inspect account transactions before restarting. Account or
+connection changes stop new entries, and confirmed contracts remain tracked for
+settlement where possible.
+
+Fixed-interval Volatility feeds can detect gaps; for irregular markets the feed does
+not provide enough information to infer a missing tick from elapsed time alone.
+Disconnects reset incomplete observations. Orders depend on connectivity and broker
+response, so execution on every tick cannot be guaranteed. The offline backtest uses
+an explicitly estimated payout and does not model execution latency or profitability.

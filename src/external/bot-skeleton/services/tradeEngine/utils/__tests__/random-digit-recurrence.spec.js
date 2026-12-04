@@ -14,30 +14,41 @@ it('shuffles ten unique references once and never regenerates them', () => {
     expect(() => shuffleReferenceDigits(() => 1)).toThrow();
 });
 
-it.each([[7, 'MATCH'], [6, 'DIFFERENT']])('uses stage 2 third digit regardless of comparison %s', (first, comparison) => {
-    const onSignal = jest.fn();
-    const engine = createRdrsEngine({ ...options, onSignal });
-    feed(engine, [4,7,2,8,4,first,9,3]);
-    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.THIRD, stage1: [7,2,8], stage2: [first,9,3], comparison, barrier: 3 });
-    expect(onSignal.mock.calls.some(([signal]) => signal.reference === 4)).toBe(false);
-    engine.tick(4, 123);
-    expect(onSignal).toHaveBeenCalledWith(expect.objectContaining({ reference: 4, barrier: 3, duration: 3, epoch: 123, comparison }));
+it.each(Array.from({ length: 10 }, (_, reference) => reference))('trades the next digit when reference %i appears a second time', reference => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
+    const observed = (reference + 1) % 10;
+    engine.tick(reference, 1); engine.tick(observed, 2);
+    expect(get(engine, reference)).toMatchObject({ state: RDRS_STATES.SECOND, barrier: observed });
+    expect(signals).toHaveLength(0);
+    engine.tick(reference, 3);
+    expect(signals).toContainEqual(expect.objectContaining({ reference, barrier: observed, observedDigit: observed, epoch: 3 }));
 });
 
-it('records repeated reference digits in observations without treating the completion tick as another occurrence', () => {
-    const engine = createRdrsEngine(options);
-    feed(engine, [4,4,4,4]);
-    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.SECOND, stage1: [4,4,4] });
-    feed(engine, [4,4,4,4]);
-    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.THIRD, stage2: [4,4,4], barrier: 4, comparison: 'MATCH' });
+it('treats the next tick as both the observed digit and the second occurrence when digits repeat', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
+    engine.tick(4, 1); engine.tick(4, 2);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ reference: 4, barrier: 4, observedDigit: 4, epoch: 2 });
+});
+
+it('keeps independent patterns for different digits on the same stream', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
+    [4, 7, 2, 4, 7].forEach((digit, i) => engine.tick(digit, i));
+    expect(signals).toEqual(expect.arrayContaining([
+        expect.objectContaining({ reference: 4, barrier: 7 }),
+        expect.objectContaining({ reference: 7, barrier: 2 }),
+    ]));
 });
 
 it('reserves pending slots, marks blocked signals missed, and rejects stale confirmations', () => {
     const signals = [];
     const engine = createRdrsEngine({ ...options, maxContracts: 1, onSignal: signal => signals.push(signal) });
     const a = get(engine, 0), b = get(engine, 1);
-    Object.assign(a, { state: RDRS_STATES.THIRD, barrier: 2, stage1: [1,2,3], stage2: [1,2,2], comparison: 'MATCH' });
-    Object.assign(b, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1,2,3], stage2: [4,5,3], comparison: 'DIFFERENT' });
+    Object.assign(a, { state: RDRS_STATES.SECOND, barrier: 2, stage1: [1,2,3], stage2: [1,2,2], comparison: 'MATCH' });
+    Object.assign(b, { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1,2,3], stage2: [4,5,3], comparison: 'DIFFERENT' });
     engine.tick(0); engine.tick(1);
     expect(signals).toHaveLength(1);
     expect(engine.pendingCount()).toBe(1);
@@ -51,7 +62,7 @@ it('reserves pending slots, marks blocked signals missed, and rejects stale conf
 it('settles virtual trades on the third subsequent tick and resets only that tracker', () => {
     const engine = createRdrsEngine({ ...options, virtual: true, virtualPayout: 1.9 });
     const ref = get(engine, 4);
-    Object.assign(ref, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    Object.assign(ref, { state: RDRS_STATES.SECOND, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
     engine.tick(4); expect(ref.state).toBe(RDRS_STATES.ACTIVE);
     engine.tick(3); engine.tick(8);
     expect(engine.totals.trades).toBe(1); expect(engine.totals.wins).toBe(0);
@@ -64,7 +75,7 @@ it('settles virtual trades on the third subsequent tick and resets only that tra
 it('records confirmed broker settlement after stop without accepting further signals', () => {
     const signals = [];
     const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
-    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3, stage1: [7,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
     engine.tick(4); const signal = signals[0];
     expect(engine.confirm(4, signal.signalId, 42)).toBe(true);
     engine.stop(); engine.tick(4);
@@ -89,7 +100,7 @@ it('resets incomplete observations on a feed interruption but preserves uncertai
 it('stops new entries at a loss limit while continuing to accept other confirmed settlements', () => {
     const signals = [];
     const engine = createRdrsEngine({ ...options, maxConsecutiveLosses: 1, onSignal: signal => signals.push(signal) });
-    for (const digit of [4, 5]) Object.assign(get(engine, digit), { state: RDRS_STATES.THIRD, barrier: 3,
+    for (const digit of [4, 5]) Object.assign(get(engine, digit), { state: RDRS_STATES.SECOND, barrier: 3,
         stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
     engine.tick(4); engine.tick(5);
     expect(signals).toHaveLength(2);
@@ -103,7 +114,7 @@ it('stops new entries at a loss limit while continuing to accept other confirmed
 
 it('preserves an uncertain purchase and stops new entries if the execution adapter fails', () => {
     const engine = createRdrsEngine({ ...options, onSignal: () => { throw new Error('connection interrupted'); } });
-    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
     engine.tick(4);
     expect(engine.isRunning()).toBe(false);
     expect(get(engine, 4).state).toBe(RDRS_STATES.PURCHASING);
@@ -116,7 +127,7 @@ it('uses account precision when evaluating the take-profit limit', () => {
     const engine = createRdrsEngine({ ...options, takeProfit: 1, round: n => Math.round(n * 100) / 100, onSignal: signal => signals.push(signal) });
     const tracker = get(engine, 4);
     for (let i = 0; i < 10; i++) {
-        Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
+        Object.assign(tracker, { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1,2,8], stage2: [6,9,3], comparison: 'DIFFERENT' });
         engine.tick(4, i);
         expect(engine.confirm(4, signals[i].signalId, i + 1)).toBe(true);
         expect(engine.settle(i + 1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
@@ -126,21 +137,8 @@ it('uses account precision when evaluating the take-profit limit', () => {
 });
 
 
-it.each([1, 2, 3])('observes %i ticks per stage and uses the final second-stage digit as barrier', count => {
-    const signals = [];
-    const engine = createRdrsEngine({ ...options, observationTicks: count, duration: 5, onSignal: signal => signals.push(signal) });
-    const first = [7, 2, 8].slice(0, count);
-    const second = [6, 9, 3].slice(0, count);
-    feed(engine, [4, ...first, 4, ...second]);
-    expect(get(engine, 4)).toMatchObject({ state: RDRS_STATES.THIRD, stage1: first, stage2: second,
-        comparison: 'DIFFERENT', barrier: second[count - 1] });
-    engine.tick(4);
-    expect(signals).toContainEqual(expect.objectContaining({ reference: 4, barrier: second[count - 1], duration: 5 }));
-});
-
-it('enforces valid observation length, duration and one active contract for recovery', () => {
-    for (const change of [{ observationTicks: 0 }, { observationTicks: 4 }, { observationTicks: 1.5 }, { duration: 0 },
-        { duration: 1.5 }, { recovery: true, maxContracts: 2 }])
+it('enforces a valid duration and one active contract for recovery', () => {
+    for (const change of [{ duration: 0 }, { duration: 1.5 }, { recovery: true, maxContracts: 2 }])
         expect(() => createRdrsEngine({ ...options, ...change })).toThrow();
 });
 
@@ -150,7 +148,7 @@ it('sets each recovery stake from accumulated confirmed losses and resets on win
     const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, recoveryPayoutPercent: 9.6, round, onSignal: signal => signals.push(signal) });
     const tracker = get(engine, 4);
     const trade = (id, status, profit, payout) => {
-        Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+        Object.assign(tracker, { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
         engine.tick(4, id);
         expect(engine.confirm(4, signals[signals.length - 1].signalId, id)).toBe(true);
         expect(engine.settle(id, { status, profit, payout })).toBe(true);
@@ -167,22 +165,13 @@ it('sets each recovery stake from accumulated confirmed losses and resets on win
 });
 
 
-it.each([1, 2, 3])('does not filter matching first observations with %i observation ticks', count => {
-    const signals = [];
-    const engine = createRdrsEngine({ ...options, observationTicks: count, onSignal: signal => signals.push(signal) });
-    const first = [7, 2, 8].slice(0, count);
-    const second = [7, 9, 3].slice(0, count);
-    feed(engine, [4, ...first, 4, ...second, 4]);
-    expect(signals).toContainEqual(expect.objectContaining({ reference: 4, comparison: 'MATCH', barrier: second[count - 1] }));
-});
-
 it('stops recovery at the configured consecutive loss limit', () => {
     const signals = [];
     const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, maxConsecutiveLosses: 2,
         round: n => Math.round(n * 100) / 100, onSignal: signal => signals.push(signal) });
     const tracker = get(engine, 4);
     for (let id = 1; id <= 2; id++) {
-        Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+        Object.assign(tracker, { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
         engine.tick(4, id);
         const signal = signals[id - 1];
         expect(engine.confirm(4, signal.signalId, id)).toBe(true);
@@ -197,7 +186,7 @@ it('records the broker-confirmed buy price in stake statistics and trade history
     const signals = [];
     const engine = createRdrsEngine({ ...options, onSignal: signal => signals.push(signal) });
     const tracker = get(engine, 4);
-    Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    Object.assign(tracker, { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
     engine.tick(4);
     expect(engine.confirm(4, signals[0].signalId, 42, 0.98)).toBe(true);
     expect(engine.totals.stake).toBe(0.98);
@@ -209,7 +198,7 @@ it('records the broker-confirmed buy price in stake statistics and trade history
 it('preserves other recurrence observations after a normal Differs win', () => {
     const signals = [];
     const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, underRecovery: true, onSignal: signal => signals.push(signal) });
-    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
     engine.tick(4); expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
     Object.assign(get(engine, 5), { state: RDRS_STATES.SECOND, stage1: [2] });
     expect(engine.settle(1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
@@ -221,7 +210,7 @@ it.each([[undefined, 2.5], [25, 4], [80, 1.25]])('calculates recovery using payo
     const signals = [];
     const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, underRecovery: true,
         recoveryPayoutPercent, onSignal: signal => signals.push(signal) });
-    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
     engine.tick(4);
     expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
     expect(engine.settle(1, { status: 'lost', profit: -1, payout: 0 })).toBe(true);
@@ -250,7 +239,7 @@ it('still accepts and applies a small representable recovery stake', () => {
     const signals = [];
     const engine = createRdrsEngine({ stake: 0.01, recovery: true, underRecovery: true, recoveryPayoutPercent: 100,
         round: value => Number(value.toFixed(2)), onSignal: signal => signals.push(signal) });
-    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.SECOND, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
     engine.tick(4);
     expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
     expect(engine.settle(1, { status: 'lost', profit: -0.01, payout: 0 })).toBe(true);

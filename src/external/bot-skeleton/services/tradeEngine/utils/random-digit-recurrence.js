@@ -1,12 +1,11 @@
 /** Random Digit Recurrence: deterministic tick processing, independent of transport/UI. */
 export const RDRS_STATES = Object.freeze({
     FIRST: 'WAITING_FIRST_OCCURRENCE', OBSERVE_FIRST: 'OBSERVING_STAGE_1',
-    SECOND: 'WAITING_SECOND_OCCURRENCE', OBSERVE_SECOND: 'OBSERVING_STAGE_2',
-    THIRD: 'WAITING_THIRD_OCCURRENCE', PURCHASING: 'PURCHASING_CONTRACT', ACTIVE: 'CONTRACT_ACTIVE',
+    SECOND: 'WAITING_SECOND_OCCURRENCE', PURCHASING: 'PURCHASING_CONTRACT', ACTIVE: 'CONTRACT_ACTIVE',
 });
 
-const freshTracker = reference => ({ reference, state: RDRS_STATES.FIRST, stage1: [], stage2: [],
-    comparison: null, barrier: null, signalEpoch: null, contractId: null,
+const freshTracker = reference => ({ reference, state: RDRS_STATES.FIRST, stage1: [],
+    barrier: null, signalEpoch: null, contractId: null,
     cycles: 0, trades: 0, wins: 0, losses: 0, net: 0 });
 
 /** Fisher-Yates, invoked once per session. `random` may be injected for reproducible tests. */
@@ -25,16 +24,13 @@ export const shuffleReferenceDigits = (random = Math.random) => {
  * Every tick is processed once in caller-provided order. Live adapters must
  * reconcile uncertain purchases and use broker settlement data.
  */
-export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observationTicks = 3, recovery = false, virtual = false, virtualPayout,
+export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, recovery = false, virtual = false, virtualPayout,
     takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, underRecovery = false, recoveryPayoutPercent = 40, random = Math.random,
     onSignal = () => {}, onEvent = () => {}, round = value => value }) => {
     stake = Number(stake);
     maxContracts = Number(maxContracts);
     duration = Number(duration);
-    observationTicks = Number(observationTicks);
     recoveryPayoutPercent = Number(recoveryPayoutPercent);
-    if (!Number.isInteger(observationTicks) || observationTicks < 1 || observationTicks > 3)
-        throw new Error('Observation ticks must be 1, 2, or 3.');
     const recoveryPayoutRate = recoveryPayoutPercent / 100;
     if (recovery && (!Number.isFinite(recoveryPayoutPercent) || recoveryPayoutRate <= 0))
         throw new Error('Recovery payout percentage must be a positive, usable number.');
@@ -69,8 +65,8 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
     const event = (type, details = {}) => onEvent({ type, ...details });
     const pendingCount = () => trackers.filter(t => t.state === RDRS_STATES.PURCHASING || t.state === RDRS_STATES.ACTIVE).length;
     const reset = tracker => {
-        tracker.state = RDRS_STATES.FIRST; tracker.stage1 = []; tracker.stage2 = [];
-        tracker.comparison = null; tracker.barrier = null; tracker.signalEpoch = null;
+        tracker.state = RDRS_STATES.FIRST; tracker.stage1 = [];
+        tracker.barrier = null; tracker.signalEpoch = null;
         tracker.contractId = null; tracker.signalId = null; tracker.remaining = null; tracker.tradeStake = null; tracker.contractType = null;
     };
     const confirm = (reference, signalId, contractId, buyPrice) => {
@@ -96,8 +92,8 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
             !Number.isFinite(payout) || payout < 0 || !Number.isFinite(profit) ||
             (result.status === 'won' && profit < 0) || (result.status === 'lost' && profit >= 0)) return false;
         const won = result.status === 'won';
-        const record = { reference: tracker.reference, stage1: [...tracker.stage1], stage2: [...tracker.stage2],
-            comparison: tracker.comparison, contractType: tracker.contractType || 'DIGITDIFF', symbol: tracker.contractType === 'DIGITUNDER' ? '1HZ75V' : undefined, barrier: tracker.barrier, signalEpoch: tracker.signalEpoch,
+        const record = { reference: tracker.reference,
+            observedDigit: tracker.contractType === 'DIGITDIFF' ? tracker.barrier : null, contractType: tracker.contractType || 'DIGITDIFF', symbol: tracker.contractType === 'DIGITUNDER' ? '1HZ75V' : undefined, barrier: tracker.barrier, signalEpoch: tracker.signalEpoch,
             contractId, stake: tracker.tradeStake, duration, payout, profit, status: result.status, expiryDigit: result.expiryDigit ?? null, virtual };
         history.push(record); tracker.cycles++; tracker.net = round(tracker.net + profit);
         if (won) { tracker.wins++; totals.wins++; totals.consecutiveWins++; totals.consecutiveLosses = 0; }
@@ -147,46 +143,39 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
         if (!running || (underRecovery && accumulatedLoss > 0)) return;
         for (const tracker of trackers) {
             if (!running || completed.has(tracker.reference)) continue;
-            switch (tracker.state) {
-                case RDRS_STATES.FIRST:
-                    if (digit === tracker.reference) { tracker.stage1 = []; tracker.state = RDRS_STATES.OBSERVE_FIRST; event('first_occurrence', { reference: tracker.reference, epoch }); }
-                    break;
-                case RDRS_STATES.OBSERVE_FIRST:
-                    tracker.stage1.push(digit);
-                    if (tracker.stage1.length === observationTicks) { tracker.state = RDRS_STATES.SECOND; event('stage1', { reference: tracker.reference, digits: [...tracker.stage1] }); }
-                    break;
-                case RDRS_STATES.SECOND:
-                    if (digit === tracker.reference) { tracker.stage2 = []; tracker.state = RDRS_STATES.OBSERVE_SECOND; event('second_occurrence', { reference: tracker.reference, epoch }); }
-                    break;
-                case RDRS_STATES.OBSERVE_SECOND:
-                    tracker.stage2.push(digit);
-                    if (tracker.stage2.length === 1) { tracker.comparison = digit === tracker.stage1[0] ? 'MATCH' : 'DIFFERENT'; event('comparison', { reference: tracker.reference, result: tracker.comparison, stage1: tracker.stage1[0], stage2: digit }); }
-                    if (tracker.stage2.length === observationTicks) { tracker.barrier = digit; tracker.state = RDRS_STATES.THIRD; event('stage2', { reference: tracker.reference, digits: [...tracker.stage2], barrier: digit }); }
-                    break;
-                case RDRS_STATES.THIRD:
-                    if (digit !== tracker.reference) break;
-                    totals.signals++;
-                    if (paused || pendingCount() >= maxContracts) {
-                        totals.missed++; event('missed', { reference: tracker.reference, epoch, reason: paused ? 'Paused' : 'Contract limit reached' });
-                        reset(tracker); break;
-                    }
-                    tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
-                    tracker.tradeStake = nextStake; tracker.contractType = 'DIGITDIFF';
-                    const signal = { reference: tracker.reference, signalId: tracker.signalId, epoch, tickIndex,
-                        barrier: tracker.barrier, stake: tracker.tradeStake, duration, stage1: [...tracker.stage1], stage2: [...tracker.stage2], comparison: tracker.comparison };
-                    if (virtual) {
-                        event('signal', signal);
-                        const id = `virtual-${tracker.signalId}`;
-                        confirm(tracker.reference, tracker.signalId, id); tracker.remaining = duration;
-                    } else {
-                        try { onSignal(signal); } catch (_error) {
-                            // The adapter must reconcile the reserved purchase before retrying.
-                            stop('Purchase outcome uncertain');
-                        }
-                        event('signal', signal);
-                    }
-                    break;
-                default: break;
+            if (tracker.state === RDRS_STATES.FIRST) {
+                if (digit === tracker.reference) {
+                    tracker.state = RDRS_STATES.OBSERVE_FIRST;
+                    event('first_occurrence', { reference: tracker.reference, epoch });
+                }
+                continue;
+            }
+            if (tracker.state === RDRS_STATES.OBSERVE_FIRST) {
+                tracker.stage1 = [digit]; tracker.barrier = digit;
+                tracker.state = RDRS_STATES.SECOND;
+                event('observed_digit', { reference: tracker.reference, observedDigit: digit, epoch });
+            }
+            // The digit after the first occurrence can itself be the second occurrence.
+            if (tracker.state !== RDRS_STATES.SECOND || digit !== tracker.reference) continue;
+            totals.signals++;
+            if (paused || pendingCount() >= maxContracts) {
+                totals.missed++; event('missed', { reference: tracker.reference, epoch, reason: paused ? 'Paused' : 'Contract limit reached' });
+                reset(tracker); continue;
+            }
+            tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
+            tracker.tradeStake = nextStake; tracker.contractType = 'DIGITDIFF';
+            const signal = { reference: tracker.reference, signalId: tracker.signalId, epoch, tickIndex,
+                barrier: tracker.barrier, observedDigit: tracker.barrier, stake: tracker.tradeStake, duration };
+            if (virtual) {
+                event('signal', signal);
+                const id = `virtual-${tracker.signalId}`;
+                confirm(tracker.reference, tracker.signalId, id); tracker.remaining = duration;
+            } else {
+                try { onSignal(signal); } catch (_error) {
+                    // The adapter must reconcile the reserved purchase before retrying.
+                    stop('Purchase outcome uncertain');
+                }
+                event('signal', signal);
             }
         }
     };

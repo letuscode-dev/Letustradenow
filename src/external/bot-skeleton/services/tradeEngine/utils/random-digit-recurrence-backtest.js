@@ -26,7 +26,6 @@ export const backtestRdrs = ({ ticks, stake, payout, maxContracts = 1, random = 
         breakEvenWinRate: Number(stake) / Number(payout), theoreticalUniformWinRate: 0.9,
         grossProfit, grossLoss, profitFactor: grossLoss ? grossProfit / grossLoss : null,
         averageWin: all.wins ? grossProfit / all.wins : null, averageLoss: all.losses ? grossLoss / all.losses : null,
-        byComparison: Object.fromEntries(['MATCH', 'DIFFERENT'].map(key => [key, group(engine.history.filter(record => record.comparison === key))])),
         byReference: Object.fromEntries(Array.from({ length: 10 }, (_, key) => [key, group(engine.history.filter(record => record.reference === key))])),
         byBarrier: Object.fromEntries(Array.from({ length: 10 }, (_, key) => [key, group(engine.history.filter(record => record.barrier === key))])),
         history: engine.history,
