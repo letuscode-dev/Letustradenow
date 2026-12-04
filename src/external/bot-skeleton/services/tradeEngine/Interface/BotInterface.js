@@ -6,6 +6,7 @@ import { createMirrorBotSession } from '../utils/mirror-bot-session';
 import { createRdrsSession } from '../utils/random-digit-recurrence-session';
 import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import { leastDigitDecreaseStrategy } from '../utils/least-digit-decrease';
+import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
 import { createEvenOddMultipleStrategy, validateEvenOddSettings, EVEN_ODD_MARKETS } from '../utils/even-odd-multiple';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { createLeastDigitJournalFilter, formatLeastDigitDecreaseJournal } from '../utils/least-digit-decrease-journal';
@@ -442,6 +443,7 @@ const getBotInterface = tradeEngine => {
             account, getAccount, currency, settings, strategy,
             round: value => getRoundedNumber(value, currency),
             journal: event => {
+                if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted') return;
                 if (strategy === leastDigitDecreaseStrategy) {
                     if (!showLeastDigitEvent(event)) return;
                     const notice = formatLeastDigitDecreaseJournal(event, currency);
@@ -643,6 +645,13 @@ const getBotInterface = tradeEngine => {
             }
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols }, strategy: leastDigitDecreaseStrategy,
                 label: 'Least Digit Decrease Differs' });
+        },
+        runSwiftOddOverUnder: async (stake, side, prediction, payoutPercent, maxLosses, profitThreshold) => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            if (!symbol) throw new Error('Select a market before starting the bot.');
+            const strategy = createSwiftOddStrategy({ side, prediction, payoutPercent });
+            return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
+                strategy, label: 'Swift Odd Over/Under', seedHistory: false });
         },
         // Keep the legacy positional arguments for previously saved workspaces; mode is always live.
         runRandomDigitRecurrence: async (stake, _payout, maxContracts, takeProfit, stopLoss, maxLosses, _legacyMode, duration = 3, _legacyObservationTicks = 3, recoveryPayoutPercent = 40) => {

@@ -8,6 +8,7 @@ import './check_direction';
 import './tick_analysis';
 import './last_digit';
 import './mirror_bot';
+import './swift_odd_over_under';
 import './random_digit_recurrence';
 import './even_odd_multiple';
 import './current_digit_for_parity';
