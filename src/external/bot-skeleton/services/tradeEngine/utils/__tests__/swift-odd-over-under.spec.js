@@ -1,5 +1,6 @@
 import { createSwiftOddStrategy } from '../swift-odd-over-under';
 import { createMirrorBotSession } from '../mirror-bot-session';
+import { createMirrorRuntime } from '../mirror-runtime';
 
 const makeStrategy = (side = 'OVER', prediction = 2, payoutPercent = 40) =>
     createSwiftOddStrategy({ side, prediction, payoutPercent });
@@ -34,6 +35,49 @@ it('rejects invalid configuration before trading', () => {
     expect(() => makeStrategy('OVER', 9)).toThrow();
     expect(() => makeStrategy('OTHER', 2)).toThrow();
     expect(() => makeStrategy('OVER', 2, 0)).toThrow();
+    for (const invalid of [null, '', '   ', false, true]) {
+        expect(() => makeStrategy('OVER', invalid)).toThrow();
+        expect(() => makeStrategy('OVER', 2, invalid)).toThrow();
+    }
+});
+
+it('stops after the fifth consecutive confirmed loss', () => {
+    const strategy = makeStrategy();
+    const risk = strategy.createRisk({ stake: 1, maxLosses: 5, profitThreshold: 10 });
+    const round = value => Math.round(value * 100) / 100;
+    for (let count = 1; count <= 5; count++) {
+        strategy.applySettlement(risk, { result: 'lost', profit: -risk.stake }, round);
+        expect(risk.inARow).toBe(count);
+        expect(risk.stopped).toBe(count === 5);
+    }
+    expect(risk.stopReason).toBe('Maximum consecutive losses reached');
+});
+
+it('sends an eligible buy synchronously before journal work and does not queue busy ticks', async () => {
+    const events = [];
+    let confirm;
+    const runtime = createMirrorRuntime({
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V'] },
+        strategy: makeStrategy(),
+        buy: order => { events.push(['buy', order]); return new Promise(resolve => { confirm = resolve; }); },
+        journal: event => events.push(['journal', event.type]),
+        refreshContract: async () => ({}), round: value => value,
+    });
+    runtime.tick(2, 1, true, '1HZ75V');
+    expect(events).toHaveLength(0);
+    runtime.tick(3, 2, true, '1HZ75V');
+    expect(events[0]).toEqual(['buy', { barrier: 2, stake: 1, symbol: '1HZ75V', contractType: 'DIGITOVER' }]);
+    runtime.tick(5, 3, true, '1HZ75V');
+    expect(runtime.queuedSignals()).toBe(0);
+    confirm({ buy: { contract_id: 1, buy_price: 1 } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -1 });
+    events.length = 0;
+    runtime.tick(7, 4, true, '1HZ75V');
+    expect(events[0]).toEqual(['buy', { barrier: 2, stake: 2.5, symbol: '1HZ75V', contractType: 'DIGITOVER' }]);
+    runtime.stop('test complete');
+    confirm({ buy: { contract_id: 2, buy_price: 2.5 } });
+    await new Promise(resolve => setTimeout(resolve, 0));
 });
 
 it.each([

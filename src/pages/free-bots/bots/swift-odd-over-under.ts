@@ -9,7 +9,7 @@ const { v, num, text, set, chain } = blockHelpers(VARIABLES, 'unused');
 const INIT = chain([
     n => set('swift_stake', num(1), n), n => set('swift_side', text('OVER'), n),
     n => set('swift_prediction', num(2), n), n => set('swift_payout', num(40), n),
-    n => set('swift_losses', num(2), n), () => set('swift_target', num(10)),
+    n => set('swift_losses', num(5), n), () => set('swift_target', num(10)),
 ]);
 
 export const SWIFT_ODD_OVER_UNDER_XML = `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">

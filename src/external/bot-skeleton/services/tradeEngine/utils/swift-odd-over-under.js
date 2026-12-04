@@ -6,11 +6,13 @@ export const createSwiftOddStrategy = ({ side, prediction, payoutPercent }) => {
     const barrier = Number(prediction);
     const payout = Number(payoutPercent);
     if (!['OVER', 'UNDER'].includes(direction)) throw new Error('Side must be OVER or UNDER.');
-    if (!Number.isInteger(barrier) || barrier < 0 || barrier > 9 ||
+    if (prediction == null || typeof prediction === 'boolean' || (typeof prediction === 'string' && !prediction.trim()) ||
+        !Number.isInteger(barrier) || barrier < 0 || barrier > 9 ||
         (direction === 'OVER' && barrier === 9) || (direction === 'UNDER' && barrier === 0)) {
         throw new Error('Prediction must be a tradable digit for the selected side.');
     }
-    if (!Number.isFinite(payout) || payout <= 0) throw new Error('Recovery payout percentage must be positive.');
+    if (payoutPercent == null || typeof payoutPercent === 'boolean' || (typeof payoutPercent === 'string' && !payoutPercent.trim()) ||
+        !Number.isFinite(payout) || payout <= 0) throw new Error('Recovery payout percentage must be positive.');
     return {
         multiMarket: true, bufferEarlySettlements: true, monitorAllContracts: true,
         prioritizeExecution: true, reportPurchaseBeforeSettlement: true, skipBusySignals: true,
