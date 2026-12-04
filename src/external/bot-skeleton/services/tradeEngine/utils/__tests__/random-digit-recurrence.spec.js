@@ -233,3 +233,27 @@ it.each([[undefined, 2.5], [25, 4], [80, 1.25]])('calculates recovery using payo
 it.each([0, -1, NaN, Infinity])('rejects invalid recovery payout percentage %s before trading', recoveryPayoutPercent => {
     expect(() => createRdrsEngine({ stake: 1, recovery: true, recoveryPayoutPercent })).toThrow('Recovery payout percentage');
 });
+
+
+it.each([
+    [1, Number.MIN_VALUE],
+    [1, 1e-308],
+    [0.01, 1000],
+])('rejects a payout that produces an unusable initial recovery stake (stake %s, payout %s)', (stake, recoveryPayoutPercent) => {
+    const onSignal = jest.fn();
+    expect(() => createRdrsEngine({ stake, recovery: true, recoveryPayoutPercent, onSignal,
+        round: value => Number(value.toFixed(2)) })).toThrow('Recovery payout percentage');
+    expect(onSignal).not.toHaveBeenCalled();
+});
+
+it('still accepts and applies a small representable recovery stake', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ stake: 0.01, recovery: true, underRecovery: true, recoveryPayoutPercent: 100,
+        round: value => Number(value.toFixed(2)), onSignal: signal => signals.push(signal) });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    engine.tick(4);
+    expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
+    expect(engine.settle(1, { status: 'lost', profit: -0.01, payout: 0 })).toBe(true);
+    engine.recoveryTick(1); engine.recoveryTick(2);
+    expect(signals[1].stake).toBe(0.01);
+});

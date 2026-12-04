@@ -35,14 +35,23 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
     recoveryPayoutPercent = Number(recoveryPayoutPercent);
     if (!Number.isInteger(observationTicks) || observationTicks < 1 || observationTicks > 3)
         throw new Error('Observation ticks must be 1, 2, or 3.');
-    if (recovery && (!Number.isFinite(recoveryPayoutPercent) || recoveryPayoutPercent <= 0))
-        throw new Error('Recovery payout percentage must be a positive number.');
+    const recoveryPayoutRate = recoveryPayoutPercent / 100;
+    if (recovery && (!Number.isFinite(recoveryPayoutPercent) || recoveryPayoutRate <= 0))
+        throw new Error('Recovery payout percentage must be a positive, usable number.');
     if (underRecovery && (!recovery || virtual)) throw new Error('Under recovery requires live loss recovery.');
     if (recovery && maxContracts !== 1)
         throw new Error('Loss recovery requires maximum simultaneous contracts to be 1.');
     if (!Number.isInteger(duration) || duration < 1) throw new Error('Duration must be a positive whole number of ticks.');
     if (!Number.isFinite(stake) || stake <= 0 || !Number.isInteger(maxContracts) || maxContracts < 1 || maxContracts > 10)
         throw new Error('Stake must be positive and maximum simultaneous contracts must be between 1 and 10.');
+    // Check the first recovery before placing any contract. A tiny percentage can
+    // overflow, while a very large one can round the calculated stake to zero.
+    const recoveryStake = loss => round(loss / recoveryPayoutRate);
+    if (recovery) {
+        const firstRecoveryStake = recoveryStake(stake);
+        if (!Number.isFinite(firstRecoveryStake) || firstRecoveryStake <= 0)
+            throw new Error('Recovery payout percentage produces an unusable recovery stake for this account.');
+    }
     for (const value of [takeProfit, stopLoss]) if (value != null && (!Number.isFinite(Number(value)) || Number(value) <= 0))
         throw new Error('Enabled profit and loss limits must be positive.');
     if (maxConsecutiveLosses != null && (!Number.isInteger(Number(maxConsecutiveLosses)) || Number(maxConsecutiveLosses) < 1))
@@ -98,12 +107,12 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
             if (underRecovery) {
                 const wasRecovering = accumulatedLoss > 0;
                 accumulatedLoss = Math.max(0, round(accumulatedLoss - profit));
-                nextStake = accumulatedLoss > 0 ? round(accumulatedLoss / (recoveryPayoutPercent / 100)) : stake;
+                nextStake = accumulatedLoss > 0 ? recoveryStake(accumulatedLoss) : stake;
                 recoveryDigits = [];
                 if (wasRecovering || accumulatedLoss > 0)
                     for (const other of trackers) if (other !== tracker && other.state !== RDRS_STATES.ACTIVE && other.state !== RDRS_STATES.PURCHASING) reset(other);
             } else if (won) { accumulatedLoss = 0; nextStake = stake; }
-            else { accumulatedLoss = round(accumulatedLoss - profit); nextStake = round(accumulatedLoss / (recoveryPayoutPercent / 100)); }
+            else { accumulatedLoss = round(accumulatedLoss - profit); nextStake = recoveryStake(accumulatedLoss); }
         }
         totals.maxWins = Math.max(totals.maxWins, totals.consecutiveWins);
         totals.maxLosses = Math.max(totals.maxLosses, totals.consecutiveLosses);

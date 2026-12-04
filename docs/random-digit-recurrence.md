@@ -12,7 +12,7 @@ It then buys a Digit Under contract with barrier 7 and the configured duration. 
 uses accumulated loss divided by the user-configured net profit payout percentage
 (default 40%), based on confirmed settlements, and requires a maximum of one simultaneous
 contract. The percentage is an estimate used to calculate stake; the actual payout is set
-by Deriv and may differ. Saved workspaces without this input default to 40%. A winning Under
+by Deriv and may differ. Saved workspaces without this input default to 40%. The bot rejects percentages that would make the first recovery stake non-finite or zero at the account currency precision before placing a trade. A winning Under
 contract returns the bot to Differs only once its actual profit has covered the accumulated
 loss; a partial recovery continues in Under mode. Each new recovery attempt waits for two
 fresh qualifying ticks. Take profit, stop loss and the consecutive-loss limit apply across
