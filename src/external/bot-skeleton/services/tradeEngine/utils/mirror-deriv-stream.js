@@ -19,6 +19,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
     let ownerApi = null;
     let ownsTickSubscription = false;
     let earlyTicks = [];
+    let earlyTickTimes = new WeakMap();
     let pipSize = null;
     let reuseFirstTick = false;
     let disconnected = false;
@@ -93,7 +94,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             (left.subscription?.id ?? left.tick.id) === (right.subscription?.id ?? right.tick.id) &&
             left.tick.epoch === right.tick.epoch && left.tick.quote === right.tick.quote);
 
-    const receive = (data, snapshot = false, fromResponse = false) => {
+    const receive = (data, snapshot = false, fromResponse = false, batch = null) => {
         if (monitorContracts && data?.msg_type === 'proposal_open_contract') runtime.settle(data.proposal_open_contract);
         if (data?.msg_type !== 'tick') return;
         const id = data.subscription?.id ?? data.tick?.id;
@@ -101,7 +102,11 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         if (tickSymbol && tickSymbol !== symbol && id !== tickSubscriptionId) return;
         if (!tickSubscriptionId) {
             if (reuseFirstTick && id && tickSymbol === symbol) tickSubscriptionId = id;
-            else if (!reuseFirstTick) { earlyTicks.push(data); return; }
+            else if (!reuseFirstTick) {
+                earlyTickTimes.set(data, Date.now());
+                earlyTicks.push(data);
+                return;
+            }
             else return;
         }
         if (id !== tickSubscriptionId) return;
@@ -122,7 +127,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         const epoch = data.tick.epoch === null || data.tick.epoch === undefined || data.tick.epoch === ''
             ? null : Number(data.tick.epoch);
         const tick = { epoch, quote: data.tick.quote, snapshot, digit: mirrorTickDigit(data.tick.quote, pip),
-            receivedAt: initialHistoryTicks > 0 || runtime.staleBufferedAnalysisOnly ? Date.now() : null };
+            receivedAt: initialHistoryTicks > 0 || runtime.staleBufferedAnalysisOnly ? (earlyTickTimes.get(data) ?? Date.now()) : null };
         if (!initialSeedAttempted) {
             initialSeedAttempted = true;
             if (initialHistoryTicks > 0 && Number.isInteger(epoch) && tick.digit !== null) {
@@ -144,6 +149,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             }
         }
         if (bootstrapPromise) bootstrapQueue.push(tick);
+        else if (batch) batch.push(tick);
         else stream.ingest(tick);
     };
 
@@ -197,13 +203,16 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             responseEcho = response;
         }
         let snapshotMarked = false;
+        const bufferedTicks = [];
         buffered.forEach(item => {
             const snapshot = disconnected && !snapshotMarked && response?.tick &&
                 (item.subscription?.id ?? item.tick?.id) === tickSubscriptionId &&
                 item.tick?.epoch === response.tick.epoch && item.tick?.quote === response.tick.quote;
             if (snapshot) snapshotMarked = true;
-            receive(item, Boolean(snapshot), responseMissing && item === response);
+            receive(item, Boolean(snapshot), responseMissing && item === response, bufferedTicks);
         });
+        if (bufferedTicks.length) stream.ingestBatch(bufferedTicks);
+        earlyTickTimes = new WeakMap();
         disconnected = false;
         stream.resume();
     };

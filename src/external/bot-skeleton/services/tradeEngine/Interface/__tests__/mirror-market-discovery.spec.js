@@ -19,6 +19,19 @@ beforeEach(() => {
     api_base.account_id = 'A';
 });
 
+it.each(['VRTC123', 'CR123'])('starts Swift Odd for the authenticated account %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD' };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V' } })
+        .runSwiftOddOverUnder(1, 'OVER', 2, 40, 2, 10);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+        account, currency: 'USD', settings: { stake: 1, maxLosses: 2, profitThreshold: 10, symbols: ['1HZ75V'] },
+        strategy: expect.objectContaining({ multiMarket: true }),
+    }));
+});
+
 it('starts the least-digit decrease strategy for every discovered market', async () => {
     api_base.api = { send: jest.fn().mockResolvedValue({ active_symbols: [{ symbol: '1HZ15V' }, { symbol: 'R_100' }] }) };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

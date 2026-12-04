@@ -156,6 +156,34 @@ describe('Deriv mirror stream', () => {
         expect(runtime.tick.mock.calls).toEqual([[7, 1, true], [4, 2, true]]);
     });
 
+    it.each([[1500, true], [3000, false]])('analyses all buffered ticks and executes only a fresh latest tick at %i', async (now, lastExecutable) => {
+        let listener;
+        let resolveSubscribe;
+        let clock = 1000;
+        const clockSpy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn(), staleBufferedAnalysisOnly: true };
+        const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 's' },
+            tick: { symbol: '1HZ75V', epoch, quote: 1 + digit / 100, pip_size: 2 } });
+        const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: callback => { listener = callback; return { unsubscribe: jest.fn() }; } }),
+            send: jest.fn(request => request.ticks ? new Promise(resolve => { resolveSubscribe = resolve; }) : Promise.resolve({})) };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn() });
+        try {
+            const attaching = stream.attach();
+            listener({ data: tick(2, 3) });
+            clock = 1400;
+            listener({ data: tick(3, 5) });
+            clock = now;
+            resolveSubscribe(tick(1, 1));
+            await attaching;
+            expect(runtime.tick.mock.calls).toEqual([[1, 1, false], [3, 2, false], [5, 3, lastExecutable]]);
+            expect(runtime.stop).not.toHaveBeenCalled();
+        } finally {
+            stream.detach();
+            clockSpy.mockRestore();
+        }
+    });
+
     it('processes a tick with an omitted symbol when its subscription identifies the market', async () => {
         let listener;
         const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };

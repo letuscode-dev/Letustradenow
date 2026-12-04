@@ -36,9 +36,12 @@ it('rejects invalid configuration before trading', () => {
     expect(() => makeStrategy('OVER', 2, 0)).toThrow();
 });
 
-it.each([['OVER', 2, 'DIGITOVER'], ['UNDER', 7, 'DIGITUNDER']])(
-    'sends a one-tick %s contract only on an odd tick and waits for settlement',
-    async (side, prediction, contractType) => {
+it.each([
+    ['OVER', 2, 'DIGITOVER', 'VRTC123'], ['OVER', 2, 'DIGITOVER', 'CR123'],
+    ['UNDER', 7, 'DIGITUNDER', 'VRTC123'], ['UNDER', 7, 'DIGITUNDER', 'CR123'],
+])(
+    'sends a one-tick %s contract for %s only on an odd tick and waits for settlement',
+    async (side, prediction, contractType, account) => {
         const listeners = new Set();
         let contractId = 0;
         const api = {
@@ -53,7 +56,7 @@ it.each([['OVER', 2, 'DIGITOVER'], ['UNDER', 7, 'DIGITUNDER']])(
             }),
         };
         const emit = data => listeners.forEach(listener => listener({ data }));
-        const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A',
+        const session = createMirrorBotSession({ getApi: () => api, getAccount: () => account, account,
             currency: 'USD', settings: { stake: 1, maxLosses: 2, profitThreshold: 10, symbols: ['1HZ75V'] },
             strategy: makeStrategy(side, prediction), journal: jest.fn(), onStop: jest.fn(), round: n => n });
         await session.attach();
@@ -74,3 +77,32 @@ it.each([['OVER', 2, 'DIGITOVER'], ['UNDER', 7, 'DIGITUNDER']])(
         session.stop();
     }
 );
+
+it('analyses a buffered odd tick without buying after a newer even tick has arrived', async () => {
+    const listeners = new Set();
+    let finishSubscription;
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
+        tick: { symbol: '1HZ75V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(request => {
+            if (request.proposal_open_contract && request.subscribe) return Promise.resolve({ subscription: { id: 'contracts' } });
+            if (request.ticks) return new Promise(resolve => { finishSubscription = resolve; });
+            return Promise.resolve({});
+        }),
+    };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', account: 'VRTC123',
+        currency: 'USD', settings: { stake: 1, maxLosses: 2, profitThreshold: 10, symbols: ['1HZ75V'] },
+        strategy: makeStrategy(), journal: jest.fn(), onStop: jest.fn(), round: n => n });
+    const attaching = session.attach();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    listeners.forEach(listener => listener({ data: tick(101, 3) }));
+    listeners.forEach(listener => listener({ data: tick(102, 4) }));
+    finishSubscription(tick(100, 2));
+    await attaching;
+    expect(session.runtime.signals).toHaveLength(1);
+    expect(session.runtime.signals[0]).toMatchObject({ lastDigit: 3, status: 'restricted' });
+    expect(api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+    session.stop();
+});
