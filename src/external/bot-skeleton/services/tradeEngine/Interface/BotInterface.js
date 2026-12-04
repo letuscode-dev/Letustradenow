@@ -643,7 +643,7 @@ const getBotInterface = tradeEngine => {
                 label: 'Least Digit Decrease Differs' });
         },
         // Keep the legacy positional arguments for previously saved workspaces; mode is always live.
-        runRandomDigitRecurrence: async (stake, _payout, maxContracts, takeProfit, stopLoss, maxLosses, _legacyMode, duration = 3, observationTicks = 3) => {
+        runRandomDigitRecurrence: async (stake, _payout, maxContracts, takeProfit, stopLoss, maxLosses, _legacyMode, duration = 3, observationTicks = 3, recoveryPayoutPercent = 40) => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             const account = api_base.account_info?.loginid || api_base.account_id;
             if (!symbol || !account || !api_base.api) throw new Error('Select a market and connect your Deriv account before starting.');
@@ -657,7 +657,7 @@ const getBotInterface = tradeEngine => {
                 getAccount: () => api_base.account_info?.loginid || api_base.account_id,
                 account, currency, symbol, round: value => getRoundedNumber(value, currency),
                 settings: { stake, maxContracts, duration: duration == null ? 3 : duration,
-                    observationTicks: observationTicks == null ? 3 : observationTicks, recovery: true, takeProfit: optional(takeProfit), stopLoss: optional(stopLoss),
+                    observationTicks: observationTicks == null ? 3 : observationTicks, recoveryPayoutPercent: recoveryPayoutPercent == null ? 40 : recoveryPayoutPercent, recovery: true, takeProfit: optional(takeProfit), stopLoss: optional(stopLoss),
                     maxConsecutiveLosses: optional(maxLosses) },
                 getExistingSubscription: market => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', market]),
                 journal: event => notifyHedge(`Random Digit Recurrence | LIVE | ${JSON.stringify(event)}`, 'journal__text'),
@@ -670,7 +670,7 @@ const getBotInterface = tradeEngine => {
             });
             globalObserver.register('bot.stop', onUserStop);
             globalObserver.register('api.authorize', authorized);
-            notifyHedge(`Random Digit Recurrence | LIVE | Market: ${symbol} | Account: ${account} | Reference digits: ${session.engine.references.join(', ')}`, 'journal__text');
+            notifyHedge(`Random Digit Recurrence | LIVE | Market: ${symbol} | Account: ${account} | Recovery payout: ${recoveryPayoutPercent == null ? 40 : recoveryPayoutPercent}% | Reference digits: ${session.engine.references.join(', ')}`, 'journal__text');
             // A stop must complete even if a startup API request never answers.
             await Promise.race([session.attach(), session.finished]);
             await session.finished;

@@ -5,14 +5,14 @@ window.Blockly.Blocks.random_digit_recurrence_run = {
     init() { this.jsonInit(this.definition()); this.setNextStatement(false); },
     definition() {
         return {
-            message0: localize('run Random Digit Recurrence stake %1 max contracts %2 take profit (0 disables) %3 stop loss (0 disables) %4 max consecutive losses (0 disables) %5 duration (ticks) %6 observation ticks (1 to 3) %7'),
-            args0: ['STAKE', 'MAX_CONTRACTS', 'TP', 'SL', 'MAX_LOSSES', 'DURATION', 'OBSERVATIONS'].map(name => ({ type: 'input_value', name, check: 'Number' })),
+            message0: localize('run Random Digit Recurrence stake %1 max contracts %2 take profit (0 disables) %3 stop loss (0 disables) %4 max consecutive losses (0 disables) %5 duration (ticks) %6 observation ticks (1 to 3) %7 recovery profit payout (%) %8'),
+            args0: ['STAKE', 'MAX_CONTRACTS', 'TP', 'SL', 'MAX_LOSSES', 'DURATION', 'OBSERVATIONS', 'RECOVERY_PAYOUT'].map(name => ({ type: 'input_value', name, check: 'Number' })),
             previousStatement: null,
             colour: window.Blockly.Colours.Special1.colour,
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Uses 9.6% loss recovery. Set maximum simultaneous contracts to 1.'),
+            tooltip: localize('Recovery stake uses the estimated net profit percentage (default 40%). Set maximum simultaneous contracts to 1.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },
@@ -21,7 +21,7 @@ window.Blockly.Blocks.random_digit_recurrence_run = {
 
 window.Blockly.JavaScript.javascriptGenerator.forBlock.random_digit_recurrence_run = block => {
     const generator = window.Blockly.JavaScript.javascriptGenerator;
-    const args = ['STAKE', 'MAX_CONTRACTS', 'TP', 'SL', 'MAX_LOSSES', 'DURATION', 'OBSERVATIONS']
+    const args = ['STAKE', 'MAX_CONTRACTS', 'TP', 'SL', 'MAX_LOSSES', 'DURATION', 'OBSERVATIONS', 'RECOVERY_PAYOUT']
         .map(name => generator.valueToCode(block, name, generator.ORDER_NONE) || 'null');
-    return `Bot.runRandomDigitRecurrence(${args[0]}, 0, ${args.slice(1, 5).join(', ')}, 1, ${args[5]}, ${args[6]});\n`;
+    return `Bot.runRandomDigitRecurrence(${args[0]}, 0, ${args.slice(1, 5).join(', ')}, 1, ${args[5]}, ${args[6]}, ${args[7]});\n`;
 };

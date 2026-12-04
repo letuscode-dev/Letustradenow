@@ -4,12 +4,13 @@ const VARIABLES: [string, string][] = [
     ['rdrs_stake', 'Stake'], ['rdrs_duration', 'Duration (ticks)'], ['rdrs_observe', 'Observation Ticks (1 to 3)'],
     ['rdrs_max', 'Maximum Simultaneous Contracts (1 for recovery)'], ['rdrs_tp', 'Take Profit (0 disables)'],
     ['rdrs_sl', 'Stop Loss (0 disables)'], ['rdrs_losses', 'Maximum Consecutive Losses (0 disables)'],
+    ['rdrs_recovery_payout', 'Recovery Profit Payout (%)'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 const INIT = chain([
     n => set('rdrs_stake', num(1), n), n => set('rdrs_duration', num(3), n), n => set('rdrs_observe', num(3), n),
     n => set('rdrs_max', num(1), n), n => set('rdrs_tp', num(10), n),
-    n => set('rdrs_sl', num(0), n), () => set('rdrs_losses', num(2)),
+    n => set('rdrs_sl', num(0), n), n => set('rdrs_losses', num(2), n), () => set('rdrs_recovery_payout', num(40)),
 ]);
 
 export const RANDOM_DIGIT_RECURRENCE_XML = `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
@@ -33,6 +34,7 @@ export const RANDOM_DIGIT_RECURRENCE_XML = `<xml xmlns="https://developers.googl
     <value name="STAKE">${v('rdrs_stake')}</value><value name="DURATION">${v('rdrs_duration')}</value><value name="OBSERVATIONS">${v('rdrs_observe')}</value>
     <value name="MAX_CONTRACTS">${v('rdrs_max')}</value><value name="TP">${v('rdrs_tp')}</value>
     <value name="SL">${v('rdrs_sl')}</value><value name="MAX_LOSSES">${v('rdrs_losses')}</value>
+    <value name="RECOVERY_PAYOUT">${v('rdrs_recovery_payout')}</value>
   </block></statement></block>
   <block type="after_purchase" id="rdrs_after" x="900" y="60"></block>
 </xml>`;

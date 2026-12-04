@@ -10,5 +10,7 @@ it('loads without mode or virtual payout settings and exposes configurable ticks
     expect(initValue('rdrs_duration')).toBe('3');
     expect(initValue('rdrs_observe')).toBe('3');
     expect(initValue('rdrs_losses')).toBe('2');
+    expect(initValue('rdrs_recovery_payout')).toBe('40');
+    expect(doc.querySelector('block[type="random_digit_recurrence_run"] value[name="RECOVERY_PAYOUT"] field[id="rdrs_recovery_payout"]')).not.toBeNull();
     expect(doc.querySelector('block[type="trade_definition_tradeoptions"] value[name="DURATION"] field[id="rdrs_duration"]')).not.toBeNull();
 });

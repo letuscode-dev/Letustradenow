@@ -130,24 +130,24 @@ it('does not trade when account-wide contract monitoring is not confirmed', asyn
 });
 
 
-it('buys the configured duration and applies confirmed 9.6% recovery before the next trade', async () => {
+it('buys the configured duration and applies the default 40% recovery before the next trade', async () => {
     const f = fixture({ maxContracts: 1, recovery: true, duration: 5, observationTicks: 1 });
     await f.session.attach();
     f.setReady(4); f.emit(f.tick(2, 4)); await flush();
     let orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(orders[0]).toMatchObject({ price: 1, parameters: { duration: 5 } });
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
-    expect(f.session.engine.getNextStake()).toBeCloseTo(1 / 0.096);
+    expect(f.session.engine.getNextStake()).toBeCloseTo(1 / 0.4);
     f.setReady(5); f.emit(f.tick(3, 5)); f.emit(f.tick(4, 1)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
     f.emit(f.tick(5, 4)); await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
-    expect(orders[1].price).toBeCloseTo(1 / 0.096);
+    expect(orders[1].price).toBeCloseTo(1 / 0.4);
     expect(orders[1].parameters).toMatchObject({ duration: 5, contract_type: 'DIGITUNDER', barrier: '7', underlying_symbol: '1HZ75V' });
     expect(f.display).toHaveBeenCalledWith(expect.objectContaining({ contract_id: 2, contract_type: 'DIGITUNDER', underlying_symbol: '1HZ75V' }));
-    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 12, profit: 1.5 } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 4, profit: 1.5 } });
     expect(f.session.engine.getNextStake()).toBe(1);
-    expect(f.session.engine.history[1].stake).toBeCloseTo(1 / 0.096);
+    expect(f.session.engine.history[1].stake).toBeCloseTo(1 / 0.4);
     f.session.stop('Stopped by user');
 });
 
@@ -183,7 +183,7 @@ it('releases the reservation and stops if the account changes before a purchase 
 
 
 it('uses a separate 75 1s feed for recovery, waits for two low digits and resumes Differs only after full recovery', async () => {
-    const f = fixture({ maxContracts: 1, recovery: true, duration: 1 }, 'R_100');
+    const f = fixture({ maxContracts: 1, recovery: true, duration: 1, recoveryPayoutPercent: 25 }, 'R_100');
     await f.session.attach();
     f.setReady(4); f.emit(f.tick(3, 4)); await flush();
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
@@ -193,13 +193,13 @@ it('uses a separate 75 1s feed for recovery, waits for two low digits and resume
     f.emit(f.tick(5, 4, '1HZ75V')); await flush();
     let orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(orders[1].parameters).toMatchObject({ contract_type: 'DIGITUNDER', underlying_symbol: '1HZ75V', barrier: '7', duration: 1 });
-    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 10.9, profit: 0.5 } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 4.5, profit: 0.5 } });
     expect(f.session.engine.getAccumulatedLoss()).toBeCloseTo(0.5);
     f.emit(f.tick(6, 2, '1HZ75V')); f.emit(f.tick(7, 3, '1HZ75V')); await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(orders[2].parameters.contract_type).toBe('DIGITUNDER');
-    expect(orders[2].price).toBeCloseTo(0.5 / 0.096);
-    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 3, status: 'won', sell_price: 6, profit: 0.7 } });
+    expect(orders[2].price).toBeCloseTo(0.5 / 0.25);
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 3, status: 'won', sell_price: 2.7, profit: 0.7 } });
     f.setReady(6); f.emit(f.tick(7, 6)); await flush();
     orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(orders[3]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITDIFF', underlying_symbol: 'R_100' } });
@@ -223,7 +223,7 @@ it('applies the consecutive loss limit to an Under loss and never sends another 
     await f.session.attach(); f.setReady(4); f.emit(f.tick(2, 4)); await flush();
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', sell_price: 0, profit: -1 } });
     f.emit(f.tick(3, 2)); f.emit(f.tick(4, 1)); await flush();
-    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'lost', sell_price: 0, profit: -10.4166666667 } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'lost', sell_price: 0, profit: -2.5 } });
     f.emit(f.tick(5, 1)); f.emit(f.tick(6, 2)); await flush();
     expect(f.stop).toHaveBeenCalledWith('Maximum consecutive losses reached');
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
@@ -248,7 +248,7 @@ it('clears a partial recovery pair after a disconnect', async () => {
     f.emit(f.tick(5, 4)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
     f.session.stop('Stopped by user');
-    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 12, profit: 1.5 } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 4, profit: 1.5 } });
 });
 
 
@@ -315,7 +315,7 @@ it('discards a partial Under signal when a missing tick is recovered from histor
     f.emit(f.tick(6, 4)); await flush();
     expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(2);
     f.session.stop('Stopped by user');
-    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 12, profit: 1.5 } });
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 4, profit: 1.5 } });
 });
 
 it('detects an account change during settlement polling even when no tick arrives', async () => {

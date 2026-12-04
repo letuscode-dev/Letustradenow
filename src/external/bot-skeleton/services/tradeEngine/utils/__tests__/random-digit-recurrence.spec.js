@@ -147,7 +147,7 @@ it('enforces valid observation length, duration and one active contract for reco
 it('sets each recovery stake from accumulated confirmed losses and resets on win', () => {
     const signals = [];
     const round = value => Math.round(value * 100) / 100;
-    const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, round, onSignal: signal => signals.push(signal) });
+    const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, recoveryPayoutPercent: 9.6, round, onSignal: signal => signals.push(signal) });
     const tracker = get(engine, 4);
     const trade = (id, status, profit, payout) => {
         Object.assign(tracker, { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
@@ -214,4 +214,22 @@ it('preserves other recurrence observations after a normal Differs win', () => {
     Object.assign(get(engine, 5), { state: RDRS_STATES.SECOND, stage1: [2] });
     expect(engine.settle(1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
     expect(get(engine, 5)).toMatchObject({ state: RDRS_STATES.SECOND, stage1: [2] });
+});
+
+
+it.each([[undefined, 2.5], [25, 4], [80, 1.25]])('calculates recovery using payout percentage %s', (recoveryPayoutPercent, expected) => {
+    const signals = [];
+    const engine = createRdrsEngine({ stake: 1, maxContracts: 1, recovery: true, underRecovery: true,
+        recoveryPayoutPercent, onSignal: signal => signals.push(signal) });
+    Object.assign(get(engine, 4), { state: RDRS_STATES.THIRD, barrier: 3, stage1: [1], stage2: [3], comparison: 'DIFFERENT' });
+    engine.tick(4);
+    expect(engine.confirm(4, signals[0].signalId, 1)).toBe(true);
+    expect(engine.settle(1, { status: 'lost', profit: -1, payout: 0 })).toBe(true);
+    expect(engine.getNextStake()).toBeCloseTo(expected);
+    engine.recoveryTick(2); engine.recoveryTick(3);
+    expect(signals[1]).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, stake: expected });
+});
+
+it.each([0, -1, NaN, Infinity])('rejects invalid recovery payout percentage %s before trading', recoveryPayoutPercent => {
+    expect(() => createRdrsEngine({ stake: 1, recovery: true, recoveryPayoutPercent })).toThrow('Recovery payout percentage');
 });

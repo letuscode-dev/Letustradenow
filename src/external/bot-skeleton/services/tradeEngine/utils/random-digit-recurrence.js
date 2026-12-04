@@ -26,14 +26,17 @@ export const shuffleReferenceDigits = (random = Math.random) => {
  * reconcile uncertain purchases and use broker settlement data.
  */
 export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observationTicks = 3, recovery = false, virtual = false, virtualPayout,
-    takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, underRecovery = false, random = Math.random,
+    takeProfit = null, stopLoss = null, maxConsecutiveLosses = null, underRecovery = false, recoveryPayoutPercent = 40, random = Math.random,
     onSignal = () => {}, onEvent = () => {}, round = value => value }) => {
     stake = Number(stake);
     maxContracts = Number(maxContracts);
     duration = Number(duration);
     observationTicks = Number(observationTicks);
+    recoveryPayoutPercent = Number(recoveryPayoutPercent);
     if (!Number.isInteger(observationTicks) || observationTicks < 1 || observationTicks > 3)
         throw new Error('Observation ticks must be 1, 2, or 3.');
+    if (recovery && (!Number.isFinite(recoveryPayoutPercent) || recoveryPayoutPercent <= 0))
+        throw new Error('Recovery payout percentage must be a positive number.');
     if (underRecovery && (!recovery || virtual)) throw new Error('Under recovery requires live loss recovery.');
     if (recovery && maxContracts !== 1)
         throw new Error('Loss recovery requires maximum simultaneous contracts to be 1.');
@@ -95,19 +98,19 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, observ
             if (underRecovery) {
                 const wasRecovering = accumulatedLoss > 0;
                 accumulatedLoss = Math.max(0, round(accumulatedLoss - profit));
-                nextStake = accumulatedLoss > 0 ? round(accumulatedLoss / 0.096) : stake;
+                nextStake = accumulatedLoss > 0 ? round(accumulatedLoss / (recoveryPayoutPercent / 100)) : stake;
                 recoveryDigits = [];
                 if (wasRecovering || accumulatedLoss > 0)
                     for (const other of trackers) if (other !== tracker && other.state !== RDRS_STATES.ACTIVE && other.state !== RDRS_STATES.PURCHASING) reset(other);
             } else if (won) { accumulatedLoss = 0; nextStake = stake; }
-            else { accumulatedLoss = round(accumulatedLoss - profit); nextStake = round(accumulatedLoss / 0.096); }
+            else { accumulatedLoss = round(accumulatedLoss - profit); nextStake = round(accumulatedLoss / (recoveryPayoutPercent / 100)); }
         }
         totals.maxWins = Math.max(totals.maxWins, totals.consecutiveWins);
         totals.maxLosses = Math.max(totals.maxLosses, totals.consecutiveLosses);
         totals.peak = Math.max(totals.peak, totals.net);
         totals.maxDrawdown = Math.max(totals.maxDrawdown, round(totals.peak - totals.net));
         reset(tracker);
-        event('settlement', { ...record, nextStake, accumulatedLoss });
+        event('settlement', { ...record, nextStake, accumulatedLoss, recoveryPayoutPercent: recovery ? recoveryPayoutPercent : undefined });
         if (takeProfit != null && totals.net >= Number(takeProfit)) stop('Take profit reached');
         else if (stopLoss != null && totals.net <= -Number(stopLoss)) stop('Stop loss reached');
         else if (maxConsecutiveLosses != null && totals.consecutiveLosses >= Number(maxConsecutiveLosses)) stop('Maximum consecutive losses reached');

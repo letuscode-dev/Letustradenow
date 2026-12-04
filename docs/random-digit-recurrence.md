@@ -9,8 +9,10 @@ settled or missed tracker, and supports configurable virtual contract durations.
 observation ticks per stage and a user-selected duration. After a loss, the bot pauses the
 Differs strategy and watches Volatility 75 (1s) for two consecutive live digits below 5.
 It then buys a Digit Under contract with barrier 7 and the configured duration. Recovery
-uses the existing accumulated loss divided by 9.6% stake rule, based on confirmed
-settlements, and requires a maximum of one simultaneous contract. A winning Under
+uses accumulated loss divided by the user-configured net profit payout percentage
+(default 40%), based on confirmed settlements, and requires a maximum of one simultaneous
+contract. The percentage is an estimate used to calculate stake; the actual payout is set
+by Deriv and may differ. Saved workspaces without this input default to 40%. A winning Under
 contract returns the bot to Differs only once its actual profit has covered the accumulated
 loss; a partial recovery continues in Under mode. Each new recovery attempt waits for two
 fresh qualifying ticks. Take profit, stop loss and the consecutive-loss limit apply across
