@@ -11,7 +11,7 @@ const INIT = chain([
     n => set('mirror_stake', num(5), n),
     n => set('mirror_losses', num(2), n),
     n => set('mirror_target', num(10), n),
-    () => set('mirror_markets', text('ALL')),
+    () => set('mirror_markets', text('1HZ15V, 1HZ25V, 1HZ30V, 1HZ50V, 1HZ75V, 1HZ90V')),
 ]);
 
 /** Runtime processes live ticks and manages all confirmed contracts independently. */
@@ -20,7 +20,7 @@ export const LEAST_DIGIT_DECREASE_XML = `<xml xmlns="https://developers.google.c
   <block type="trade_definition" id="mirror_trade_def" deletable="false" collapsed="false" x="0" y="60">
     <statement name="TRADE_OPTIONS">
       <block type="trade_definition_market" id="mirror_market" deletable="false" movable="false">
-        <field name="MARKET_LIST">synthetic_index</field><field name="SUBMARKET_LIST">random_index</field><field name="SYMBOL_LIST">1HZ75V</field>
+        <field name="MARKET_LIST">synthetic_index</field><field name="SUBMARKET_LIST">random_index</field><field name="SYMBOL_LIST">1HZ15V</field>
         <next><block type="trade_definition_tradetype" id="mirror_type" deletable="false" movable="false">
           <field name="TRADETYPECAT_LIST">digits</field><field name="TRADETYPE_LIST">matchesdiffers</field>
           <next><block type="trade_definition_contracttype" id="mirror_contract" deletable="false" movable="false">

@@ -2,7 +2,7 @@ import { applyMirrorSettlement, createMirrorRiskState } from './mirror-risk';
 
 export const LEAST_DIGIT_WINDOW = 1000;
 
-/** Keep a rolling count for each market; only the outgoing digit can decrease. */
+/** Keep a rolling count for each market and trade the least frequent digit. */
 export const leastDigitDecreaseStrategy = {
     multiMarket: true,
     initialHistoryTicks: LEAST_DIGIT_WINDOW,
@@ -33,22 +33,19 @@ export const leastDigitDecreaseStrategy = {
             state.filled += 1;
             return null;
         }
-        const previousDigit = state.digits[(state.next + LEAST_DIGIT_WINDOW - 1) % LEAST_DIGIT_WINDOW];
         const outgoing = state.digits[state.next];
-        const previousCount = state.counts[outgoing];
         state.counts[outgoing] -= 1;
         state.counts[digit] += 1;
         state.digits[state.next] = digit;
         state.next = (state.next + 1) % LEAST_DIGIT_WINDOW;
-        const currentCount = state.counts[outgoing];
-        if (currentCount >= previousCount || state.counts.some(count => count < currentCount) ||
-            state.counts[previousDigit] === currentCount) return null;
+        const currentCount = Math.min(...state.counts);
+        const tiedDigits = state.counts.map((count, index) => count === currentCount ? index : -1).filter(index => index >= 0);
+        if (tiedDigits.includes(digit)) return null;
+        const barrier = tiedDigits[0];
         const sameMarket = risk?.rotateMarkets && risk.lastPurchaseSymbol === symbol;
-        return { tickIndex: ++detector.signalId, barrier: outgoing, previousDigit,
+        return { tickIndex: ++detector.signalId, barrier, lastDigit: digit,
             ...(sameMarket ? { entryPassed: false, reason: 'Waiting for a different volatility market' } : {}),
-            previousPercentage: previousCount / 10,
-            currentPercentage: currentCount / 10, decrease: (previousCount - currentCount) / 10,
-            windowSize: LEAST_DIGIT_WINDOW, tiedDigits: state.counts.map((count, index) => count === currentCount ? index : -1).filter(index => index >= 0) };
+            currentPercentage: currentCount / 10, windowSize: LEAST_DIGIT_WINDOW, tiedDigits };
     },
     reset(detector, symbol) {
         if (symbol === undefined) detector.markets.clear();
@@ -56,5 +53,5 @@ export const leastDigitDecreaseStrategy = {
     },
     recordSkip() {},
     applySettlement: applyMirrorSettlement,
-    formatPattern: signal => `Least digit ${signal.barrier}: ${signal.previousPercentage.toFixed(1)}% to ${signal.currentPercentage.toFixed(1)}%`,
+    formatPattern: signal => `Least digit ${signal.barrier}: ${signal.currentPercentage.toFixed(1)}%`,
 };

@@ -40,7 +40,7 @@ const makeSession = (live, symbols, journal = jest.fn(), onContract = jest.fn())
     round: value => Math.round(value * 100) / 100,
 });
 
-it('loads 1,000 ticks per market and buys the falling least digit on the correct market', async () => {
+it('loads 1,000 ticks per market and buys the least digit on the correct market', async () => {
     const live = makeApi();
     const journal = jest.fn();
     const onContract = jest.fn();
