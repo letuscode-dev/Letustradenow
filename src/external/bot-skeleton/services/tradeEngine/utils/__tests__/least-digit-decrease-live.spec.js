@@ -70,6 +70,25 @@ it('loads 1,000 ticks per market and buys the least digit on the correct market'
     session.stop();
 });
 
+it('switches among the six default markets after each confirmed trade', async () => {
+    const live = makeApi();
+    const symbols = ['1HZ15V', '1HZ25V', '1HZ30V', '1HZ50V', '1HZ75V', '1HZ90V'];
+    const session = makeSession(live, symbols);
+    await session.attach();
+    await flush();
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters.underlying_symbol).toBe('1HZ15V');
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', sell_price: 5.48, profit: 0.48 } });
+    live.emit(live.tick('1HZ15V', 2002, 9));
+    expect(buys()).toHaveLength(1);
+    live.emit(live.tick('1HZ25V', 2002, 9));
+    await flush();
+    expect(buys()[1].parameters).toMatchObject({ underlying_symbol: '1HZ25V', barrier: '0' });
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', sell_price: 5.48, profit: 0.48 } });
+    session.stop();
+});
+
 it('waits for 1,000 live ticks when history cannot be loaded', async () => {
     const live = makeApi({ failHistory: true, firstDigit: 0 });
     const journal = jest.fn();

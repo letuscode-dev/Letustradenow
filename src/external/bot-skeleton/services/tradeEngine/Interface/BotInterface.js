@@ -8,7 +8,7 @@ import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import { leastDigitDecreaseStrategy } from '../utils/least-digit-decrease';
 import { createEvenOddMultipleStrategy, validateEvenOddSettings, EVEN_ODD_MARKETS } from '../utils/even-odd-multiple';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
-import { formatLeastDigitDecreaseJournal } from '../utils/least-digit-decrease-journal';
+import { createLeastDigitJournalFilter, formatLeastDigitDecreaseJournal } from '../utils/least-digit-decrease-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
 import {
     createAscendingRankNextState,
@@ -432,6 +432,7 @@ const getBotInterface = tradeEngine => {
             throw new Error(strategy?.multiMarket ? `${label} bot requires an authenticated account.` : `${label} bot requires an authenticated account and Volatility 75 (1s).`);
         }
         let session;
+        const showLeastDigitEvent = createLeastDigitJournalFilter();
         const userStop = () => session?.stop('Stopped by user');
         const authorized = () => { session?.attach(); };
         session = createMirrorBotSession({
@@ -442,6 +443,7 @@ const getBotInterface = tradeEngine => {
             round: value => getRoundedNumber(value, currency),
             journal: event => {
                 if (strategy === leastDigitDecreaseStrategy) {
+                    if (!showLeastDigitEvent(event)) return;
                     const notice = formatLeastDigitDecreaseJournal(event, currency);
                     notifyHedge(notice.message, notice.className);
                 } else if (strategy?.formatJournal) {

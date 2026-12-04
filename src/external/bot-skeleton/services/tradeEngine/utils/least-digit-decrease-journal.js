@@ -1,5 +1,20 @@
 import { formatTradeEventJournal } from './trade-event-journal';
 
+// A qualifying pattern can occur on every tick while trading is unavailable.
+// Keep a periodic indication of each reason without filling the journal.
+export const createLeastDigitJournalFilter = (interval = 30000, now = () => Date.now()) => {
+    const lastSkipped = new Map();
+    return event => {
+        if (event.type !== 'signal' || !['skipped', 'restricted'].includes(event.status)) return true;
+        const key = `${event.symbol}|${event.reason}`;
+        const time = now();
+        const previous = lastSkipped.get(key);
+        if (previous !== undefined && time - previous < interval) return false;
+        lastSkipped.set(key, time);
+        return true;
+    };
+};
+
 export const formatLeastDigitDecreaseJournal = (event, currency) => {
     const label = 'Least Digit Decrease Differs';
     if (event.type === 'signal') {
