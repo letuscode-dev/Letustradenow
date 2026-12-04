@@ -453,7 +453,8 @@ const getBotInterface = tradeEngine => {
         });
         globalObserver.register('bot.stop', userStop);
         globalObserver.register('api.authorize', authorized);
-        await session.attach();
+        // Stopping must release the runner even if a subscription request hangs.
+        await Promise.race([session.attach(), session.finished]);
         await session.finished;
     };
 

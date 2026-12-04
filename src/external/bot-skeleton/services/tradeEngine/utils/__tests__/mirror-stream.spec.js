@@ -49,6 +49,29 @@ describe('mirror tick stream ordering', () => {
         expect(other.stop).toHaveBeenCalledWith('Duplicate or out-of-order tick');
     });
 
+    it('stops when history recovery times out and ignores a late response', async () => {
+        jest.useFakeTimers();
+        try {
+            const runtime = makeRuntime();
+            let resolveHistory;
+            const stream = createMirrorStream({ runtime, history: () => new Promise(resolve => { resolveHistory = resolve; }), journal: jest.fn() });
+            stream.ingest({ epoch: 1, digit: 1 });
+            stream.ingest({ epoch: 3, digit: 3 });
+            const waiting = stream.whenReady();
+            const rejection = expect(waiting).rejects.toThrow('Tick history recovery timed out');
+            await Promise.resolve();
+            jest.advanceTimersByTime(5000);
+            await rejection;
+            expect(runtime.stop).toHaveBeenCalledWith('Tick history recovery timed out');
+            resolveHistory([{ epoch: 2, digit: 2 }]);
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(runtime.tick).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     it('retries interrupted history recovery after reconnect without processing ticks early', async () => {
         const runtime = makeRuntime();
         let rejectOldHistory;

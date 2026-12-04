@@ -61,6 +61,9 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
                 recovering = true;
                 queue.unshift(tick);
                 journal({ type: 'tick_gap', start, end });
+                const recoveryTimer = setTimeout(() => {
+                    if (recoveryGeneration === generation && !failed) fail('Tick history recovery timed out');
+                }, 5000);
                 Promise.resolve().then(() => history(start, end)).then(ticks => {
                     if (recoveryGeneration !== generation || failed) return;
                     if (!Array.isArray(ticks) || ticks.length !== (end - start) / tickInterval + 1 ||
@@ -72,7 +75,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
                     drain();
                 }).catch(error => {
                     if (recoveryGeneration === generation && !failed) fail(error?.message || 'Unable to recover tick history');
-                });
+                }).finally(() => clearTimeout(recoveryTimer));
                 return;
             }
             // During gap recovery later ticks may already be buffered. Analyze

@@ -17,7 +17,13 @@ export const createSwiftOddStrategy = ({ side, prediction, payoutPercent }) => {
         multiMarket: true, bufferEarlySettlements: true, monitorAllContracts: true,
         prioritizeExecution: true, reportPurchaseBeforeSettlement: true, skipBusySignals: true,
         staleBufferedAnalysisOnly: true, suppressSignalJournal: true,
-        createRisk: settings => createMirrorRiskState(settings),
+        createRisk: settings => {
+            const risk = createMirrorRiskState(settings);
+            if (!Number.isFinite(risk.initialStake * 100 / payout)) {
+                throw new Error('Recovery payout percentage produces an invalid recovery stake.');
+            }
+            return risk;
+        },
         createDetector: () => ({ signalId: 0 }),
         evaluate(detector, digit) {
             if (!Number.isInteger(digit) || digit < 0 || digit > 9 || digit % 2 === 0) return null;
@@ -45,7 +51,10 @@ export const createSwiftOddStrategy = ({ side, prediction, payoutPercent }) => {
         },
         formatPattern: signal => `Odd ${signal.lastDigit} → ${direction} ${barrier}`,
         formatJournal: (event, currency) => {
-            if (event.type === 'signal') return null;
+            if (event.type === 'signal') {
+                if (event.status !== 'submitted') return null;
+                return { message: `Swift Odd Over/Under | BUY REQUEST SENT — awaiting confirmation | Market: ${event.symbol} | Last digit: ${event.lastDigit} | ${direction} ${event.barrier} | Stake: ${event.stake} ${currency}`, className: 'journal__text' };
+            }
             const formatted = formatTradeEventJournal(event, currency, 'Swift Odd Over/Under');
             return { ...formatted, message: formatted.message.replace('Digit Differs barrier:', `${direction} barrier:`) };
         },

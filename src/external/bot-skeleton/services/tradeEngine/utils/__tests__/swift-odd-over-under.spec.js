@@ -41,6 +41,21 @@ it('rejects invalid configuration before trading', () => {
     }
 });
 
+it('rejects payout values that would overflow the first recovery stake before trading', () => {
+    expect(() => makeStrategy('OVER', 2, 1e-320).createRisk({ stake: 1, maxLosses: 5, profitThreshold: 10 }))
+        .toThrow('invalid recovery stake');
+});
+
+it('logs the submitted side, market and trigger without treating the request as confirmed', () => {
+    const notice = makeStrategy().formatJournal({ type: 'signal', status: 'submitted', symbol: '1HZ75V',
+        lastDigit: 3, barrier: 2, stake: 1 }, 'USD');
+    expect(notice.message).toContain('BUY REQUEST SENT — awaiting confirmation');
+    expect(notice.message).toContain('Market: 1HZ75V');
+    expect(notice.message).toContain('Last digit: 3');
+    expect(notice.message).toContain('OVER 2');
+    expect(notice.message).toContain('Stake: 1 USD');
+});
+
 it('stops after the fifth consecutive confirmed loss', () => {
     const strategy = makeStrategy();
     const risk = strategy.createRisk({ stake: 1, maxLosses: 5, profitThreshold: 10 });

@@ -23,3 +23,14 @@ it.each(['VRTC123', 'CR123'])('starts the Swift bot for authenticated account %s
         strategy: expect.objectContaining({ multiMarket: true }),
     }));
 });
+
+it('finishes the runner if the bot stops while attachment is still pending', async () => {
+    api_base.api = { send: jest.fn() };
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn(() => new Promise(() => {})), finished });
+    const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V' } });
+    const running = bot.runSwiftOddOverUnder(1, 'OVER', 2, 40, 5, 10);
+    finish();
+    await expect(running).resolves.toBeUndefined();
+});
