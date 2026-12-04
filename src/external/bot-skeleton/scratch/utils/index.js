@@ -544,8 +544,10 @@ const getMissingBlocks = (workspace, required_block_types) => {
     });
 };
 
-const getDisabledBlocks = required_blocks_check => {
-    const workspace = window.Blockly.derivWorkspace;
+const getDisabledBlocks = (workspace, required_blocks_check) => {
+    const has_enabled_purchase = workspace.getAllBlocks().some(block =>
+        isPurchaseSubstituteBlock(block) && isInPurchaseConditions(block) && !block.disabled && !block.getInheritedDisabled?.()
+    );
     const required_block_types = [
         getSelectedTradeType(workspace),
         ...config().mandatoryMainBlocks,
@@ -558,7 +560,7 @@ const getDisabledBlocks = required_blocks_check => {
                 block =>
                     required_block_types.includes(block.type) &&
                     block.disabled &&
-                    (!isPurchaseSubstituteBlock(block) || isInPurchaseConditions(block))
+                    (!isPurchaseSubstituteBlock(block) || (isInPurchaseConditions(block) && !has_enabled_purchase))
             )
             .map(block => block.type)
     );
@@ -571,7 +573,10 @@ const getDisabledBlocks = required_blocks_check => {
     const has_disabled_blocks = mandatory_blocks.some(type => disabled_block_types.has(type));
 
     return has_disabled_blocks
-        ? required_blocks_check.filter(block => block.disabled || block.childBlocks_?.some(child => child.disabled))
+        ? required_blocks_check.filter(block =>
+            (block.disabled && (!isPurchaseSubstituteBlock(block) || !has_enabled_purchase)) ||
+            block.childBlocks_?.some(child => child.disabled && (!isPurchaseSubstituteBlock(child) || !has_enabled_purchase))
+        )
         : [];
 };
 
@@ -607,7 +612,7 @@ export const isAllRequiredBlocksEnabled = workspace => {
     const required_blocks_check = getAllRequiredBlocks(workspace, required_block_types);
 
     const missing_blocks = getMissingBlocks(workspace, required_block_types);
-    const disabled_blocks = getDisabledBlocks(required_blocks_check);
+    const disabled_blocks = getDisabledBlocks(workspace, required_blocks_check);
 
     if (missing_blocks) throwNewErrorMessage(missing_blocks, 'missing');
     if (disabled_blocks) throwNewErrorMessage(disabled_blocks, 'disabled');
