@@ -160,7 +160,14 @@ export const createRdrsEngine = ({ stake, maxContracts = 1, duration = 3, recove
             totals.signals++;
             if (paused || pendingCount() >= maxContracts) {
                 totals.missed++; event('missed', { reference: tracker.reference, epoch, reason: paused ? 'Paused' : 'Contract limit reached' });
-                reset(tracker); continue;
+                reset(tracker);
+                // This reference occurrence can start the next pattern even
+                // though the current signal cannot be purchased.
+                if (!paused) {
+                    tracker.state = RDRS_STATES.OBSERVE_FIRST;
+                    event('first_occurrence', { reference: tracker.reference, epoch });
+                }
+                continue;
             }
             tracker.state = RDRS_STATES.PURCHASING; tracker.signalEpoch = epoch; tracker.signalId = ++nextSignal;
             tracker.tradeStake = nextStake; tracker.contractType = 'DIGITDIFF';

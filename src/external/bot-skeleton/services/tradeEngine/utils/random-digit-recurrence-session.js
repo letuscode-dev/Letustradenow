@@ -11,6 +11,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
     onContract = () => {}, onStop = () => {}, onCleanup = () => {}, getExistingSubscription = () => null, round = value => value }) => {
     let stopped = false, cleaned = false, attached = false, attachVersion = 0, resolveFinished;
     let attachedApi = null, attachedConnection = null;
+    let initialMarketTick = null, initialRecoveryTick = null;
     const finished = new Promise(resolve => { resolveFinished = resolve; });
     const pending = new Map(), early = new Map(), buys = new Map(), timers = new Map();
     const getCurrentApi = (requireAttached = false) => {
@@ -140,17 +141,27 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
     };
     const engine = createRdrsEngine({ ...settings, underRecovery: Boolean(settings.recovery), virtual: false, round, onSignal: submit,
         onEvent: event => { journal(event); if (event.type === 'stop') stop(event.reason); } });
+    const applyMarketTick = (digit, epoch) => {
+        if (!engine.isRunning() || !currentContextIsValid()) return;
+        engine.tick(digit, epoch);
+        if (symbol === '1HZ75V') engine.recoveryTick(digit, epoch);
+    };
     const runtime = {
         staleBufferedAnalysisOnly: true,
-        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning() && currentContextIsValid()) { engine.tick(digit, epoch); if (symbol === '1HZ75V') engine.recoveryTick(digit, epoch); } },
-        resetWindow: () => engine.resetIncomplete(),
+        tick: (digit, epoch, live) => {
+            if (!live) { initialMarketTick = null; engine.resetIncomplete(); return; }
+            if (!attached) initialMarketTick = { digit, epoch, receivedAt: Date.now() };
+            else applyMarketTick(digit, epoch);
+        },
+        resetWindow: () => { initialMarketTick = null; engine.resetIncomplete(); },
         stop: reason => stop(reason), settle: processContract,
     };
     // Volatility indices have known intervals; other instruments can tick multiple
     // times per second or pause naturally, so their continuity cannot use that assumption.
     const interval = /^1HZ\d+V$/.test(symbol) ? 1 : /^R_\d+$/.test(symbol) ? 2 : null;
     const disconnected = () => {
-        attachVersion++; attached = false; attachedApi = null; attachedConnection = null; engine.pause(); engine.resetIncomplete();
+        attachVersion++; attached = false; attachedApi = null; attachedConnection = null;
+        initialMarketTick = null; initialRecoveryTick = null; engine.pause(); engine.resetIncomplete();
         timers.forEach(timer => clearTimeout(timer)); timers.clear();
         if (pending.size) stop('Connection lost during purchase; check the account before restarting');
         else journal({ type: 'connection_interrupted', reason: 'Waiting for account reconnection' });
@@ -159,8 +170,12 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
         journal, monitorContracts: true, onDisconnect: disconnected });
     const recoveryRuntime = {
         staleBufferedAnalysisOnly: true,
-        tick: (digit, epoch, live) => { if (!live) { engine.resetIncomplete(); return; } if (attached && engine.isRunning() && currentContextIsValid()) engine.recoveryTick(digit, epoch); },
-        resetWindow: () => engine.resetIncomplete(), stop, settle: processContract,
+        tick: (digit, epoch, live) => {
+            if (!live) { initialRecoveryTick = null; engine.resetIncomplete(); return; }
+            if (!attached) initialRecoveryTick = { digit, epoch, receivedAt: Date.now() };
+            else if (engine.isRunning() && currentContextIsValid()) engine.recoveryTick(digit, epoch);
+        },
+        resetWindow: () => { initialRecoveryTick = null; engine.resetIncomplete(); }, stop, settle: processContract,
     };
     const recoveryStream = settings.recovery && symbol !== '1HZ75V' ? createMirrorDerivStream({
         runtime: recoveryRuntime, getApi, symbol: '1HZ75V', tickInterval: 1,
@@ -169,6 +184,7 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
     const attach = async () => {
         if (cleaned || attached) return;
         const version = ++attachVersion;
+        initialMarketTick = null; initialRecoveryTick = null;
         try {
             const api = getCurrentApi();
             const connection = api.connection;
@@ -203,7 +219,17 @@ export const createRdrsSession = ({ getApi, getAccount, account, currency, symbo
             if (getCurrentApi() !== api || api.connection !== connection) throw new Error('Account or connection changed during startup');
             attachedApi = api; attachedConnection = connection; attached = true;
             for (const id of buys.keys()) monitor(Number(id));
-            if (!stopped) engine.resume();
+            if (!stopped) {
+                engine.resume();
+                // The subscription's most recent live tick may arrive before the
+                // attach promise resolves. Use it once only while still fresh.
+                const marketTick = initialMarketTick, recoveryTick = initialRecoveryTick;
+                initialMarketTick = null; initialRecoveryTick = null;
+                if (marketTick && Date.now() - marketTick.receivedAt < (interval ?? 1) * 1000)
+                    applyMarketTick(marketTick.digit, marketTick.epoch);
+                if (recoveryTick && Date.now() - recoveryTick.receivedAt < 1000 && engine.isRunning() && currentContextIsValid())
+                    engine.recoveryTick(recoveryTick.digit, recoveryTick.epoch);
+            }
         } catch (error) {
             if (version !== attachVersion || cleaned) return;
             stop(error.message || 'Unable to start Deriv session');

@@ -53,7 +53,7 @@ it('reserves pending slots, marks blocked signals missed, and rejects stale conf
     expect(signals).toHaveLength(1);
     expect(engine.pendingCount()).toBe(1);
     expect(engine.totals.missed).toBe(1);
-    expect(b.state).toBe(RDRS_STATES.FIRST);
+    expect(b.state).toBe(RDRS_STATES.OBSERVE_FIRST);
     expect(engine.reject(0, signals[0].signalId, 'rejected')).toBe(true);
     expect(engine.confirm(0, signals[0].signalId, 5)).toBe(false);
     expect(engine.totals.rejected).toBe(1);
@@ -245,4 +245,19 @@ it('still accepts and applies a small representable recovery stake', () => {
     expect(engine.settle(1, { status: 'lost', profit: -0.01, payout: 0 })).toBe(true);
     engine.recoveryTick(1); engine.recoveryTick(2);
     expect(signals[1].stake).toBe(0.01);
+});
+
+
+it('uses a blocked signal tick as the first occurrence of the next pattern', () => {
+    const signals = [];
+    const engine = createRdrsEngine({ ...options, maxContracts: 1, onSignal: signal => signals.push(signal) });
+    [9, 8, 9, 4, 7, 4].forEach((digit, index) => engine.tick(digit, index));
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ reference: 9, barrier: 8 });
+    expect(engine.totals.missed).toBe(1);
+    expect(get(engine, 4).state).toBe(RDRS_STATES.OBSERVE_FIRST);
+    expect(engine.confirm(9, signals[0].signalId, 1)).toBe(true);
+    expect(engine.settle(1, { status: 'won', profit: 0.1, payout: 1.1 })).toBe(true);
+    engine.tick(6); engine.tick(4);
+    expect(signals[1]).toMatchObject({ reference: 4, barrier: 6 });
 });

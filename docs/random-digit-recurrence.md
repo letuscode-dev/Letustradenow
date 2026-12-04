@@ -11,7 +11,9 @@ ignored because the strategy now records exactly one digit.
 
 Only one contract can be active or pending when recovery is enabled. Other signals
 that occur during a pending or active contract are recorded as missed rather than
-queued for a stale purchase. After a confirmed loss, the bot pauses Differs, clears
+queued for a stale purchase; their reference tick can start the next pattern. The latest
+fresh subscription tick received while starting can seed a pattern once attachment completes.
+After a confirmed loss, the bot pauses Differs, clears
 its incomplete patterns, and watches Volatility 75 (1s) for two consecutive fresh
 digits below 5. It then buys Under 7 with the configured duration. If the selected
 Differs market is different, the recovery feed is separate and only used for recovery

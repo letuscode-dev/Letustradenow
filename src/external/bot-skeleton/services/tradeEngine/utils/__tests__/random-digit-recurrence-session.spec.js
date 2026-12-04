@@ -367,3 +367,42 @@ it('buys Differs on the second occurrence and then follows Under 7 recovery', as
     f.session.stop('Stopped by user');
     f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 3, status: 'won', sell_price: 1.1, profit: 0.1 } });
 });
+
+
+it('uses the first fresh subscription tick as the start of a recurrence pattern', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true, duration: 1 });
+    const initial = f.api.send.getMockImplementation();
+    f.api.send.mockImplementation(request => {
+        if (request.ticks) { const first = f.tick(1, 4); f.emit(first); return Promise.resolve(first); }
+        return initial(request);
+    });
+    await f.session.attach();
+    f.emit(f.tick(2, 7)); f.emit(f.tick(3, 4)); await flush();
+    const orders = f.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].parameters).toMatchObject({ contract_type: 'DIGITDIFF', barrier: '7' });
+    f.session.stop('Stopped by user');
+    f.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', sell_price: 1.1, profit: 0.1 } });
+});
+
+it('does not use a startup tick that became stale while the recovery feed was attaching', async () => {
+    const f = fixture({ maxContracts: 1, recovery: true, duration: 1 }, 'R_100');
+    const initial = f.api.send.getMockImplementation();
+    let resolveRecovery;
+    f.api.send.mockImplementation(request => {
+        if (request.ticks === 'R_100') { const first = f.tick(1, 4); f.emit(first); return Promise.resolve(first); }
+        if (request.ticks === '1HZ75V') return new Promise(resolve => { resolveRecovery = resolve; });
+        return initial(request);
+    });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+        const attaching = f.session.attach();
+        while (!resolveRecovery) await flush();
+        now.mockReturnValue(4000);
+        const response = f.tick(1, 0, '1HZ75V'); f.emit(response); resolveRecovery(response);
+        await attaching;
+        f.emit(f.tick(3, 7)); f.emit(f.tick(5, 4)); await flush();
+        expect(f.api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(0);
+        f.session.stop('Stopped by user');
+    } finally { now.mockRestore(); }
+});
