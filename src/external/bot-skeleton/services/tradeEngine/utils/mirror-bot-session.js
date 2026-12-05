@@ -191,8 +191,9 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     });
 
     const attach = async () => {
-        if (cleaned || attached) return;
+        if (cleaned) return;
         if (getAccount() !== account) return runtime.stop('The active account changed');
+        if (attached) return;
         attached = true;
         const version = ++attachVersion;
         try {

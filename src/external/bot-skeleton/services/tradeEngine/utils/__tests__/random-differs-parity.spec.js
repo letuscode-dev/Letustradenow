@@ -154,6 +154,32 @@ it('can stop while waiting for the recovery feed first tick', async () => {
     expect(api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
 });
 
+it('stops immediately when authorization switches to another account on the same connection', async () => {
+    const listeners = new Set();
+    let account = 'VRTC123';
+    const tick = (symbol, epoch, digit) => ({ msg_type: 'tick', subscription: { id: `ticks-${symbol}` },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks) return tick(request.ticks, request.ticks === 'R_10' ? 200 : 100, 4);
+            return {};
+        }),
+    };
+    const onStop = jest.fn();
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => account, account, currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop, round });
+    await session.attach();
+    account = 'CR123';
+    await session.attach();
+    expect(onStop).toHaveBeenCalledWith('The active account changed');
+    listeners.forEach(listener => listener({ data: tick('1HZ75V', 101, 3) }));
+    expect(api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
 it('submits the correct contracts and returns to the selected market after recovery', async () => {
     const listeners = new Set();
     let nextId = 0;
