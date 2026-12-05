@@ -19,9 +19,11 @@ export const createEvenOddRecoveryStrategy = ({ symbol, payoutPercent = 90 }) =>
                 return { message: `Even/Odd Recovery | BUY REQUEST SENT — awaiting confirmation | Market: ${event.symbol} | ${side} (last digit ${event.lastDigit}) | Stake: ${event.stake} ${currency}`, className: 'journal__text' };
             }
             const formatted = formatTradeEventJournal(event, currency, 'Even/Odd Recovery');
-            if (event.type === 'purchase') {
+            if (event.type === 'purchase' || event.type === 'settlement') {
                 const side = event.signal?.contractType === 'DIGITODD' ? 'Odd' : 'Even';
-                formatted.message = formatted.message.replace('Digit Differs barrier: unavailable', `Contract: ${side}`);
+                formatted.message = formatted.message
+                    .replace('Digit Differs barrier: unavailable', `Contract: ${side}`)
+                    .replace('Barrier: unavailable', `Contract: ${side}`);
             }
             const current = event.symbol || event.signal?.symbol;
             return { ...formatted, message: `${formatted.message}${current ? ` | Market: ${current}` : ''}` };

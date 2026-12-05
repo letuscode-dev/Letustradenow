@@ -176,7 +176,8 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         const api = getApi();
         ownerApi = api;
         ownsTickSubscription = false;
-        connection = api.connection;
+        const attachedConnection = api.connection;
+        connection = attachedConnection;
         connection.addEventListener('close', close);
         subscription = api.onMessage().subscribe(({ data }) => receive(data));
         let response;
@@ -188,7 +189,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             response = { error: { code: 'AlreadySubscribed' } };
         }
         if (current !== generation) {
-            if (response?.subscription?.id && getApi() === api && api.connection?.readyState === 1) {
+            if (response?.subscription?.id && getApi() === api && api.connection === attachedConnection && attachedConnection?.readyState === 1) {
                 Promise.resolve(api.send({ forget: response.subscription.id })).catch(() => {});
             }
             return;
@@ -237,7 +238,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         bootstrapPromise = null;
         bootstrapQueue = [];
         stream.cancelWaiters();
-        if (ownsTickSubscription && tickSubscriptionId && getApi() === ownerApi && connection?.readyState === 1) {
+        if (ownsTickSubscription && tickSubscriptionId && getApi() === ownerApi && ownerApi?.connection === connection && connection?.readyState === 1) {
             Promise.resolve(ownerApi.send({ forget: tickSubscriptionId })).catch(() => {});
         }
         subscription?.unsubscribe();

@@ -4,6 +4,17 @@ import { createMirrorBotSession } from '../mirror-bot-session';
 const round = value => Math.round(value * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
+it('identifies the parity contract in both purchase and settlement journal messages', () => {
+    const strategy = createEvenOddRecoveryStrategy({ symbol: '1HZ25V' });
+    const signal = { contractType: 'DIGITODD', symbol: '1HZ25V' };
+    for (const type of ['purchase', 'settlement']) {
+        const message = strategy.formatJournal({ type, signal }, 'USD').message;
+        expect(message).toContain('Contract: Odd');
+        expect(message).not.toContain('barrier: unavailable');
+        expect(message).not.toContain('Barrier: unavailable');
+    }
+});
+
 it('matches parity on the selected market before, during, and after recovery', () => {
     const strategy = createEvenOddRecoveryStrategy({ symbol: '1HZ25V', payoutPercent: 90 });
     const risk = strategy.createRisk({ stake: 1, maxLosses: 5, profitThreshold: 10 });

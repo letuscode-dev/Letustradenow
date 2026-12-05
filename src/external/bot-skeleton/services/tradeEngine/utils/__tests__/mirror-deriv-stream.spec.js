@@ -83,6 +83,38 @@ describe('Deriv mirror stream', () => {
         expect(api.send).toHaveBeenCalledWith({ forget: 'late' });
     });
 
+    it('does not forget an old subscription on a replacement socket when its response arrives late', async () => {
+        let finishSubscribe;
+        const oldConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+        const newConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+        const api = { connection: oldConnection,
+            onMessage: () => ({ subscribe: () => ({ unsubscribe: jest.fn() }) }),
+            send: jest.fn(request => request.ticks ? new Promise(resolve => { finishSubscribe = resolve; }) : Promise.resolve({})) };
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn() });
+        const attaching = stream.attach();
+        api.connection = newConnection;
+        stream.detach();
+        finishSubscribe({ subscription: { id: 'old-subscription' } });
+        await attaching;
+        expect(api.send).not.toHaveBeenCalledWith({ forget: 'old-subscription' });
+    });
+
+    it('does not forget an old subscription on a replacement socket when stopped', async () => {
+        const oldConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+        const newConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+        const api = { connection: oldConnection,
+            onMessage: () => ({ subscribe: () => ({ unsubscribe: jest.fn() }) }),
+            send: jest.fn(async request => request.ticks ? { msg_type: 'tick', subscription: { id: 'old-subscription' },
+                tick: { symbol: '1HZ75V', epoch: 1, quote: 1.27, pip_size: 2 } } : {}) };
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn() });
+        await stream.attach();
+        api.connection = newConnection;
+        stream.detach();
+        expect(api.send).not.toHaveBeenCalledWith({ forget: 'old-subscription' });
+    });
+
     it('accepts an identical initial snapshot after reconnect without evaluating it twice', async () => {
         let listener;
         let close;
