@@ -8,6 +8,7 @@ export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'random_differs_parity_run',
     'even_odd_recovery_run',
     'digit_recurrence_countdown_run',
+    'anchor_pair_hybrid_run',
     'last_tick_digit_differ_purchase',
     'first_decimal_digit_differ_purchase',
 ];

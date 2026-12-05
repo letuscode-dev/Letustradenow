@@ -2,6 +2,7 @@ import { createMirrorRuntime } from './mirror-runtime';
 import { createMirrorDerivStream } from './mirror-deriv-stream';
 import { mirrorContractForDisplay } from './mirror-contract-display';
 import { attachMirrorStreams } from './mirror-subscription-pacing';
+import { isDemoAccount } from '@/utils/account-helpers';
 
 const hasSettlement = contract => {
     const present = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
@@ -39,7 +40,7 @@ const ensureContractStream = (api, account, subscribe) => {
 };
 
 /** Connect the isolated mirror runtime to an authenticated Deriv session. */
-export const createMirrorBotSession = ({ getApi, account, getAccount, currency, settings, journal, round, onStop, onCleanup = () => {}, onContract = () => {}, getExistingSubscription, getInitialTicks, strategy = null }) => {
+export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoStatus, currency, settings, journal, round, onStop, onCleanup = () => {}, onContract = () => {}, getExistingSubscription, getInitialTicks, strategy = null }) => {
     let ended = false;
     let cleaned = false;
     let attached = false;
@@ -73,6 +74,9 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     const request = body => {
         const api = getApi();
         if (!api || getAccount() !== account) return Promise.reject(new Error('The active account or connection changed'));
+        if (strategy?.demoOnly && (!isDemoAccount(account) || (getDemoStatus && !getDemoStatus()))) {
+            return Promise.reject(new Error('This bot can only trade on a demo account.'));
+        }
         return api.send(body).then(response => {
             if (response?.error) {
                 const error = new Error(response.error.message || 'Deriv request failed');
@@ -190,7 +194,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     streams = symbols.map((symbol, index) => {
         const marketRuntime = strategy?.multiMarket ? {
             ...runtime,
-            tick: (digit, epoch, live, receivedAt) => runtime.tick(digit, epoch, live, symbol, receivedAt),
+            tick: (digit, epoch, live, receivedAt, pipSize) => runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize),
             resetWindow: () => runtime.resetWindow(symbol),
         } : runtime;
         return createMirrorDerivStream({ runtime: marketRuntime, getApi,
@@ -200,6 +204,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
             initialCachedTicks: strategy?.initialCachedTicks || 2, tickInterval: strategy?.tickInterval?.(symbol),
             discardTicksOnDisconnect: Boolean(strategy?.resetOnUnverifiableDisconnect && strategy?.tickInterval?.(symbol) === null),
+            capturePrecision: Boolean(strategy?.capturePrecision),
             requireFirstTick: Boolean(strategy?.waitForAllMarkets), monitorContracts: index === 0, onDisconnect });
     });
 

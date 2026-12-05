@@ -130,3 +130,25 @@ it('passes the configurable countdown recovery settings to the selected-market s
     });
     expect(risk.stake).toBe(5);
 });
+
+it.each([['CR123', undefined], ['UNKNOWN', undefined], ['VRTC123', 0]])(
+    'refuses the demo-only hybrid for account %s with virtual flag %s', async (account, is_virtual) => {
+        api_base.account_info = { loginid: account, currency: 'USD', is_virtual };
+        api_base.account_id = account;
+        api_base.api = { send: jest.fn() };
+        await expect(getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+            .runAnchorPairHybrid(1, 4)).rejects.toThrow('demo account');
+        expect(createMirrorBotSession).not.toHaveBeenCalled();
+    }
+);
+
+it('starts the hybrid on an authenticated demo account with the selected market and anchor', async () => {
+    api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
+    api_base.account_id = 'VRTC123';
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } }).runAnchorPairHybrid(2, 0);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+        account: 'VRTC123', settings: { stake: 2, symbols: ['1HZ25V'] }, strategy: expect.objectContaining({ demoOnly: true }),
+    }));
+});

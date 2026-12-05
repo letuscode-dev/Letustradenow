@@ -7,6 +7,8 @@ import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
 import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../utils/random-differs-parity';
 import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
+import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
+import { isDemoAccount } from '@/utils/account-helpers';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
 import {
@@ -433,6 +435,8 @@ const getBotInterface = tradeEngine => {
         if (!account || !currency || !api_base.api || (!strategy?.multiMarket && tradeEngine.tradeOptions?.symbol !== '1HZ75V')) {
             throw new Error(strategy?.multiMarket ? `${label} bot requires an authenticated account.` : `${label} bot requires an authenticated account and Volatility 75 (1s).`);
         }
+        const getDemoStatus = () => isDemoAccount(getAccount()) && ![0, '0', false].includes(api_base.account_info?.is_virtual);
+        if (strategy?.demoOnly && !getDemoStatus()) throw new Error('This bot can only trade on a demo account.');
         if (activeTickBotSessions.has(account)) {
             throw new Error('A previous bot session is still active or waiting for its last contract to settle.');
         }
@@ -443,7 +447,7 @@ const getBotInterface = tradeEngine => {
             getApi: () => api_base.api,
             getExistingSubscription: (symbol = '1HZ75V') => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', symbol]),
             getInitialTicks: (symbol = '1HZ75V') => seedHistory ? tradeEngine.$scope.ticksService?.getCachedTicks?.(symbol) || [] : [],
-            account, getAccount, currency, settings, strategy,
+            account, getAccount, getDemoStatus, currency, settings, strategy,
             round: value => getRoundedNumber(value, currency),
             journal: event => {
                 if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted' &&
@@ -665,6 +669,13 @@ const getBotInterface = tradeEngine => {
                 recoveryPrediction, conditionSide, conditionDigit, conditionCount, recoveryDuration, maxStake, maxLosses, stopLoss, takeProfit });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
+        },
+        runAnchorPairHybrid: async (stake, anchor = 4) => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            if (!symbol) throw new Error('Select a market before starting the bot.');
+            const strategy = createAnchorPairHybridStrategy({ symbol, anchor });
+            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+                strategy, label: 'Anchor Pair Hybrid (Demo)', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {
             if (prediction !== undefined && prediction !== null && prediction !== '') {

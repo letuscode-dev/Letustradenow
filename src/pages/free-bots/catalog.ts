@@ -2,6 +2,7 @@ import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
 import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
 import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
 import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
+import { ANCHOR_PAIR_HYBRID_XML } from './bots/anchor-pair-hybrid';
 import type { FreeBot } from './types';
 
 /** Bots available to load into Bot Builder. */
@@ -33,5 +34,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Trades one-tick Differs at digit countdowns, then uses configurable Over/Under recovery after a loss.',
         tags: ['Digit Differs', 'Countdown', 'Recovery'],
         xml: DIGIT_RECURRENCE_COUNTDOWN_XML,
+    },
+    {
+        id: 'anchor-pair-hybrid-demo',
+        title: 'Anchor Pair Hybrid (Demo)',
+        description: 'Trades Even or Odd on a demo account when anchor follow-through agrees with a two-pair reversal.',
+        tags: ['Demo Only', 'Even/Odd', '1 Tick'],
+        xml: ANCHOR_PAIR_HYBRID_XML,
     },
 ];

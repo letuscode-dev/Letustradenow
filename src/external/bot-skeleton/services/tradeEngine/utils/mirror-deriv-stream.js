@@ -11,7 +11,7 @@ export const mirrorTickDigit = (quote, pipSize) => {
 };
 
 /** Attach to a Deriv connection; the caller reattaches after reconnection. */
-export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, tickInterval: intervalOverride }) => {
+export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
     const tickInterval = intervalOverride === undefined ? (symbol.startsWith('R_') ? 2 : 1) : intervalOverride;
     let subscription = null;
     let tickSubscriptionId = null;
@@ -135,6 +135,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         const epoch = data.tick.epoch === null || data.tick.epoch === undefined || data.tick.epoch === ''
             ? null : Number(data.tick.epoch);
         const tick = { epoch, quote: data.tick.quote, snapshot, digit: mirrorTickDigit(data.tick.quote, pip),
+            ...(capturePrecision ? { pipSize: Number(pip) } : {}),
             receivedAt: initialHistoryTicks > 0 || runtime.staleBufferedAnalysisOnly ? (earlyTickTimes.get(data) ?? Date.now()) : null };
         if (Number.isInteger(epoch) && tick.digit !== null) {
             resolveFirstTick?.();

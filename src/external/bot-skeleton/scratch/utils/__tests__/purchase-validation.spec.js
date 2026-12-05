@@ -73,6 +73,7 @@ it.each([
     ['Random Differs Parity Recovery', 'random_differs_parity_run'],
     ['Even/Odd Recovery', 'even_odd_recovery_run'],
     ['Digit Recurrence Countdown', 'digit_recurrence_countdown_run'],
+    ['Anchor Pair Hybrid', 'anchor_pair_hybrid_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'swift_odd_over_under_run'
@@ -81,7 +82,9 @@ it.each([
             ? require('../../../../../pages/free-bots/bots/random-differs-parity').RANDOM_DIFFERS_PARITY_XML
             : runnerType === 'even_odd_recovery_run'
                 ? require('../../../../../pages/free-bots/bots/even-odd-recovery').EVEN_ODD_RECOVERY_XML
-                : require('../../../../../pages/free-bots/bots/digit-recurrence-countdown').DIGIT_RECURRENCE_COUNTDOWN_XML;
+                : runnerType === 'digit_recurrence_countdown_run'
+                    ? require('../../../../../pages/free-bots/bots/digit-recurrence-countdown').DIGIT_RECURRENCE_COUNTDOWN_XML
+                    : require('../../../../../pages/free-bots/bots/anchor-pair-hybrid').ANCHOR_PAIR_HYBRID_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -101,7 +104,8 @@ it.each([
             if (runnerType === 'swift_odd_over_under_run') require('../../blocks/Binary/Tick Analysis/swift_odd_over_under');
             else if (runnerType === 'random_differs_parity_run') require('../../blocks/Binary/Tick Analysis/random_differs_parity');
             else if (runnerType === 'even_odd_recovery_run') require('../../blocks/Binary/Tick Analysis/even_odd_recovery');
-            else require('../../blocks/Binary/Tick Analysis/digit_recurrence_countdown');
+            else if (runnerType === 'digit_recurrence_countdown_run') require('../../blocks/Binary/Tick Analysis/digit_recurrence_countdown');
+            else require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -119,6 +123,10 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe("Bot.runDigitRecurrenceCountdown(stake, 1, 63, 'OVER', 3, 'BELOW', 5, 2, 1, 0, 0, 0, 0);\n");
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitRecurrenceCountdown(stake, enabled, payout, side, prediction, condition_side, condition_digit, condition_count, duration, max_stake, max_losses, stop_loss, take_profit);\n');
+        }
+        if (runnerType === 'anchor_pair_hybrid_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorPairHybrid(stake, anchor);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

@@ -40,7 +40,8 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
     const process = (tick, live) => {
         lastEpoch = tick.epoch;
         lastQuote = tick.quote === undefined || tick.quote === null ? null : Number(tick.quote);
-        if (tick.receivedAt == null) runtime.tick(tick.digit, tick.epoch, live);
+        if (tick.pipSize != null) runtime.tick(tick.digit, tick.epoch, live, tick.receivedAt, tick.pipSize);
+        else if (tick.receivedAt == null) runtime.tick(tick.digit, tick.epoch, live);
         else runtime.tick(tick.digit, tick.epoch, live, tick.receivedAt);
     };
 

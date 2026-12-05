@@ -21,7 +21,7 @@ export const registerMirrorPurchase = (tracker, signal, response) => {
         return false;
     }
     if (tracker.active.has(id) || tracker.settled.has(id)) return false;
-    tracker.active.set(id, { signal, contract_id: buy.contract_id, stake });
+    tracker.active.set(id, { signal, contract_id: buy.contract_id, stake, quotedPayout: monetaryValue(buy.payout) });
     return true;
 };
 
@@ -36,5 +36,7 @@ export const recordMirrorSettlement = (tracker, contract) => {
 
     tracker.active.delete(id);
     tracker.settled.add(id);
-    return { ...purchase, result: contract.status, payout, profit };
+    return { ...purchase, result: contract.status, payout, profit,
+        exitTickDisplay: contract.exit_tick_display_value ?? contract.tick_stream?.[contract.tick_stream.length - 1]?.tick_display_value,
+        exitTick: contract.exit_tick ?? contract.tick_stream?.[contract.tick_stream.length - 1]?.tick };
 };

@@ -50,6 +50,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             settledOutcomes.delete(key);
             try {
                 strategy.applySettlement(risk, outcome, round);
+                strategy?.onSettlement?.(detector, risk, outcome);
                 emit({ type: 'settlement', ...outcome, inARow: risk.inARow, lossCount: risk.lossCount,
                     totalLoss: risk.totalLoss, totalProfit: risk.totalProfit, nextStake: risk.stake });
                 if (risk.stopped) {
@@ -180,6 +181,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 strategy.recordPurchase(risk, signal);
             }
             const purchaseEvent = { type: 'purchase', signal, contractId: signal.contractId, stake: response.buy.buy_price,
+                quotedPayout: response.buy.payout ?? null,
                 barrier: signal.barrier, duration: signal.duration || 1, entryTimestamp: response.buy.start_time ?? response.buy.purchase_time ?? null,
                 confirmed: true };
             if (strategy?.reportPurchaseBeforeSettlement && strategy.statistics) purchaseEvent.statistics = strategy.statistics(risk);
@@ -234,10 +236,10 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         return signal;
     };
 
-    const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt = Date.now()) => {
+    const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt = Date.now(), pipSize = null) => {
         if (!enabled) return;
         const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
-        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available, receivedAt);
+        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available, receivedAt, pipSize);
         const pattern = Array.isArray(result) ? result[0] : result;
         if (strategy?.reuseLatestBusyTick) {
             latestBusyTick = !executionPaused && !available && executable && pattern
