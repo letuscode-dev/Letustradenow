@@ -11,7 +11,7 @@ export const mirrorTickDigit = (quote, pipSize) => {
 };
 
 /** Attach to a Deriv connection; the caller reattaches after reconnection. */
-export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, tickInterval: intervalOverride }) => {
+export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, tickInterval: intervalOverride }) => {
     const tickInterval = intervalOverride === undefined ? (symbol.startsWith('R_') ? 2 : 1) : intervalOverride;
     let subscription = null;
     let tickSubscriptionId = null;
@@ -80,6 +80,10 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         generation += 1;
         disconnected = true;
         stream.disconnect();
+        if (discardTicksOnDisconnect) {
+            subscription?.unsubscribe();
+            subscription = null;
+        }
         resolveFirstTick?.();
         resolveFirstTick = null;
         if (bootstrapPromise) {

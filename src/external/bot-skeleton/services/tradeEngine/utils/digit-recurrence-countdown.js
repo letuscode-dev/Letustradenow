@@ -7,6 +7,7 @@ export const createDigitRecurrenceCountdownStrategy = ({ symbol }) => {
     if (!market) throw new Error('Select a market for Digit Differs.');
     return {
         multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
+        resetOnUnverifiableDisconnect: true,
         monitorAllContracts: true, prioritizeExecution: true, reportPurchaseBeforeSettlement: true,
         staleBufferedAnalysisOnly: true, suppressSignalJournal: true, journalSkippedSignals: true, suppressSubmittedSignalJournal: true,
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,

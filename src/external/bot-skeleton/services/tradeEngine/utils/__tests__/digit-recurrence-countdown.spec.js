@@ -99,6 +99,99 @@ it('does not submit countdowns that expire while paused or from historical ticks
     expect(buy).not.toHaveBeenCalled();
 });
 
+it('restarts countdowns after disconnecting from a market without a fixed tick interval', async () => {
+    const oldListeners = new Set();
+    const newListeners = new Set();
+    let close;
+    const oldConnection = { readyState: 1, addEventListener: (_event, handler) => { close = handler; }, removeEventListener: jest.fn() };
+    const newConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
+        tick: { symbol: 'frxEURUSD', epoch, quote: 1 + digit / 100, pip_size: 2 } });
+    const api = { connection: oldConnection,
+        onMessage: () => {
+            const listeners = api.connection === oldConnection ? oldListeners : newListeners;
+            return { subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } };
+        },
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks) return api.connection === oldConnection ? tick(100, 3) : tick(103, 9);
+            if (request.buy) return { buy: { contract_id: 1, buy_price: request.price } };
+            return {};
+        }) };
+    const journal = jest.fn();
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, symbols: ['frxEURUSD'] }, strategy: createDigitRecurrenceCountdownStrategy({ symbol: 'frxEURUSD' }),
+        journal, onStop: jest.fn(), round });
+    const emit = (listeners, data) => listeners.forEach(listener => listener({ data }));
+    const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    await session.attach();
+    emit(oldListeners, tick(101, 4));
+    emit(oldListeners, tick(102, 3));
+    close();
+    emit(oldListeners, tick(103, 8));
+    api.connection = newConnection;
+    await session.attach();
+    emit(newListeners, tick(104, 5));
+    expect(buys()).toHaveLength(0);
+    expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'countdown_reset', symbol: 'frxEURUSD' }));
+    emit(newListeners, tick(105, 8));
+    emit(newListeners, tick(106, 7));
+    emit(newListeners, tick(107, 6));
+    expect(buys()).toHaveLength(0);
+    emit(newListeners, tick(108, 9));
+    emit(newListeners, tick(109, 2));
+    emit(newListeners, tick(110, 4));
+    emit(newListeners, tick(111, 1));
+    emit(newListeners, tick(112, 0));
+    emit(newListeners, tick(113, 6));
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ contract_type: 'DIGITDIFF', barrier: '9', underlying_symbol: 'frxEURUSD' });
+    await flush();
+    emit(newListeners, { msg_type: 'proposal_open_contract',
+        proposal_open_contract: { contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1 } });
+    session.stop();
+});
+
+it('restores missing fixed-interval ticks and preserves countdowns after reconnecting', async () => {
+    const oldListeners = new Set();
+    const newListeners = new Set();
+    let close;
+    const oldConnection = { readyState: 1, addEventListener: (_event, handler) => { close = handler; }, removeEventListener: jest.fn() };
+    const newConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
+        tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = { connection: oldConnection,
+        onMessage: () => {
+            const listeners = api.connection === oldConnection ? oldListeners : newListeners;
+            return { subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } };
+        },
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks_history) return { history: { times: [103], prices: [100.05] }, pip_size: 2 };
+            if (request.ticks) return api.connection === oldConnection ? tick(100, 3) : tick(104, 6);
+            if (request.buy) return { buy: { contract_id: 1, buy_price: request.price } };
+            return {};
+        }) };
+    const journal = jest.fn();
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: create(), journal, onStop: jest.fn(), round });
+    const emit = (listeners, data) => listeners.forEach(listener => listener({ data }));
+    await session.attach();
+    emit(oldListeners, tick(101, 4));
+    emit(oldListeners, tick(102, 3));
+    close();
+    api.connection = newConnection;
+    await session.attach();
+    const buys = api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys).toHaveLength(1);
+    expect(buys[0].parameters).toMatchObject({ contract_type: 'DIGITDIFF', barrier: '3', underlying_symbol: '1HZ25V' });
+    expect(journal).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'countdown_reset' }));
+    await flush();
+    emit(newListeners, { msg_type: 'proposal_open_contract',
+        proposal_open_contract: { contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1 } });
+    session.stop();
+});
+
 it('sends only one one-tick Differs contract on the selected market for simultaneous deadlines', async () => {
     const listeners = new Set();
     let id = 0;

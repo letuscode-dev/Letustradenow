@@ -165,11 +165,19 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
         },
     });
     if (monitorAll) runtime.pauseExecution();
+    const symbols = strategy?.multiMarket ? settings.symbols : ['1HZ75V'];
     const onDisconnect = () => {
         if (!attached) return;
         attachVersion += 1;
         attached = false;
         runtime.pauseExecution();
+        if (strategy?.resetOnUnverifiableDisconnect) {
+            symbols.filter(symbol => strategy.tickInterval?.(symbol) === null).forEach(symbol => {
+                runtime.resetWindow(symbol);
+                journal({ type: 'countdown_reset', symbol,
+                    reason: 'The market has no fixed tick interval; missed ticks cannot be reconstructed after a disconnect.' });
+            });
+        }
         contractSubscriptions.clear();
         settlementMonitors.forEach(monitor => {
             const interrupted = new Error('Connection interrupted while checking a confirmed contract');
@@ -178,7 +186,6 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
         });
         if (runtime.pendingBuys()) runtime.stop('Connection lost while a purchase was unconfirmed');
     };
-    const symbols = strategy?.multiMarket ? settings.symbols : ['1HZ75V'];
     streams = symbols.map((symbol, index) => {
         const marketRuntime = strategy?.multiMarket ? {
             ...runtime,
@@ -191,6 +198,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
             getInitialTicks: () => getInitialTicks?.(symbol) || [], symbol,
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
             initialCachedTicks: strategy?.initialCachedTicks || 2, tickInterval: strategy?.tickInterval?.(symbol),
+            discardTicksOnDisconnect: Boolean(strategy?.resetOnUnverifiableDisconnect && strategy?.tickInterval?.(symbol) === null),
             requireFirstTick: Boolean(strategy?.waitForAllMarkets), monitorContracts: index === 0, onDisconnect });
     });
 
