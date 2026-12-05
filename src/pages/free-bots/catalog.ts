@@ -1,4 +1,5 @@
 import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
+import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
 import type { FreeBot } from './types';
 
 /** Bots available to load into Bot Builder. */
@@ -9,5 +10,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Trades one-tick Over or Under when the latest digit is odd, with configurable prediction and payout-based recovery.',
         tags: ['Over/Under', 'Odd Digit', '1 Tick', 'Recovery'],
         xml: SWIFT_ODD_OVER_UNDER_XML,
+    },
+    {
+        id: 'random-differs-parity-recovery',
+        title: 'Random Differs Parity Recovery',
+        description: 'Trades random Digit Differs on your selected market and recovers losses using matching parity on Volatility 10 Index.',
+        tags: ['Digit Differs', 'Even/Odd Recovery', '1 Tick'],
+        xml: RANDOM_DIFFERS_PARITY_XML,
     },
 ];

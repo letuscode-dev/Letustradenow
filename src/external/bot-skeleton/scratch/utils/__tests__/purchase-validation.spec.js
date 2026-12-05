@@ -54,12 +54,31 @@ describe('Swift bot purchase validation', () => {
     });
 });
 
-it('loads the Swift purchase stack into a real Blockly workspace and passes required-block validation', () => {
+it('accepts the new runner as a purchase block only inside purchase conditions', () => {
+    const previous = window.Blockly;
+    try {
+        const runner = makeBlock('random_differs_parity_run', { isDescendantOf: type => type === 'before_purchase' });
+        const workspace = makeWorkspace(runner);
+        window.Blockly = { derivWorkspace: workspace };
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(true);
+        runner.isDescendantOf = () => false;
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
+    } finally {
+        window.Blockly = previous;
+    }
+});
+
+it.each([
+    ['Swift', 'swift_odd_over_under_run'],
+    ['Random Differs Parity Recovery', 'random_differs_parity_run'],
+])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
-    const { SWIFT_ODD_OVER_UNDER_XML } = require('../../../../../pages/free-bots/bots/swift-odd-over-under');
+    const templateXml = runnerType === 'swift_odd_over_under_run'
+        ? require('../../../../../pages/free-bots/bots/swift-odd-over-under').SWIFT_ODD_OVER_UNDER_XML
+        : require('../../../../../pages/free-bots/bots/random-differs-parity').RANDOM_DIFFERS_PARITY_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
-    const previousRunner = Blockly.Blocks.swift_odd_over_under_run;
+    const previousRunner = Blockly.Blocks[runnerType];
     const previousTrade = Blockly.Blocks.trade_definition;
     const previousOptions = Blockly.Blocks.trade_definition_tradeoptions;
     const workspace = new Blockly.Workspace();
@@ -72,13 +91,16 @@ it('loads the Swift purchase stack into a real Blockly workspace and passes requ
     Blockly.Blocks.trade_definition = { init() { this.appendDummyInput(); } };
     Blockly.Blocks.trade_definition_tradeoptions = { init() { this.appendDummyInput(); } };
     try {
-        jest.isolateModules(() => require('../../blocks/Binary/Tick Analysis/swift_odd_over_under'));
-        const template = Blockly.utils.xml.textToDom(SWIFT_ODD_OVER_UNDER_XML);
+        jest.isolateModules(() => {
+            if (runnerType === 'swift_odd_over_under_run') require('../../blocks/Binary/Tick Analysis/swift_odd_over_under');
+            else require('../../blocks/Binary/Tick Analysis/random_differs_parity');
+        });
+        const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
         const xml = Blockly.utils.xml.textToDom('<xml></xml>');
         xml.appendChild(purchase.cloneNode(true));
         Blockly.Xml.domToWorkspace(xml, workspace);
-        const runner = workspace.getAllBlocks().find(block => block.type === 'swift_odd_over_under_run');
+        const runner = workspace.getAllBlocks().find(block => block.type === runnerType);
         expect(runner.getParent()?.type).toBe('before_purchase');
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');
@@ -87,8 +109,8 @@ it('loads the Swift purchase stack into a real Blockly workspace and passes requ
         workspace.dispose();
         if (previousBefore) Blockly.Blocks.before_purchase = previousBefore;
         else delete Blockly.Blocks.before_purchase;
-        if (previousRunner) Blockly.Blocks.swift_odd_over_under_run = previousRunner;
-        else delete Blockly.Blocks.swift_odd_over_under_run;
+        if (previousRunner) Blockly.Blocks[runnerType] = previousRunner;
+        else delete Blockly.Blocks[runnerType];
         if (previousTrade) Blockly.Blocks.trade_definition = previousTrade;
         else delete Blockly.Blocks.trade_definition;
         if (previousOptions) Blockly.Blocks.trade_definition_tradeoptions = previousOptions;

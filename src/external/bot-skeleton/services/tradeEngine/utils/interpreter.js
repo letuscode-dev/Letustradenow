@@ -132,6 +132,7 @@ const Interpreter = () => {
             createAsync(js_interpreter, bot_interface.purchase)
         );
         js_interpreter.setProperty(pseudo_bot_interface, 'runSwiftOddOverUnder', createAsync(js_interpreter, bot_interface.runSwiftOddOverUnder));
+        js_interpreter.setProperty(pseudo_bot_interface, 'runRandomDiffersParity', createAsync(js_interpreter, bot_interface.runRandomDiffersParity));
         js_interpreter.setProperty(
             pseudo_bot_interface,
             'purchaseOverrideContractType',

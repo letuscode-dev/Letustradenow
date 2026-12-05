@@ -186,7 +186,8 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
             getExistingSubscription: () => getExistingSubscription?.(symbol),
             getInitialTicks: () => getInitialTicks?.(symbol) || [], symbol,
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
-            initialCachedTicks: strategy?.initialCachedTicks || 2, monitorContracts: index === 0, onDisconnect });
+            initialCachedTicks: strategy?.initialCachedTicks || 2, tickInterval: strategy?.tickInterval?.(symbol),
+            monitorContracts: index === 0, onDisconnect });
     });
 
     const attach = async () => {

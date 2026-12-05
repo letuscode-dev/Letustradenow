@@ -34,3 +34,17 @@ it('finishes the runner if the bot stops while attachment is still pending', asy
     finish();
     await expect(running).resolves.toBeUndefined();
 });
+
+it.each([['1HZ75V', ['1HZ75V', 'R_10']], ['R_10', ['R_10']]])(
+    'starts random Differs on %s with a distinct R_10 recovery stream',
+    async (symbol, symbols) => {
+        api_base.api = { send: jest.fn() };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+        await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol } })
+            .runRandomDiffersParity(1, 90, 5, 10);
+        expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+            settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols },
+            strategy: expect.objectContaining({ multiMarket: true }),
+        }));
+    }
+);
