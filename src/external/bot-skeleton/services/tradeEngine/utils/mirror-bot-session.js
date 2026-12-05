@@ -88,6 +88,8 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     const monitorContract = contractId => {
         const id = String(contractId);
         if (settlementMonitors.has(id)) return settlementMonitors.get(id).promise;
+        const pollMs = Number.isFinite(strategy?.settlementPollMs) && strategy.settlementPollMs > 0
+            ? strategy.settlementPollMs : 5000;
         let resolveMonitor;
         let rejectMonitor;
         const monitor = { timer: null, done: false };
@@ -107,7 +109,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
                 if (monitor.done) return;
                 const contract = response?.proposal_open_contract;
                 if (hasSettlement(contract)) finish(null, response);
-                else monitor.timer = setTimeout(check, 5000);
+                else monitor.timer = setTimeout(check, pollMs);
             }).catch(error => {
                 if (!attached || getApi() !== api || api?.connection?.readyState > 1) {
                     const interrupted = new Error('Connection interrupted while checking a confirmed contract');
@@ -116,7 +118,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
                 } else finish(error);
             });
         };
-        monitor.timer = setTimeout(check, 5000);
+        monitor.timer = setTimeout(check, pollMs);
         settlementMonitors.set(id, monitor);
         return monitor.promise;
     };

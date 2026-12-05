@@ -11,6 +11,7 @@ export const createEvenOddRecoveryStrategy = ({ symbol, payoutPercent = 90 }) =>
         // starts and can reuse the newest fresh tick after settlement.
         waitForAllMarkets: false,
         reuseLatestBusyTick: true,
+        settlementPollMs: 1500,
         latestTickMaxAgeMs: current => (recovery.tickInterval(current) ?? 1) * 1000,
         evaluate(detector, digit, _risk, current) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;

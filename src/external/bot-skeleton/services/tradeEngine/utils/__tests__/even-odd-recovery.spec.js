@@ -17,6 +17,64 @@ it('identifies the parity contract in both purchase and settlement journal messa
     }
 });
 
+it.each(['streamed', 'fallback'])('checks delayed settlements promptly without polling after a %s settlement', async mode => {
+    jest.useFakeTimers();
+    const listeners = new Set();
+    let checks = 0;
+    let nextId = 0;
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.proposal_open_contract) {
+                checks += 1;
+                return { proposal_open_contract: checks === 1 ? { contract_id: 1, status: 'open' }
+                    : { contract_id: 1, status: 'lost', profit: -1, sell_price: 0 } };
+            }
+            if (request.ticks) return { msg_type: 'tick', subscription: { id: 'ticks' },
+                tick: { symbol: '1HZ25V', epoch: 100, quote: 100.04, pip_size: 2 } };
+            if (request.buy) return { buy: { contract_id: ++nextId, buy_price: request.price } };
+            return {};
+        }),
+    };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ25V'] },
+        strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V' }), journal: jest.fn(), onStop: jest.fn(), round });
+    try {
+        await session.attach();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(session.runtime.tracker.active.has('1')).toBe(true);
+        if (mode === 'streamed') {
+            listeners.forEach(listener => listener({ data: { msg_type: 'proposal_open_contract',
+                proposal_open_contract: { contract_id: 1, status: 'lost', profit: -1, sell_price: 0 } } }));
+            await jest.advanceTimersByTimeAsync(3000);
+            expect(checks).toBe(0);
+        } else {
+            await jest.advanceTimersByTimeAsync(1499);
+            expect(checks).toBe(0);
+            await jest.advanceTimersByTimeAsync(1);
+            expect(checks).toBe(1);
+            expect(session.runtime.tracker.active.has('1')).toBe(true);
+            await jest.advanceTimersByTimeAsync(1499);
+            listeners.forEach(listener => listener({ data: { msg_type: 'tick', subscription: { id: 'ticks' },
+                tick: { symbol: '1HZ25V', epoch: 101, quote: 100.05, pip_size: 2 } } }));
+            await jest.advanceTimersByTimeAsync(1);
+            expect(checks).toBe(2);
+            const buys = api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+            expect(buys[1]).toMatchObject({ price: 1.11, parameters: { contract_type: 'DIGITEVEN', underlying_symbol: '1HZ25V' } });
+        }
+        expect(session.runtime.risk).toMatchObject({ recovery: true, totalLoss: 1, stake: 1.11 });
+    } finally {
+        session.stop();
+        if (session.runtime.tracker.active.has('2')) {
+            listeners.forEach(listener => listener({ data: { msg_type: 'proposal_open_contract',
+                proposal_open_contract: { contract_id: 2, status: 'won', profit: 1, sell_price: 2.11 } } }));
+        }
+        jest.useRealTimers();
+    }
+});
+
 it('trades the opposite parity on the selected market before, during, and after recovery', () => {
     const strategy = createEvenOddRecoveryStrategy({ symbol: '1HZ25V', payoutPercent: 90 });
     const risk = strategy.createRisk({ stake: 1, maxLosses: 5, profitThreshold: 10 });
