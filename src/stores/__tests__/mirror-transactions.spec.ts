@@ -4,17 +4,86 @@ import { getStoredItemsByKey } from '@/utils/session-storage';
 import * as sessionStorageUtils from '@/utils/session-storage';
 import { createMirrorBotSession } from '@/external/bot-skeleton/services/tradeEngine/utils/mirror-bot-session';
 import { createSwiftOddStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/swift-odd-over-under';
+import { createAnchorPairHybridStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/anchor-pair-hybrid';
+import { contract_stages } from '@/constants/contract-stage';
 import { createTestSignalStrategy } from '../../test-utils/trade-signal-strategy';
 import TransactionsStore from '../transactions-store';
+import RunPanelStore from '../run-panel-store';
+import SummaryCardStore from '../summary-card-store';
 
 jest.mock('@/components/shared', () => ({
     formatDate: (value: unknown) => String(value ?? ''),
     isEnded: (contract: { status?: string }) => Boolean(contract.status && contract.status !== 'open'),
+    getIndicativePrice: () => 0,
+    isMultiplierContract: () => false,
+    isAccumulatorContract: () => false,
 }));
-jest.mock('@/external/bot-skeleton', () => ({ LogTypes: { PROFIT: 'profit', LOST: 'lost' } }));
+jest.mock('@/external/bot-skeleton', () => ({
+    LogTypes: { PROFIT: 'profit', LOST: 'lost' },
+    observer: jest.requireActual('@/external/bot-skeleton/utils/observer').observer,
+    ErrorTypes: {}, MessageTypes: {}, unrecoverable_errors: [],
+}));
+jest.mock('@/utils/store-helpers', () => ({ helpers: {} }));
 
 describe('mirror contracts in Transactions', () => {
     beforeEach(() => sessionStorage.clear());
+
+    it('shows an actual hybrid purchase and settlement in both the card and Transactions', async () => {
+        const client = observable({ loginid: 'VRTC123' });
+        const core = { client, common: { is_socket_opened: false }, ui: {} } as any;
+        const root = { dbot: {} } as any;
+        root.summary_card = new SummaryCardStore(root, core);
+        root.run_panel = new RunPanelStore(root, core);
+        root.transactions = new TransactionsStore(root, core);
+        root.run_panel.run_id = 'hybrid-run';
+        root.run_panel.setIsRunning(true);
+        root.run_panel.setContractStage(contract_stages.STARTING);
+        root.run_panel.registerBotListeners();
+        const listeners = new Set<(message: any) => void>();
+        const tick = (epoch: number, digit: number) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
+            tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+        const api = {
+            connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: (listener: (message: any) => void) => {
+                listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) };
+            } }),
+            send: jest.fn(async (request: any) => {
+                if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+                if (request.ticks) return tick(100, 4);
+                if (request.buy) return { buy: { contract_id: 777, transaction_id: 88, buy_price: request.price, payout: 1.9 } };
+                return {};
+            }),
+        };
+        const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', account: 'VRTC123',
+            currency: 'USD', settings: { stake: 1, symbols: ['1HZ25V'] },
+            strategy: createAnchorPairHybridStrategy({ symbol: '1HZ25V', anchor: 4 }), journal: jest.fn(),
+            onStop: jest.fn(), round: (value: number) => value,
+            onContract: (contract: any) => botObserver.emit('mirror.contract', contract) });
+        const emit = (data: any) => listeners.forEach(listener => listener({ data }));
+        await session.attach();
+        [7, 3, 8, 2, 4].forEach((digit, index) => emit(tick(101 + index, digit)));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(api.send.mock.calls.filter(([request]: any[]) => request.buy)).toHaveLength(1);
+        expect(root.summary_card.contract_info).toMatchObject({ contract_id: 777, contract_type: 'DIGITODD', buy_price: 1 });
+        expect(root.summary_card.is_contract_loading).toBe(false);
+        expect(root.transactions.transactions[0].data).toMatchObject({ contract_id: 777, is_completed: false });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+            contract_id: 777, status: 'won', sell_price: 1.9, profit: 0.9, exit_tick: 100.07,
+        } });
+        expect(root.summary_card.contract_info).toMatchObject({ contract_id: 777, profit: 0.9, is_sold: 1 });
+        expect(root.summary_card.is_contract_completed).toBe(true);
+        expect(root.transactions.transactions[0].data).toMatchObject({ contract_id: 777, profit: 0.9, is_completed: true });
+        root.run_panel.run_id = 'new-run';
+        root.run_panel.setContractStage(contract_stages.STARTING);
+        botObserver.emit('mirror.contract', { accountID: 'VRTC123', contract_id: 777, status: 'won', is_sold: 1, profit: 0.9 });
+        expect(root.run_panel.contract_stage).toBe(contract_stages.STARTING);
+        session.stop();
+        root.run_panel.unregisterBotListeners();
+        root.run_panel.disposeReactionsFn();
+        root.summary_card.disposeReactionsFn();
+        root.transactions.disposeReactionsFn();
+        root.transactions.disposeMirrorListener();
+    });
 
     it('shows confirmed purchases and updates the correct contract after a stop', () => {
         const client = observable({ loginid: 'A' });

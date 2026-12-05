@@ -123,6 +123,8 @@ it('logs checks, quoted payout, settlement digit and summary using displayed pre
     runtime.stop('Stopped by user');
     const lines = events.map(event => strategy.formatJournal(event, 'USD').message);
     expect(lines.some(line => line.includes('Previous four: 7, 3, 8, 2') && line.includes('Follow-through: Odd') && line.includes('Reversal: Odd'))).toBe(true);
+    expect(lines.some(line => line.includes('BUY REQUESTED Odd'))).toBe(true);
+    expect(lines.some(line => line.includes('CONTRACT BOUGHT') && line.includes('ID: 1'))).toBe(true);
     expect(lines.some(line => line.includes('Quoted payout: 1.9 USD') && line.includes('Stake: 1 USD'))).toBe(true);
     expect(lines.some(line => line.includes('Settlement digit: 0') && line.includes('Net profit/loss: 0.9'))).toBe(true);
     expect(lines.some(line => line.includes('Trades: 1') && line.includes('Win rate: 100.0%'))).toBe(true);

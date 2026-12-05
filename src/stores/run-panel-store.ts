@@ -79,6 +79,7 @@ export default class RunPanelStore {
             onClickSell: action,
             clear: action,
             onBotContractEvent: action,
+            onMirrorContractEvent: action,
             onError: action,
             showErrorMessage: action,
             switchToJournal: action,
@@ -420,6 +421,7 @@ export default class RunPanelStore {
         observer.register('bot.contract', this.onBotContractEvent);
         observer.register('bot.contract', summary_card.onBotContractEvent);
         observer.register('bot.contract', transactions.onBotContractEvent);
+        observer.register('mirror.contract', this.onMirrorContractEvent);
         observer.register('bot.stop_button_click', this.onStopBotClick);
         observer.register('Error', this.onError);
         observer.register('bot.setPurchaseInProgress', this.SetpurchaseInProgress);
@@ -602,6 +604,18 @@ export default class RunPanelStore {
         }
     };
 
+    onMirrorContractEvent = (contract: ProposalOpenContract & { accountID?: string }) => {
+        if (!contract?.contract_id || contract.accountID !== this.core.client.loginid) return;
+        // The Transactions listener runs independently and retains the original
+        // run ID when an earlier contract settles after a new run has started.
+        const transaction = this.root_store.transactions.transactions.find(
+            item => typeof item.data === 'object' && String(item.data?.contract_id) === String(contract.contract_id)
+        );
+        if (!transaction || transaction.data?.run_id !== this.run_id) return;
+        this.setContractStage(contract.is_sold ? contract_stages.CONTRACT_CLOSED : contract_stages.RUNNING);
+        this.root_store.summary_card.onBotContractEvent(contract);
+    };
+
     onError = (data: { error: any }) => {
         // data.error for API errors, data for code errors
         const error = data.error || data;
@@ -716,6 +730,7 @@ export default class RunPanelStore {
         observer.unregisterAll('bot.trade_again');
         observer.unregisterAll('contract.status');
         observer.unregisterAll('bot.contract');
+        if (observer.isRegistered('mirror.contract')) observer.unregister('mirror.contract', this.onMirrorContractEvent);
         observer.unregisterAll('Error');
         observer.unregisterAll('bot.setPurchaseInProgress');
     };

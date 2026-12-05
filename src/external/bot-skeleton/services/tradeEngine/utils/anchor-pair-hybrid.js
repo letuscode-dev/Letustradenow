@@ -95,7 +95,7 @@ export const createAnchorPairHybridStrategy = ({ symbol, anchor = 4 }) => {
         formatPattern: signal => `${signal.reversal} after anchor ${anchorDigit}`,
         formatJournal: (event, currency) => {
             if (event.type === 'signal') {
-                const action = event.status === 'submitted' ? `ENTER ${event.reversal}` : 'SKIP';
+                const action = event.status === 'submitted' ? `BUY REQUESTED ${event.reversal}` : 'SKIP';
                 return { message: `Anchor Pair Hybrid | ${action} | Market: ${event.symbol} | Anchor: ${anchorDigit} | Previous four: ${event.window.length ? event.window.join(', ') : 'unavailable'} | Follow-through: ${event.follow || 'unavailable'} | Reversal: ${event.reversal || 'unavailable'} | Reason: ${event.reason || (event.status === 'submitted' ? 'Signals agree' : event.status)}`,
                     className: event.status === 'submitted' ? 'journal__text' : 'journal__text--warn' };
             }
