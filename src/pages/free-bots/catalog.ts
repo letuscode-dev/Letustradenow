@@ -4,6 +4,7 @@ import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
 import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
 import { ANCHOR_PAIR_HYBRID_XML } from './bots/anchor-pair-hybrid';
 import { BOUNDARY_BOUNCE_XML } from './bots/boundary-bounce';
+import { THIRD_TICK_ANCHOR_DIFFERS_XML } from './bots/third-tick-anchor-differs';
 import type { FreeBot } from './types';
 
 /** Bots available to load into Bot Builder. */
@@ -49,5 +50,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Trades one-tick Over 2 or Under 7 when three digits match the boundary pattern, with a fixed stake.',
         tags: ['Demo & Real', 'Over/Under', '1 Tick'],
         xml: BOUNDARY_BOUNCE_XML,
+    },
+    {
+        id: 'third-tick-anchor-differs',
+        title: 'Third Tick Anchor Differs',
+        description: 'Tracks every digit as an anchor, records its third following tick, then trades Differs for 3 ticks on its next appearance.',
+        tags: ['Demo & Real', 'Digit Differs', '3 Ticks'],
+        xml: THIRD_TICK_ANCHOR_DIFFERS_XML,
     },
 ];

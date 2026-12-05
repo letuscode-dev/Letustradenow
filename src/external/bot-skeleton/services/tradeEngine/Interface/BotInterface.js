@@ -9,6 +9,7 @@ import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
 import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
 import { createBoundaryBounceStrategy } from '../utils/boundary-bounce';
+import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
 import { resolveParityVolatilityMarkets } from '../utils/volatility-markets';
 import { isDemoAccount } from '@/utils/account-helpers';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
@@ -678,6 +679,13 @@ const getBotInterface = tradeEngine => {
             const strategy = createBoundaryBounceStrategy({ symbol });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Boundary Bounce', seedHistory: false });
+        },
+        runThirdTickAnchorDiffers: async stake => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            if (!symbol) throw new Error('Select a market before starting Third Tick Anchor Differs.');
+            const strategy = createThirdTickAnchorDiffersStrategy({ symbol });
+            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+                strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
         runAnchorPairHybrid: async stake => {
             const account = api_base.account_info?.loginid || api_base.account_id;

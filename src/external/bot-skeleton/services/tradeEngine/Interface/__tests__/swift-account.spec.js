@@ -178,6 +178,17 @@ it('requires an authenticated account for Boundary Bounce', async () => {
     expect(createMirrorBotSession).not.toHaveBeenCalled();
 });
 
+it.each(['VRTC123', 'CR123'])('starts Third Tick Anchor Differs on the selected market for %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD', is_virtual: account.startsWith('VRTC') ? 1 : 0 };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25' } }).runThirdTickAnchorDiffers(2);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
+        settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+    expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
+});
+
 it('does not start the hybrid if stopped during market discovery', async () => {
     api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
     api_base.account_id = 'VRTC123';
