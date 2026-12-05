@@ -48,3 +48,15 @@ it.each([['1HZ75V', ['1HZ75V', 'R_10']], ['R_10', ['R_10']]])(
         }));
     }
 );
+
+it.each(['VRTC123', 'CR123'])('starts Even/Odd Recovery on the selected market for %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD' };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+        .runEvenOddRecovery(1, 90, 5, 10);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+        account, settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ25V'] },
+    }));
+});

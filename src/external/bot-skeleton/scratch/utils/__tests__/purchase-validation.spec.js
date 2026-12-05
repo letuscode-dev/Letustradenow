@@ -71,11 +71,14 @@ it('accepts the new runner as a purchase block only inside purchase conditions',
 it.each([
     ['Swift', 'swift_odd_over_under_run'],
     ['Random Differs Parity Recovery', 'random_differs_parity_run'],
+    ['Even/Odd Recovery', 'even_odd_recovery_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'swift_odd_over_under_run'
         ? require('../../../../../pages/free-bots/bots/swift-odd-over-under').SWIFT_ODD_OVER_UNDER_XML
-        : require('../../../../../pages/free-bots/bots/random-differs-parity').RANDOM_DIFFERS_PARITY_XML;
+        : runnerType === 'random_differs_parity_run'
+            ? require('../../../../../pages/free-bots/bots/random-differs-parity').RANDOM_DIFFERS_PARITY_XML
+            : require('../../../../../pages/free-bots/bots/even-odd-recovery').EVEN_ODD_RECOVERY_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -93,7 +96,8 @@ it.each([
     try {
         jest.isolateModules(() => {
             if (runnerType === 'swift_odd_over_under_run') require('../../blocks/Binary/Tick Analysis/swift_odd_over_under');
-            else require('../../blocks/Binary/Tick Analysis/random_differs_parity');
+            else if (runnerType === 'random_differs_parity_run') require('../../blocks/Binary/Tick Analysis/random_differs_parity');
+            else require('../../blocks/Binary/Tick Analysis/even_odd_recovery');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -102,6 +106,10 @@ it.each([
         Blockly.Xml.domToWorkspace(xml, workspace);
         const runner = workspace.getAllBlocks().find(block => block.type === runnerType);
         expect(runner.getParent()?.type).toBe('before_purchase');
+        if (runnerType === 'even_odd_recovery_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runEvenOddRecovery(stake, payout, losses, target);\n');
+        }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');
         expect(isAllRequiredBlocksEnabled(workspace)).toBe(true);

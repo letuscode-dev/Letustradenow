@@ -5,6 +5,7 @@ import { contract as emitContract } from '../utils/broadcast';
 import { createMirrorBotSession } from '../utils/mirror-bot-session';
 import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
 import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../utils/random-differs-parity';
+import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
 import {
@@ -636,6 +637,13 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold,
                 symbols: [...new Set([symbol, PARITY_RECOVERY_MARKET])] },
                 strategy, label: 'Random Differs Parity Recovery', seedHistory: false });
+        },
+        runEvenOddRecovery: async (stake, payoutPercent, maxLosses, profitThreshold) => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            if (!symbol) throw new Error('Select a market for Even/Odd.');
+            const strategy = createEvenOddRecoveryStrategy({ symbol, payoutPercent });
+            return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
+                strategy, label: 'Even/Odd Recovery', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {
             if (prediction !== undefined && prediction !== null && prediction !== '') {
