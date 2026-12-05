@@ -194,6 +194,56 @@ describe('mirror Deriv session', () => {
         session.stop();
     });
 
+    it('reattaches when the same API wrapper receives a new socket without a close event', async () => {
+        let interrupt;
+        const stream = { attach: jest.fn().mockResolvedValue(), detach: jest.fn(), whenReady: jest.fn().mockResolvedValue(),
+            interrupt: jest.fn(() => interrupt()) };
+        createMirrorDerivStream.mockImplementation(options => { interrupt = options.onDisconnect; return stream; });
+        const api = { connection: { readyState: 1 }, send: jest.fn(async request =>
+            request.proposal_open_contract && request.subscribe ? { subscription: { id: 'contracts' } } : {}) };
+        const strategy = { ...createTestSignalStrategy(), multiMarket: true, monitorAllContracts: true };
+        const session = createMirrorBotSession({ strategy, getApi: () => api, account: 'A', getAccount: () => 'A',
+            currency: 'USD', settings: { symbols: ['1HZ10V'] }, journal: jest.fn(), onStop: jest.fn() });
+        await session.attach();
+        api.connection = { readyState: 1 };
+        await session.attach();
+        expect(stream.interrupt).toHaveBeenCalledTimes(1);
+        expect(stream.attach).toHaveBeenCalledTimes(2);
+        expect(api.send.mock.calls.filter(([request]) => request.proposal_open_contract && request.subscribe)).toHaveLength(2);
+        session.stop();
+    });
+
+    it('stops rather than retrying when the socket changes during an unconfirmed purchase', async () => {
+        let interrupt;
+        let confirmBuy;
+        const stream = { attach: jest.fn().mockResolvedValue(), detach: jest.fn(),
+            interrupt: jest.fn(() => interrupt()) };
+        createMirrorDerivStream.mockImplementation(options => { interrupt = options.onDisconnect; return stream; });
+        const api = { connection: { readyState: 1 }, send: jest.fn(request => {
+            if (request.buy) return new Promise(resolve => { confirmBuy = resolve; });
+            if (request.proposal_open_contract) return Promise.resolve({
+                subscription: { id: 'contract-11' }, proposal_open_contract: { contract_id: 11, status: 'open' },
+            });
+            return Promise.resolve({});
+        }) };
+        const onStop = jest.fn();
+        const session = createMirrorBotSession({ getApi: () => api, account: 'A', getAccount: () => 'A',
+            currency: 'USD', settings: {}, journal: jest.fn(), round: x => x, onStop });
+        await session.attach();
+        [7, 4, 7].forEach((digit, index) => session.runtime.tick(digit, index));
+        expect(session.runtime.pendingBuys()).toBe(1);
+        api.connection = { readyState: 1 };
+        await session.attach();
+        expect(onStop).toHaveBeenCalledWith('Connection lost while a purchase was unconfirmed');
+        expect(stream.attach).toHaveBeenCalledTimes(1);
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+        confirmBuy({ buy: { contract_id: 11, buy_price: 5 } });
+        await flush();
+        expect(session.runtime.tracker.active.has('11')).toBe(true);
+        session.runtime.settle({ contract_id: 11, status: 'won', sell_price: 5.48, profit: 0.48 });
+        expect(session.isCleaned()).toBe(true);
+    });
+
     it('waits for tick-history recovery before submitting a queued recovery', async () => {
         let disconnect;
         let finishHistory;

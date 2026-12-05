@@ -234,7 +234,8 @@ it('restores live settlement monitoring when the original account returns with t
         send: jest.fn(async request => {
             if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
             if (request.proposal_open_contract) return { proposal_open_contract: { contract_id: 1, status: 'open' } };
-            if (request.ticks) return tick(request.ticks, request.ticks === 'R_10' ? (restored ? 202 : 200) : (restored ? 102 : 100), 4);
+            if (request.ticks) return request.ticks === 'R_10' ? tick('R_10', 200, 4) :
+                (restored ? tick('1HZ75V', 101, 3) : tick('1HZ75V', 100, 4));
             if (request.buy) return { buy: { contract_id: 1, buy_price: request.price } };
             return {};
         }),
@@ -260,6 +261,53 @@ it('restores live settlement monitoring when the original account returns with t
     expect(session.runtime.risk).toMatchObject({ totalLoss: 1, recovery: true });
     expect(session.isCleaned()).toBe(true);
     expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+});
+
+it('reconciles a trade and restores both feeds when the API socket changes without a close event', async () => {
+    const oldListeners = new Set();
+    const newListeners = new Set();
+    let nextId = 0;
+    const oldConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    const newConnection = { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    const tick = (symbol, epoch, digit) => ({ msg_type: 'tick', subscription: { id: `ticks-${symbol}` },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: oldConnection,
+        onMessage: () => {
+            const listeners = api.connection === oldConnection ? oldListeners : newListeners;
+            return { subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } };
+        },
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.proposal_open_contract) return { proposal_open_contract: { contract_id: 1, status: 'lost', profit: -1, sell_price: 0 } };
+            if (request.ticks) {
+                if (request.ticks === 'R_10') return tick('R_10', 200, 4);
+                return api.connection === oldConnection ? tick('1HZ75V', 100, 4) : tick('1HZ75V', 101, 3);
+            }
+            if (request.buy) return { buy: { contract_id: ++nextId, buy_price: request.price } };
+            return {};
+        }),
+    };
+    const emit = (listeners, data) => listeners.forEach(listener => listener({ data }));
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
+    const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    await session.attach();
+    emit(oldListeners, tick('1HZ75V', 101, 3));
+    await flush();
+    expect(session.runtime.tracker.active.has('1')).toBe(true);
+    api.connection = newConnection;
+    await session.attach();
+    expect(oldListeners.size).toBe(0);
+    expect(session.runtime.risk).toMatchObject({ recovery: true, totalLoss: 1 });
+    expect(buys()).toHaveLength(1);
+    emit(newListeners, tick('R_10', 202, 3));
+    expect(buys()[1]).toMatchObject({ price: 1.11, parameters: { contract_type: 'DIGITODD', underlying_symbol: 'R_10' } });
+    await flush();
+    emit(newListeners, { msg_type: 'proposal_open_contract',
+        proposal_open_contract: { contract_id: 2, status: 'won', profit: 1, sell_price: 2.11 } });
+    session.stop();
 });
 
 it('submits the correct contracts and returns to the selected market after recovery', async () => {

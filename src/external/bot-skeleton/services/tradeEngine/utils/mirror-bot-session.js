@@ -43,6 +43,8 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     let ended = false;
     let cleaned = false;
     let attached = false;
+    let attachedApi = null;
+    let attachedConnection = null;
     let attachVersion = 0;
     const monitorAll = Boolean(strategy?.monitorAllContracts);
     const settlementMonitors = new Map();
@@ -202,11 +204,22 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
             // The same socket may be re-authorized for another account. Treat
             // the prior attachment as interrupted so confirmed trades can be
             // reconciled if their original account is later restored.
+            if (!cleaned) streams.forEach(stream => stream.interrupt?.());
             onDisconnect();
             return;
         }
-        if (attached) return;
+        const api = getApi();
+        const connection = api?.connection || api;
+        if (attached && attachedApi === api && attachedConnection === connection) return;
+        if (attached) {
+            const purchaseWasPending = runtime.pendingBuys() > 0;
+            streams.forEach(stream => stream.interrupt?.());
+            onDisconnect();
+            if (cleaned || purchaseWasPending) return;
+        }
         attached = true;
+        attachedApi = api;
+        attachedConnection = connection;
         const version = ++attachVersion;
         try {
             // Reconcile already-confirmed contracts before accepting new ticks.

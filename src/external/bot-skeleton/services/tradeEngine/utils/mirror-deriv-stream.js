@@ -251,5 +251,5 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         if (bootstrapPromise) await bootstrapPromise;
         return stream.whenReady();
     };
-    return { attach, detach, whenReady };
+    return { attach, detach, whenReady, interrupt: close };
 };
