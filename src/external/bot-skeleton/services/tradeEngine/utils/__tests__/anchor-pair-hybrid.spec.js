@@ -72,6 +72,25 @@ it('clears every anchor cycle and the shared window after settlement', () => {
     expect(first).toMatchObject({ lastDigit: 0, follow: null, window: [], reason: 'First anchor; waiting for its next tick' });
 });
 
+it.each([false, true])('starts a new scan after the settlement tick, whether it arrives before the result: %s', async exitTickBeforeResult => {
+    const events = [];
+    const buy = jest.fn(async () => ({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } }));
+    const runtime = createMirrorRuntime({ strategy: create(), buy, journal: event => events.push(event),
+        refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [4, 7, 3, 8, 2, 4].forEach((digit, index) => runtime.tick(digit, 100 + index, true, '1HZ25V', Date.now(), 2));
+    await flush();
+    if (exitTickBeforeResult) runtime.tick(4, 106, true, '1HZ25V', Date.now(), 2);
+    runtime.settle({ contract_id: 1, status: 'won', profit: '0.90', sell_price: '1.90',
+        exit_spot: '100.04', exit_spot_time: 106 });
+    if (!exitTickBeforeResult) runtime.tick(4, 106, true, '1HZ25V', Date.now(), 2);
+    expect(events.filter(event => event.type === 'signal')).toHaveLength(6);
+    runtime.tick(7, 107, true, '1HZ25V', Date.now(), 2);
+    expect(events.filter(event => event.type === 'signal').at(-1)).toMatchObject({
+        lastDigit: 7, window: [], follow: null, reason: 'First anchor; waiting for its next tick',
+    });
+    expect(buy).toHaveBeenCalledTimes(1);
+});
+
 it('resets the window after settlement and retains a fixed stake', async () => {
     const strategy = create();
     let id = 0;

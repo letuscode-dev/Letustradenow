@@ -37,6 +37,7 @@ export const recordMirrorSettlement = (tracker, contract) => {
     tracker.active.delete(id);
     tracker.settled.add(id);
     return { ...purchase, result: contract.status, payout, profit, exitSpot: contract.exit_spot,
+        exitTime: contract.exit_spot_time ?? contract.exit_tick_time ?? contract.tick_stream?.[contract.tick_stream.length - 1]?.epoch,
         exitTickDisplay: contract.exit_tick_display_value ?? contract.tick_stream?.[contract.tick_stream.length - 1]?.tick_display_value,
         exitTick: contract.exit_tick ?? contract.tick_stream?.[contract.tick_stream.length - 1]?.tick };
 };

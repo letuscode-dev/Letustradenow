@@ -34,12 +34,15 @@ export const createAnchorPairHybridStrategy = ({ symbol }) => {
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake, maxLosses: 1, profitThreshold: 1 }),
             trades: 0, wins: 0, losses: 0 }),
         createDetector: () => ({ signalId: 0, window: [], cycles: Array.from({ length: 10 }, () => ({ seen: false, follow: null })), pendingDigit: null,
-            inTrade: false, awaitFreshTick: false }),
-        evaluate(detector, digit, _risk, current, _timestamp, executable = true, available = true, _receivedAt, pipSize) {
+            inTrade: false, awaitFreshTick: false, ignoreThroughEpoch: null }),
+        evaluate(detector, digit, _risk, current, timestamp, executable = true, available = true, _receivedAt, pipSize) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9 || detector.inTrade) return null;
             if (detector.awaitFreshTick) {
                 if (!executable || !available) return null;
+                if (detector.ignoreThroughEpoch !== null &&
+                    (!Number.isInteger(timestamp) || timestamp <= detector.ignoreThroughEpoch)) return null;
                 detector.awaitFreshTick = false;
+                detector.ignoreThroughEpoch = null;
             }
             if (detector.pendingDigit !== null) detector.cycles[detector.pendingDigit].follow = parity(digit);
             const cycle = detector.cycles[digit];
@@ -82,7 +85,14 @@ export const createAnchorPairHybridStrategy = ({ symbol }) => {
             else state.losses += 1;
             state.stake = state.initialStake;
         },
-        onSettlement(detector) { clearCycle(detector); detector.inTrade = false; detector.awaitFreshTick = true; },
+        onSettlement(detector, _risk, outcome) {
+            clearCycle(detector);
+            detector.inTrade = false;
+            detector.awaitFreshTick = true;
+            const epoch = outcome?.exitTime;
+            detector.ignoreThroughEpoch = epoch != null && epoch !== '' && Number.isInteger(Number(epoch)) && Number(epoch) >= 0
+                ? Number(epoch) : null;
+        },
         statistics: state => ({ trades: state.trades, wins: state.wins, losses: state.losses, profit: state.totalProfit,
             winRate: state.wins + state.losses ? 100 * state.wins / (state.wins + state.losses) : 0 }),
         formatPattern: signal => `${signal.reversal} after anchor ${signal.lastDigit}`,

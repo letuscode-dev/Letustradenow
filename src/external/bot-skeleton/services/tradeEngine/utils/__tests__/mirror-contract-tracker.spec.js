@@ -31,7 +31,8 @@ describe('mirror contract tracking', () => {
         const tracker = createMirrorContractTracker();
         registerMirrorPurchase(tracker, signal(4), buy(1));
         const outcome = recordMirrorSettlement(tracker, { contract_id: 1, status: 'won', sell_price: '5.48',
-            profit: '0.48', exit_spot: '100.4', tick_stream: [{ tick: 100.47, tick_display_value: '100.47' }] });
-        expect(outcome).toMatchObject({ exitSpot: '100.4', profit: 0.48, payout: 5.48 });
+            profit: '0.48', exit_spot: '100.4', exit_spot_time: 101,
+            tick_stream: [{ tick: 100.47, tick_display_value: '100.47', epoch: 102 }] });
+        expect(outcome).toMatchObject({ exitSpot: '100.4', exitTime: 101, profit: 0.48, payout: 5.48 });
     });
 });
