@@ -50,7 +50,13 @@ describe('mirror contracts in Transactions', () => {
             send: jest.fn(async (request: any) => {
                 if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
                 if (request.ticks) return tick(100, 4);
-                if (request.buy) return { buy: { contract_id: 777, transaction_id: 88, buy_price: request.price, payout: 1.9 } };
+                if (request.buy) {
+                    expect(request).toEqual({ buy: '1', price: 1, parameters: {
+                        amount: 1, basis: 'stake', contract_type: 'DIGITODD', currency: 'USD',
+                        duration: 1, duration_unit: 't', underlying_symbol: '1HZ25V',
+                    } });
+                    return { buy: { contract_id: 777, transaction_id: 88, buy_price: request.price, payout: 1.9 } };
+                }
                 return {};
             }),
         };
@@ -68,11 +74,13 @@ describe('mirror contracts in Transactions', () => {
         expect(root.summary_card.is_contract_loading).toBe(false);
         expect(root.transactions.transactions[0].data).toMatchObject({ contract_id: 777, is_completed: false });
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
-            contract_id: 777, status: 'won', sell_price: 1.9, profit: 0.9, exit_tick: 100.07,
+            contract_id: 777, status: 'won', sell_price: '1.9', profit: '0.9',
+            entry_spot: '100.04', entry_spot_time: 105, exit_spot: '100.07', exit_spot_time: 106,
         } });
         expect(root.summary_card.contract_info).toMatchObject({ contract_id: 777, profit: 0.9, is_sold: 1 });
         expect(root.summary_card.is_contract_completed).toBe(true);
-        expect(root.transactions.transactions[0].data).toMatchObject({ contract_id: 777, profit: 0.9, is_completed: true });
+        expect(root.transactions.transactions[0].data).toMatchObject({ contract_id: 777, profit: 0.9, is_completed: true,
+            entry_tick: '100.04', entry_tick_time: '105', exit_tick: '100.07', exit_tick_time: '106' });
         root.run_panel.run_id = 'new-run';
         root.run_panel.setContractStage(contract_stages.STARTING);
         botObserver.emit('mirror.contract', { accountID: 'VRTC123', contract_id: 777, status: 'won', is_sold: 1, profit: 0.9 });
@@ -124,6 +132,18 @@ describe('mirror contracts in Transactions', () => {
         expect(getStoredItemsByKey('transaction_cache', {}).A[0].data.contract_id).toBe(99);
         runInAction(() => { client.loginid = 'A'; });
         expect(store.transactions).toHaveLength(1);
+        store.disposeReactionsFn();
+        store.disposeMirrorListener();
+    });
+
+    it('retains legacy tick details and a zero exit spot', () => {
+        const client = observable({ loginid: 'A' });
+        const store = new TransactionsStore({ run_panel: { run_id: 'run-1' } } as any, { client } as any);
+        botObserver.emit('mirror.contract', { accountID: 'A', contract_id: 42, status: 'won',
+            buy_price: 1, profit: 0.5, entry_tick: 12.3, entry_tick_time: 11,
+            exit_spot: 0, exit_tick: 12.4, exit_tick_time: 12 });
+        expect(store.transactions[0].data).toMatchObject({ entry_tick: 12.3, entry_tick_time: '11',
+            exit_tick: 0, exit_tick_time: '12' });
         store.disposeReactionsFn();
         store.disposeMirrorListener();
     });

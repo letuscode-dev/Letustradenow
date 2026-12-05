@@ -26,4 +26,12 @@ describe('mirror contract tracking', () => {
         expect(recordMirrorSettlement(tracker, { contract_id: 1, status: 'lost', sell_price: 0, profit: -5 })).toBeNull();
         expect(registerMirrorPurchase(tracker, signal(4), buy(1))).toBe(false);
     });
+
+    it('preserves the actual exit spot from the current API', () => {
+        const tracker = createMirrorContractTracker();
+        registerMirrorPurchase(tracker, signal(4), buy(1));
+        const outcome = recordMirrorSettlement(tracker, { contract_id: 1, status: 'won', sell_price: '5.48',
+            profit: '0.48', exit_spot: '100.4', tick_stream: [{ tick: 100.47, tick_display_value: '100.47' }] });
+        expect(outcome).toMatchObject({ exitSpot: '100.4', profit: 0.48, payout: 5.48 });
+    });
 });

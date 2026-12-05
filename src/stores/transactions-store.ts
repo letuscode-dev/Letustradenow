@@ -131,12 +131,15 @@ export default class TransactionsStore {
             is_completed,
             run_id,
             date_start: data.date_start == null ? undefined : formatDate(data.date_start, 'YYYY-M-D HH:mm:ss [GMT]'),
-            entry_tick: data.entry_spot,
-            entry_tick_time: data.entry_tick_time && formatDate(data.entry_tick_time, 'YYYY-M-D HH:mm:ss [GMT]'),
-            exit_tick: (data as any).exit_spot || data.exit_tick,
-            exit_tick_time: data.exit_tick_time && formatDate(data.exit_tick_time, 'YYYY-M-D HH:mm:ss [GMT]'),
+            entry_tick: data.entry_spot ?? data.entry_tick,
+            entry_tick_time: (data as any).entry_spot_time ?? data.entry_tick_time,
+            exit_tick: (data as any).exit_spot ?? data.exit_tick,
+            exit_tick_time: (data as any).exit_spot_time ?? data.exit_tick_time,
             profit: is_completed ? data.profit : 0,
         };
+
+        if (contract.entry_tick_time != null) contract.entry_tick_time = formatDate(contract.entry_tick_time, 'YYYY-M-D HH:mm:ss [GMT]');
+        if (contract.exit_tick_time != null) contract.exit_tick_time = formatDate(contract.exit_tick_time, 'YYYY-M-D HH:mm:ss [GMT]');
 
         if (!this.elements[current_account]) {
             this.elements = {

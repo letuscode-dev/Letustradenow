@@ -163,7 +163,8 @@ it('uses the market precision in live analysis and numeric settlement reporting'
     expect(buys[0].parameters).toMatchObject({ contract_type: 'DIGITODD', duration: 1, underlying_symbol: '1HZ25V' });
     await flush();
     emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
-        contract_id: 1, status: 'won', profit: 0.9, sell_price: 1.9, exit_tick: 100.4,
+        contract_id: 1, status: 'won', profit: '0.90', sell_price: '1.90', exit_spot: '100.4',
+        tick_stream: [{ tick: 100.47, tick_display_value: '100.47' }],
     } });
     session.stop();
     const settlement = events.find(event => event.type === 'settlement');

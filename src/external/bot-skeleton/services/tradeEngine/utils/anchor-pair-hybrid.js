@@ -7,6 +7,10 @@ const amount = value => value == null || value === '' ? 'unavailable' : String(v
 const summary = (stats, currency) => `Trades: ${stats.trades} | Settled: ${stats.wins + stats.losses} | Wins: ${stats.wins} | Losses: ${stats.losses} | Win rate: ${stats.winRate.toFixed(1)}% | Net profit/loss: ${stats.profit} ${currency}`;
 
 const settlementDigit = outcome => {
+    // The current API identifies the actual settlement price as exit_spot.
+    // Its string representation may omit trailing zeroes, so apply market precision.
+    const exitSpotDigit = mirrorTickDigit(outcome.exitSpot, outcome.signal?.pipSize);
+    if (exitSpotDigit !== null) return exitSpotDigit;
     if (typeof outcome.exitTickDisplay === 'string') {
         const text = outcome.exitTickDisplay.trim().replace(/,/g, '');
         if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text[text.length - 1]);
