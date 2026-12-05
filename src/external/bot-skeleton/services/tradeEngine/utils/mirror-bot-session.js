@@ -193,6 +193,11 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     const attach = async () => {
         if (cleaned) return;
         if (getAccount() !== account) {
+            // Reauthorization can invalidate the account-wide subscription
+            // without replacing the socket. Recheck it if this account returns.
+            const api = getApi();
+            const connection = api?.connection || api;
+            if (connection) sharedContractStreams.get(connection)?.delete(account);
             runtime.stop('The active account changed');
             // The same socket may be re-authorized for another account. Treat
             // the prior attachment as interrupted so confirmed trades can be

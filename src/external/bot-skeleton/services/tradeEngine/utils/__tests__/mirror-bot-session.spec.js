@@ -79,6 +79,45 @@ describe('mirror Deriv session', () => {
         expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
     });
 
+    it.each([false, true])('rechecks settlement monitoring after same-socket reauthorization (existing subscription: %s)', async alreadySubscribed => {
+        let activeAccount = 'A';
+        let subscriptionRequests = 0;
+        const stream = { attach: jest.fn().mockResolvedValue(), detach: jest.fn(), whenReady: jest.fn().mockResolvedValue() };
+        createMirrorDerivStream.mockReturnValue(stream);
+        const api = { connection: { readyState: 1 }, send: jest.fn(async request => {
+            if (request.buy) return { buy: { contract_id: 11, buy_price: 5 } };
+            if (request.proposal_open_contract && request.subscribe) {
+                subscriptionRequests += 1;
+                if (alreadySubscribed && subscriptionRequests > 1) return { error: { code: 'AlreadySubscribed' } };
+                return { subscription: { id: 'account-contracts' } };
+            }
+            if (request.proposal_open_contract) return { proposal_open_contract: { contract_id: 11, status: 'open' } };
+            return {};
+        }) };
+        const strategy = { ...createTestSignalStrategy(), multiMarket: true, monitorAllContracts: true };
+        const session = createMirrorBotSession({ strategy, getApi: () => api, account: 'A', getAccount: () => activeAccount,
+            currency: 'USD', settings: { symbols: ['1HZ75V'] }, journal: jest.fn(), round: x => x, onStop: jest.fn() });
+        const subscriptionCount = () => api.send.mock.calls.filter(([request]) =>
+            request.proposal_open_contract && request.subscribe).length;
+        await session.attach();
+        expect(subscriptionCount()).toBe(1);
+        [7, 4, 7].forEach((digit, index) => session.runtime.tick(digit, index, true, '1HZ75V'));
+        await flush();
+        expect(session.runtime.tracker.active.has('11')).toBe(true);
+        activeAccount = 'B';
+        await session.attach();
+        await flush();
+        activeAccount = 'A';
+        await session.attach();
+        const subscriptionsAfterReturn = subscriptionCount();
+        const contractStillTracked = session.runtime.tracker.active.has('11');
+        session.runtime.settle({ contract_id: 11, status: 'won', sell_price: 5.48, profit: 0.48 });
+        expect(subscriptionsAfterReturn).toBe(alreadySubscribed ? 3 : 2);
+        expect(contractStillTracked).toBe(true);
+        expect(session.isCleaned()).toBe(true);
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    });
+
     it('reconciles a confirmed contract after its status request is interrupted', async () => {
         let rejectStatus;
         let disconnect;

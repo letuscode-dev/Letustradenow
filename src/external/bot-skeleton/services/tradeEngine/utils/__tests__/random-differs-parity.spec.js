@@ -222,6 +222,46 @@ it('reconciles an open Differs contract after switching back to its original acc
     expect(buys()).toHaveLength(1);
 });
 
+it('restores live settlement monitoring when the original account returns with the contract still open', async () => {
+    const listeners = new Set();
+    let account = 'VRTC123';
+    let restored = false;
+    const tick = (symbol, epoch, digit) => ({ msg_type: 'tick', subscription: { id: `ticks-${symbol}` },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.proposal_open_contract) return { proposal_open_contract: { contract_id: 1, status: 'open' } };
+            if (request.ticks) return tick(request.ticks, request.ticks === 'R_10' ? (restored ? 202 : 200) : (restored ? 102 : 100), 4);
+            if (request.buy) return { buy: { contract_id: 1, buy_price: request.price } };
+            return {};
+        }),
+    };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => account, account, currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
+    const emit = data => listeners.forEach(listener => listener({ data }));
+    const subscriptions = () => api.send.mock.calls.filter(([request]) => request.proposal_open_contract && request.subscribe).length;
+    await session.attach();
+    emit(tick('1HZ75V', 101, 3));
+    await flush();
+    expect(session.runtime.tracker.active.has('1')).toBe(true);
+    account = 'CR123';
+    await session.attach();
+    await flush();
+    account = 'VRTC123';
+    restored = true;
+    await session.attach();
+    expect(subscriptions()).toBe(2);
+    expect(session.runtime.tracker.active.has('1')).toBe(true);
+    emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', profit: -1, sell_price: 0 } });
+    expect(session.runtime.risk).toMatchObject({ totalLoss: 1, recovery: true });
+    expect(session.isCleaned()).toBe(true);
+    expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+});
+
 it('submits the correct contracts and returns to the selected market after recovery', async () => {
     const listeners = new Set();
     let nextId = 0;
