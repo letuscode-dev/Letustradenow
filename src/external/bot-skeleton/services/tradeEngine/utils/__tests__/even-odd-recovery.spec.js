@@ -1,5 +1,7 @@
 import { createEvenOddRecoveryStrategy } from '../even-odd-recovery';
 import { createMirrorBotSession } from '../mirror-bot-session';
+import { createMirrorRuntime } from '../mirror-runtime';
+import { createMirrorStream } from '../mirror-stream';
 
 const round = value => Math.round(value * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -22,8 +24,8 @@ it('matches parity on the selected market before, during, and after recovery', (
     expect(strategy.evaluate(detector, 3, risk, '1HZ25V')).toMatchObject({ contractType: 'DIGITODD', lastDigit: 3 });
     expect(strategy.evaluate(detector, 2, risk, '1HZ25V')).toMatchObject({ contractType: 'DIGITEVEN', lastDigit: 2 });
     expect(strategy.evaluate(detector, 3, risk, 'R_10')).toBeNull();
-    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, false)).toBeNull();
-    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, true, false)).toBeNull();
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, false)).toMatchObject({ contractType: 'DIGITODD' });
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, true, false)).toMatchObject({ contractType: 'DIGITODD' });
     strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
     expect(risk).toMatchObject({ recovery: true, totalLoss: 1, stake: 1.11 });
     expect(strategy.evaluate(detector, 2, risk, '1HZ25V').contractType).toBe('DIGITEVEN');
@@ -58,21 +60,120 @@ it('submits parity contracts and recovery on the selected feed without overlappi
         strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V', payoutPercent: 90 }), journal: jest.fn(), onStop: jest.fn(), round });
     const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     await session.attach();
+    expect(buys()[0]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITEVEN', underlying_symbol: '1HZ25V', duration: 1 } });
     emit(tick(101, 3));
-    expect(buys()[0]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITODD', underlying_symbol: '1HZ25V', duration: 1 } });
     expect(buys()[0].parameters).not.toHaveProperty('barrier');
     emit(tick(102, 4));
     expect(buys()).toHaveLength(1);
     await flush();
     settle(1, 'lost', -1, 0);
-    emit(tick(103, 2));
     expect(buys()[1]).toMatchObject({ price: 1.11, parameters: { contract_type: 'DIGITEVEN', underlying_symbol: '1HZ25V' } });
+    emit(tick(103, 5));
     await flush();
     settle(2, 'won', 1, 2.11);
-    emit(tick(104, 5));
     expect(buys()[2]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITODD', underlying_symbol: '1HZ25V' } });
     await flush();
     settle(3, 'won', 0.9, 1.9);
     session.stop();
     expect(api.send.mock.calls.filter(([request]) => request.ticks).map(([request]) => request.ticks)).toEqual(['1HZ25V']);
+});
+
+it('analyzes every busy tick and sends only the newest fresh parity immediately after settlement', async () => {
+    const strategy = createEvenOddRecoveryStrategy({ symbol: '1HZ25V' });
+    const evaluate = jest.spyOn(strategy, 'evaluate');
+    let id = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++id, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy, buy, journal: jest.fn(), refreshContract: async () => ({}), round,
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10 } });
+    runtime.tick(1, 100, true, '1HZ25V');
+    runtime.tick(2, 101, true, '1HZ25V');
+    runtime.tick(3, 102, true, '1HZ25V');
+    expect(evaluate).toHaveBeenCalledTimes(3);
+    expect(buy).toHaveBeenCalledTimes(1);
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -1 });
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 1.11, symbol: '1HZ25V' });
+});
+
+it('does not trade a busy tick after it becomes stale or after a disconnect', async () => {
+    let now = 1000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+        let id = 0;
+        const buy = jest.fn(async order => ({ buy: { contract_id: ++id, buy_price: order.stake } }));
+        const runtime = createMirrorRuntime({ strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V' }), buy,
+            journal: jest.fn(), refreshContract: async () => ({}), round,
+            settings: { stake: 1, maxLosses: 5, profitThreshold: 10 } });
+        runtime.tick(1, 100, true, '1HZ25V');
+        now += 500;
+        runtime.tick(2, 101, true, '1HZ25V', 1000);
+        await flush();
+        now += 500;
+        runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -1 });
+        expect(buy).toHaveBeenCalledTimes(1);
+        runtime.tick(3, 102, true, '1HZ25V');
+        runtime.tick(4, 103, true, '1HZ25V');
+        await flush();
+        runtime.pauseExecution();
+        runtime.settle({ contract_id: 2, status: 'won', sell_price: 2.11, profit: 1 });
+        runtime.resumeExecution();
+        expect(buy).toHaveBeenCalledTimes(2);
+    } finally {
+        clock.mockRestore();
+    }
+});
+
+it('uses the newest busy tick after a settlement arrives before the buy confirmation', async () => {
+    let confirm;
+    const buy = jest.fn()
+        .mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }))
+        .mockImplementationOnce(async order => ({ buy: { contract_id: 2, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V' }), buy,
+        journal: jest.fn(), refreshContract: async () => ({}), round,
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10 } });
+    runtime.tick(1, 100, true, '1HZ25V');
+    runtime.tick(4, 101, true, '1HZ25V');
+    runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -1 });
+    expect(buy).toHaveBeenCalledTimes(1);
+    confirm({ buy: { contract_id: 1, buy_price: 1 } });
+    await flush();
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 1.11, symbol: '1HZ25V' });
+});
+
+it('stops at the profit target before executing a buffered busy tick', async () => {
+    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V' }), buy,
+        journal: jest.fn(), refreshContract: async () => ({}), round,
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 1 } });
+    runtime.tick(1, 100, true, '1HZ25V');
+    runtime.tick(2, 101, true, '1HZ25V');
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'won', sell_price: 2, profit: 1 });
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(runtime.isEnabled()).toBe(false);
+});
+
+it('discards a busy tick if a later tick reveals a gap, then trades the restored latest tick', async () => {
+    let restore;
+    let id = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++id, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V' }), buy,
+        journal: jest.fn(), refreshContract: async () => ({}), round,
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10 } });
+    const stream = createMirrorStream({ runtime: { ...runtime,
+        tick: (digit, epoch, live) => runtime.tick(digit, epoch, live, '1HZ25V') },
+        history: () => new Promise(resolve => { restore = resolve; }), journal: jest.fn() });
+    stream.ingest({ epoch: 100, digit: 1 });
+    stream.ingest({ epoch: 101, digit: 2 });
+    await flush();
+    stream.ingest({ epoch: 103, digit: 5 });
+    await Promise.resolve();
+    runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -1 });
+    expect(buy).toHaveBeenCalledTimes(1);
+    restore([{ epoch: 102, digit: 4 }]);
+    await stream.whenReady();
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 1.11 });
 });

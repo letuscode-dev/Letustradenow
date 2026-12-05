@@ -7,8 +7,13 @@ export const createEvenOddRecoveryStrategy = ({ symbol, payoutPercent = 90 }) =>
     const recovery = createRandomDiffersParityStrategy({ symbol: market, payoutPercent });
     return {
         ...recovery,
-        evaluate(detector, digit, _risk, current, _timestamp, executable = true, available = true) {
-            if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9 || !executable || !available) return null;
+        // This bot uses a single feed, so it can trade as soon as that feed
+        // starts and can reuse the newest fresh tick after settlement.
+        waitForAllMarkets: false,
+        reuseLatestBusyTick: true,
+        latestTickMaxAgeMs: current => (recovery.tickInterval(current) ?? 1) * 1000,
+        evaluate(detector, digit, _risk, current) {
+            if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;
             return { tickIndex: ++detector.signalId, lastDigit: digit,
                 contractType: digit % 2 ? 'DIGITODD' : 'DIGITEVEN' };
         },

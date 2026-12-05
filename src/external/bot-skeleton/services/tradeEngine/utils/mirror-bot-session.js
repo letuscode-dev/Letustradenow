@@ -180,7 +180,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
     streams = symbols.map((symbol, index) => {
         const marketRuntime = strategy?.multiMarket ? {
             ...runtime,
-            tick: (digit, epoch, live) => runtime.tick(digit, epoch, live, symbol),
+            tick: (digit, epoch, live, receivedAt) => runtime.tick(digit, epoch, live, symbol, receivedAt),
             resetWindow: () => runtime.resetWindow(symbol),
         } : runtime;
         return createMirrorDerivStream({ runtime: marketRuntime, getApi,

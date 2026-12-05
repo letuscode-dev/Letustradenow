@@ -19,10 +19,12 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     let enabled = true;
     let executionPaused = false;
     let pendingBuys = 0;
+    let latestBusyTick = null;
 
     const stop = reason => {
         if (!enabled) return;
         enabled = false;
+        latestBusyTick = null;
         while (waitingSignals.length) {
             const signal = waitingSignals.shift();
             signal.status = 'restricted';
@@ -116,7 +118,20 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
 
     const submitNext = (afterRequest = () => {}) => {
         if (!enabled || executionPaused || pendingBuys || tracker.active.size ||
-            nextSettlementIndex < executionOrder.length || !waitingSignals.length) {
+            nextSettlementIndex < executionOrder.length) {
+            afterRequest();
+            return;
+        }
+        if (!waitingSignals.length && latestBusyTick) {
+            const latest = latestBusyTick;
+            latestBusyTick = null;
+            const age = Date.now() - latest.receivedAt;
+            const maxAge = strategy?.latestTickMaxAgeMs?.(latest.symbol);
+            if (age >= 0 && Number.isFinite(maxAge) && age < maxAge) {
+                waitingSignals.push(makeSignal(latest.pattern, latest.timestamp, latest.symbol));
+            }
+        }
+        if (!waitingSignals.length) {
             afterRequest();
             return;
         }
@@ -200,18 +215,28 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         }).finally(finishPurchase);
     };
 
-    const tick = (digit, timestamp, executable = true, symbol = '1HZ75V') => {
-        if (!enabled) return;
-        const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
-        const pattern = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available);
-        if (!pattern) return;
-        strategy?.recordEvaluation?.(risk);
+    const makeSignal = (pattern, timestamp, symbol) => {
         const signal = { ...pattern, timestamp, symbol: pattern.symbol || symbol,
             pattern: strategy?.formatPattern ? strategy.formatPattern(pattern) : `Digit Differs ${pattern.barrier}`,
             status: 'detected' };
         if (strategy?.statistics) signal.market = 'Volatility 75 (1s)';
         signals.push(signal);
         if (signals.length > maxRecentSignals) signals.shift();
+        return signal;
+    };
+
+    const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt = Date.now()) => {
+        if (!enabled) return;
+        const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
+        const pattern = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available);
+        if (strategy?.reuseLatestBusyTick) {
+            latestBusyTick = !executionPaused && !available && executable && pattern
+                ? { pattern, timestamp, symbol, receivedAt } : null;
+            if (!available || !executable) return;
+        }
+        if (!pattern) return;
+        strategy?.recordEvaluation?.(risk);
+        const signal = makeSignal(pattern, timestamp, symbol);
         if (pattern.entryPassed === false) {
             signal.status = 'skipped';
             strategy?.recordSkip?.(risk);
@@ -242,11 +267,11 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         }
     };
 
-    const pauseExecution = () => { executionPaused = true; };
+    const pauseExecution = () => { executionPaused = true; latestBusyTick = null; };
     const resumeExecution = () => { executionPaused = false; submitNext(); };
 
     return { tick, settle, stop, pauseExecution, resumeExecution,
         staleBufferedAnalysisOnly: Boolean(strategy?.staleBufferedAnalysisOnly),
-        resetWindow: symbol => strategy.reset(detector, symbol), risk, tracker, signals,
+        resetWindow: symbol => strategy.reset(detector, symbol), clearPendingTick: () => { latestBusyTick = null; }, risk, tracker, signals,
         isEnabled: () => enabled, pendingBuys: () => pendingBuys, queuedSignals: () => waitingSignals.length };
 };

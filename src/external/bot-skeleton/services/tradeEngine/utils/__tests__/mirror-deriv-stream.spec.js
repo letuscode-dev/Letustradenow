@@ -208,7 +208,7 @@ describe('Deriv mirror stream', () => {
             clock = now;
             resolveSubscribe(tick(1, 1));
             await attaching;
-            expect(runtime.tick.mock.calls).toEqual([[1, 1, false], [3, 2, false], [5, 3, lastExecutable]]);
+            expect(runtime.tick.mock.calls).toEqual([[1, 1, false, now], [3, 2, false, 1000], [5, 3, lastExecutable, 1400]]);
             expect(runtime.stop).not.toHaveBeenCalled();
         } finally {
             stream.detach();

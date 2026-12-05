@@ -40,7 +40,8 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
     const process = (tick, live) => {
         lastEpoch = tick.epoch;
         lastQuote = tick.quote === undefined || tick.quote === null ? null : Number(tick.quote);
-        runtime.tick(tick.digit, tick.epoch, live);
+        if (tick.receivedAt == null) runtime.tick(tick.digit, tick.epoch, live);
+        else runtime.tick(tick.digit, tick.epoch, live, tick.receivedAt);
     };
 
     const drain = () => {
@@ -55,6 +56,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
             if (lastEpoch !== null && (tick.epoch < lastEpoch || (tickInterval !== null && tick.epoch === lastEpoch))) return fail('Duplicate or out-of-order tick');
             if (tickInterval !== null && lastEpoch !== null && (tick.epoch - lastEpoch) % tickInterval !== 0) return fail('Unexpected tick interval; continuity cannot be verified');
             if (tickInterval !== null && lastEpoch !== null && tick.epoch > lastEpoch + tickInterval) {
+                runtime.clearPendingTick?.();
                 const start = lastEpoch + tickInterval;
                 const end = tick.epoch - tickInterval;
                 const recoveryGeneration = generation;
