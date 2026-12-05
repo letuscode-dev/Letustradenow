@@ -11,6 +11,47 @@ beforeEach(() => {
     api_base.account_info = { loginid: 'A', currency: 'USD' };
     api_base.account_id = 'A';
 });
+afterEach(() => {
+    for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
+});
+
+it('does not start another bot on an account while a stopped session still monitors its contract', async () => {
+    api_base.api = { send: jest.fn() };
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    const oldSession = { attach: jest.fn().mockResolvedValue(), finished };
+    createMirrorBotSession.mockReturnValue(oldSession);
+    const first = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    const running = first.runDigitRecurrenceCountdown(1);
+    finish();
+    await running;
+    const restarted = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(restarted.runDigitRecurrenceCountdown(1)).rejects.toThrow('previous bot');
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(1);
+    createMirrorBotSession.mock.calls[0][0].onCleanup();
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await expect(restarted.runDigitRecurrenceCountdown(1)).resolves.toBeUndefined();
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the session guard separate for real and demo accounts', async () => {
+    api_base.api = { send: jest.fn() };
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished });
+    api_base.account_info = { loginid: 'VRTC123', currency: 'USD' };
+    api_base.account_id = 'VRTC123';
+    const first = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    const running = first.runDigitRecurrenceCountdown(1);
+    finish();
+    await running;
+    api_base.account_info = { loginid: 'CR123', currency: 'USD' };
+    api_base.account_id = 'CR123';
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const second = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(second.runDigitRecurrenceCountdown(1)).resolves.toBeUndefined();
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(2);
+});
 it.each(['VRTC123', 'CR123'])('starts the Swift bot for authenticated account %s', async account => {
     api_base.account_info = { loginid: account, currency: 'USD' };
     api_base.account_id = account;

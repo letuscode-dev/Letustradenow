@@ -419,6 +419,10 @@ const startLtdWatchdog = (state, ticks_service, symbol, scope) => {
     }, 1000);
 };
 
+// A stopped session can still own an unresolved purchase or open contract.
+// Keep the account reserved until that session has finished monitoring it.
+const activeTickBotSessions = new Map();
+
 const getBotInterface = tradeEngine => {
     const getDetail = i => createDetails(tradeEngine.data.contract)[i];
 
@@ -428,6 +432,9 @@ const getBotInterface = tradeEngine => {
         const account = getAccount();
         if (!account || !currency || !api_base.api || (!strategy?.multiMarket && tradeEngine.tradeOptions?.symbol !== '1HZ75V')) {
             throw new Error(strategy?.multiMarket ? `${label} bot requires an authenticated account.` : `${label} bot requires an authenticated account and Volatility 75 (1s).`);
+        }
+        if (activeTickBotSessions.has(account)) {
+            throw new Error('A previous bot session is still active or waiting for its last contract to settle.');
         }
         let session;
         const userStop = () => session?.stop('Stopped by user');
@@ -451,10 +458,12 @@ const getBotInterface = tradeEngine => {
                 if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click');
             },
             onCleanup: () => {
+                if (activeTickBotSessions.get(account) === session) activeTickBotSessions.delete(account);
                 if (globalObserver.isRegistered('bot.stop')) globalObserver.unregister('bot.stop', userStop);
                 if (globalObserver.isRegistered('api.authorize')) globalObserver.unregister('api.authorize', authorized);
             },
         });
+        activeTickBotSessions.set(account, session);
         globalObserver.register('bot.stop', userStop);
         globalObserver.register('api.authorize', authorized);
         // Stopping must release the runner even if a subscription request hangs.
