@@ -35,9 +35,14 @@ export const createAnchorPairHybridStrategy = ({ symbol, anchor = 4 }) => {
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake, maxLosses: 1, profitThreshold: 1 }),
             trades: 0, wins: 0, losses: 0 }),
-        createDetector: () => ({ signalId: 0, window: [], hasAnchor: false, followPending: false, followParity: null, inTrade: false }),
+        createDetector: () => ({ signalId: 0, window: [], hasAnchor: false, followPending: false, followParity: null,
+            inTrade: false, awaitFreshTick: false }),
         evaluate(detector, digit, _risk, current, _timestamp, executable = true, available = true, _receivedAt, pipSize) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9 || detector.inTrade) return null;
+            if (detector.awaitFreshTick) {
+                if (!executable || !available) return null;
+                detector.awaitFreshTick = false;
+            }
             if (detector.followPending) {
                 detector.followParity = parity(digit);
                 detector.followPending = false;
@@ -84,7 +89,7 @@ export const createAnchorPairHybridStrategy = ({ symbol, anchor = 4 }) => {
             else state.losses += 1;
             state.stake = state.initialStake;
         },
-        onSettlement(detector) { clearCycle(detector); detector.inTrade = false; },
+        onSettlement(detector) { clearCycle(detector); detector.inTrade = false; detector.awaitFreshTick = true; },
         statistics: state => ({ trades: state.trades, wins: state.wins, losses: state.losses, profit: state.totalProfit,
             winRate: state.wins + state.losses ? 100 * state.wins / (state.wins + state.losses) : 0 }),
         formatPattern: signal => `${signal.reversal} after anchor ${anchorDigit}`,

@@ -1,6 +1,7 @@
 import { createAnchorPairHybridStrategy } from '../anchor-pair-hybrid';
 import { createMirrorBotSession } from '../mirror-bot-session';
 import { createMirrorRuntime } from '../mirror-runtime';
+import { createMirrorStream } from '../mirror-stream';
 
 const round = value => Math.round(value * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -88,6 +89,27 @@ it('resets exactly once when settlement arrives before purchase confirmation', a
     await flush();
     runtime.settle({ contract_id: 2, status: 'won', profit: 0.9, sell_price: 1.9, exit_tick_display_value: '100.42' });
     expect(runtime.risk).toMatchObject({ trades: 2, wins: 1, losses: 1, totalProfit: -0.1 });
+});
+
+it('does not rebuild the cleared cycle from delayed history after a contract settles', async () => {
+    let restore;
+    const events = [];
+    const strategy = create(4);
+    const runtime = createMirrorRuntime({ strategy, buy: async () => ({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } }),
+        journal: event => events.push(event), refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    const stream = createMirrorStream({ runtime: { ...runtime,
+        tick: (digit, epoch, live) => runtime.tick(digit, epoch, live, '1HZ25V', Date.now(), 2) },
+        history: () => new Promise(resolve => { restore = resolve; }), journal: jest.fn() });
+    [4, 7, 3, 8, 2, 4].forEach((digit, epoch) => stream.ingest({ epoch, digit }));
+    await flush();
+    stream.ingest({ epoch: 8, digit: 4 });
+    await Promise.resolve();
+    runtime.settle({ contract_id: 1, status: 'won', profit: 0.9, sell_price: 1.9, exit_tick_display_value: '100.40' });
+    restore([{ epoch: 6, digit: 4 }, { epoch: 7, digit: 2 }]);
+    await stream.whenReady();
+    const checks = events.filter(event => event.type === 'signal');
+    expect(checks[checks.length - 1]).toMatchObject({ status: 'skipped', window: [], follow: null,
+        reason: 'First anchor; waiting for its next tick' });
 });
 
 it('logs checks, quoted payout, settlement digit and summary using displayed precision', async () => {
