@@ -1,4 +1,4 @@
-import { parseMirrorMarkets, resolveMirrorMarkets } from '../volatility-markets';
+import { parseMirrorMarkets, resolveMirrorMarkets, resolveParityVolatilityMarkets } from '../volatility-markets';
 
 it('validates and deduplicates selected Volatility markets', () => {
     expect(parseMirrorMarkets('1hz10v, 1HZ75V, 1HZ10V, R_10')).toEqual(['1HZ10V', '1HZ75V', 'R_10']);
@@ -6,6 +6,21 @@ it('validates and deduplicates selected Volatility markets', () => {
     expect(parseMirrorMarkets('ALL')).toBeNull();
     for (const invalid of ['', '1HZ10V,', '1HZ10V, BAD']) expect(() => parseMirrorMarkets(invalid)).toThrow();
     expect(parseMirrorMarkets(Array.from({ length: 15 }, (_, i) => `1HZ${i}V`).join(','))).toHaveLength(15);
+});
+
+it('discovers the active Volatility markets offering both parity contracts', async () => {
+    const api = { send: jest.fn(async request => ({ active_symbols: request.contract_type[0] === 'DIGITEVEN'
+        ? [{ underlying_symbol: '1HZ10V' }, { underlying_symbol: 'R_100' }, { underlying_symbol: '1HZ25V' }]
+        : [{ underlying_symbol: 'R_100' }, { underlying_symbol: '1HZ10V' }, { underlying_symbol: 'R_50' }] })) };
+    expect(await resolveParityVolatilityMarkets(api)).toEqual(['1HZ10V', 'R_100']);
+    expect(api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITEVEN'] });
+    expect(api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITODD'] });
+});
+
+it('rejects discovery if no market offers both parity sides', async () => {
+    const api = { send: jest.fn(async request => ({ active_symbols: [{ underlying_symbol:
+        request.contract_type[0] === 'DIGITEVEN' ? '1HZ10V' : 'R_10' }] })) };
+    await expect(resolveParityVolatilityMarkets(api)).rejects.toThrow('both Digit Even and Digit Odd');
 });
 
 it('discovers every active Digit Differs Volatility market, including newly added symbols', async () => {

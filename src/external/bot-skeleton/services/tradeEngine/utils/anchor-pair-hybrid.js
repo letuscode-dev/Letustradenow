@@ -18,13 +18,18 @@ const settlementDigit = outcome => {
     return mirrorTickDigit(outcome.exitTick, outcome.signal?.pipSize);
 };
 
-export const createAnchorPairHybridStrategy = ({ symbol }) => {
-    const market = typeof symbol === 'string' ? symbol.trim() : '';
-    if (!market) throw new Error('Select a market before starting the bot.');
-    const clearCycle = detector => {
-        detector.window = [];
-        detector.cycles = Array.from({ length: 10 }, () => ({ seen: false, follow: null }));
-        detector.pendingDigit = null;
+export const createAnchorPairHybridStrategy = ({ symbol, symbols }) => {
+    const markets = symbols ?? [symbol];
+    if (!Array.isArray(markets) || !markets.length || markets.some(market => typeof market !== 'string' || !market.trim())) {
+        throw new Error('At least one market is required.');
+    }
+    const marketSet = new Set(markets.map(market => market.trim()));
+    const createMarketState = () => ({ window: [], cycles: Array.from({ length: 10 }, () => ({ seen: false, follow: null })),
+        pendingDigit: null, awaitFreshTick: false, ignoreThroughEpoch: null });
+    const clearCycle = state => {
+        state.window = [];
+        state.cycles = Array.from({ length: 10 }, () => ({ seen: false, follow: null }));
+        state.pendingDigit = null;
     };
     return {
         demoOnly: true, multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
@@ -33,20 +38,21 @@ export const createAnchorPairHybridStrategy = ({ symbol }) => {
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake, maxLosses: 1, profitThreshold: 1 }),
             trades: 0, wins: 0, losses: 0 }),
-        createDetector: () => ({ signalId: 0, window: [], cycles: Array.from({ length: 10 }, () => ({ seen: false, follow: null })), pendingDigit: null,
-            inTrade: false, awaitFreshTick: false, ignoreThroughEpoch: null }),
+        createDetector: () => ({ signalId: 0, markets: new Map([...marketSet].map(market => [market, createMarketState()])),
+            inTrade: false }),
         evaluate(detector, digit, _risk, current, timestamp, executable = true, available = true, _receivedAt, pipSize) {
-            if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9 || detector.inTrade) return null;
-            if (detector.awaitFreshTick) {
+            const state = detector.markets.get(current);
+            if (!state || !Number.isInteger(digit) || digit < 0 || digit > 9 || detector.inTrade) return null;
+            if (state.awaitFreshTick) {
                 if (!executable || !available) return null;
-                if (detector.ignoreThroughEpoch !== null &&
-                    (!Number.isInteger(timestamp) || timestamp <= detector.ignoreThroughEpoch)) return null;
-                detector.awaitFreshTick = false;
-                detector.ignoreThroughEpoch = null;
+                if (state.ignoreThroughEpoch !== null &&
+                    (!Number.isInteger(timestamp) || timestamp <= state.ignoreThroughEpoch)) return null;
+                state.awaitFreshTick = false;
+                state.ignoreThroughEpoch = null;
             }
-            if (detector.pendingDigit !== null) detector.cycles[detector.pendingDigit].follow = parity(digit);
-            const cycle = detector.cycles[digit];
-            const window = detector.window.slice();
+            if (state.pendingDigit !== null) state.cycles[state.pendingDigit].follow = parity(digit);
+            const cycle = state.cycles[digit];
+            const window = state.window.slice();
             const parts = window.map(parity);
             let reversal = null;
             if (parts.join(',') === 'Even,Even,Odd,Odd') reversal = 'Even';
@@ -65,13 +71,18 @@ export const createAnchorPairHybridStrategy = ({ symbol }) => {
                 lastDigit: digit, pipSize, contractType: entryPassed ? `DIGIT${reversal.toUpperCase()}` : undefined };
             cycle.seen = true;
             cycle.follow = null;
-            detector.pendingDigit = digit;
+            state.pendingDigit = digit;
             if (entryPassed) detector.inTrade = true;
-            detector.window.push(digit);
-            if (detector.window.length > 4) detector.window.shift();
+            state.window.push(digit);
+            if (state.window.length > 4) state.window.shift();
             return signal;
         },
-        reset: clearCycle,
+        reset(detector, symbol) {
+            if (symbol) {
+                const state = detector.markets.get(symbol);
+                if (state) clearCycle(state);
+            } else detector.markets.forEach(clearCycle);
+        },
         recordSkip() {},
         recordPurchase: state => { state.trades += 1; },
         applySettlement(state, settlement, round) {
@@ -86,12 +97,15 @@ export const createAnchorPairHybridStrategy = ({ symbol }) => {
             state.stake = state.initialStake;
         },
         onSettlement(detector, _risk, outcome) {
-            clearCycle(detector);
             detector.inTrade = false;
-            detector.awaitFreshTick = true;
             const epoch = outcome?.exitTime;
-            detector.ignoreThroughEpoch = epoch != null && epoch !== '' && Number.isInteger(Number(epoch)) && Number(epoch) >= 0
+            const cutoff = epoch != null && epoch !== '' && Number.isInteger(Number(epoch)) && Number(epoch) >= 0
                 ? Number(epoch) : null;
+            detector.markets.forEach(state => {
+                clearCycle(state);
+                state.awaitFreshTick = true;
+                state.ignoreThroughEpoch = cutoff;
+            });
         },
         statistics: state => ({ trades: state.trades, wins: state.wins, losses: state.losses, profit: state.totalProfit,
             winRate: state.wins + state.losses ? 100 * state.wins / (state.wins + state.losses) : 0 }),
@@ -103,10 +117,10 @@ export const createAnchorPairHybridStrategy = ({ symbol }) => {
                     className: event.status === 'submitted' ? 'journal__text' : 'journal__text--warn' };
             }
             if (event.type === 'purchase') {
-                return { message: `Anchor Pair Hybrid | CONTRACT BOUGHT | ID: ${event.contractId} | ${event.signal.contractType === 'DIGITEVEN' ? 'Even' : 'Odd'} | Stake: ${amount(event.stake)} ${currency} | Quoted payout: ${amount(event.quotedPayout)} ${currency} | ${summary(event.statistics, currency)}`, className: 'journal__text--success' };
+                return { message: `Anchor Pair Hybrid | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | ${event.signal.contractType === 'DIGITEVEN' ? 'Even' : 'Odd'} | Stake: ${amount(event.stake)} ${currency} | Quoted payout: ${amount(event.quotedPayout)} ${currency} | ${summary(event.statistics, currency)}`, className: 'journal__text--success' };
             }
             if (event.type === 'settlement') {
-                return { message: `Anchor Pair Hybrid | ${event.result.toUpperCase()} | ID: ${event.contract_id} | Stake: ${amount(event.stake)} ${currency} | Quoted payout: ${amount(event.quotedPayout)} ${currency} | Settlement digit: ${amount(settlementDigit(event))} | Net profit/loss: ${event.profit} ${currency} | ${summary(event.statistics, currency)}`,
+                return { message: `Anchor Pair Hybrid | ${event.result.toUpperCase()} | Market: ${event.signal.symbol} | ID: ${event.contract_id} | Stake: ${amount(event.stake)} ${currency} | Quoted payout: ${amount(event.quotedPayout)} ${currency} | Settlement digit: ${amount(settlementDigit(event))} | Net profit/loss: ${event.profit} ${currency} | ${summary(event.statistics, currency)}`,
                     className: event.result === 'won' ? 'journal__text--success' : 'journal__text--error' };
             }
             if (event.type === 'stop') return { message: `Anchor Pair Hybrid | STOPPED — ${event.reason} | ${summary(event.statistics, currency)}`, className: 'journal__text--warn' };

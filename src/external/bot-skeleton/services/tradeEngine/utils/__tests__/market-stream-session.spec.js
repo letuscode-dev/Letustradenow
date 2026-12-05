@@ -1,5 +1,6 @@
 import { createMirrorBotSession } from '../mirror-bot-session';
 import { resolveMirrorMarkets } from '../volatility-markets';
+import { createAnchorPairHybridStrategy } from '../anchor-pair-hybrid';
 import { createTestSignalStrategy } from '../../../../../../test-utils/trade-signal-strategy';
 
 const testStrategy = createTestSignalStrategy(true);
@@ -33,6 +34,40 @@ const createApi = (initialTicks = {}, options = {}) => {
     };
     return { api, emit, tick, disconnect: () => { api.connection.readyState = 3; [...closeListeners].forEach(fn => fn()); } };
 };
+
+it('scans multiple Volatility feeds and buys on the market with the matching hybrid signal', async () => {
+    const symbols = ['1HZ10V', '1HZ25V'];
+    let contractId = 0;
+    const live = createApi({ '1HZ10V': [100, 4], '1HZ25V': [100, 4] }, { buy: request => ({ buy: {
+        contract_id: ++contractId, buy_price: request.price, payout: 1.9,
+    } }) });
+    const events = [];
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'VRTC123', account: 'VRTC123',
+        currency: 'USD', settings: { stake: 1, symbols }, strategy: createAnchorPairHybridStrategy({ symbols }),
+        journal: event => events.push(event), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    [2, 6, 7, 9, 4].forEach((digit, index) => live.emit(live.tick(symbols[1], 101 + index, digit)));
+    [7, 3, 8, 2, 4].forEach((digit, index) => live.emit(live.tick(symbols[0], 101 + index, digit)));
+    await flush();
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0]).toMatchObject({ price: 1, parameters: {
+        underlying_symbol: symbols[1], contract_type: 'DIGITEVEN', duration: 1, duration_unit: 't',
+    } });
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'lost', sell_price: '0', profit: '-1', exit_spot_time: 105,
+    } });
+    [4, 7, 3, 8, 2, 4].forEach((digit, index) => live.emit(live.tick(symbols[0], 106 + index, digit)));
+    await flush();
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1]).toMatchObject({ price: 1, parameters: { underlying_symbol: symbols[0], contract_type: 'DIGITODD' } });
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 2, status: 'won', sell_price: '1.9', profit: '0.9', exit_spot_time: 112,
+    } });
+    expect(events.filter(event => event.type === 'settlement')).toHaveLength(2);
+    expect(session.runtime.risk).toMatchObject({ trades: 2, wins: 1, losses: 1, stake: 1 });
+    session.stop();
+});
 
 it('buys the test signal on the market that produced it, skips busy signals, and applies confirmed recovery', async () => {
     const live = createApi();
@@ -88,7 +123,7 @@ it('does not trade a partial market set while subscriptions are still starting',
     const live = createApi();
     const journal = jest.fn();
     const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'A', account: 'A', currency: 'USD',
-        settings: { stake: 5, maxLosses: 2, profitThreshold: 10, symbols }, strategy: testStrategy,
+        settings: { stake: 5, maxLosses: 2, profitThreshold: 10, symbols }, strategy: { ...testStrategy, waitForAllMarkets: true },
         journal, onStop: jest.fn(), round: value => Math.round(value * 100) / 100 });
     const attaching = session.attach();
     await flush();

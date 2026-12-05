@@ -8,11 +8,11 @@ export const parseMirrorMarkets = input => {
 };
 
 /** Discover active Volatility symbols that offer Digit Differs for this connection. */
-export const resolveMirrorMarkets = async (input, api) => {
+export const resolveMirrorMarkets = async (input, api, contractTypes = ['DIGITDIFF']) => {
     const selected = parseMirrorMarkets(input);
     if (selected) return selected;
     if (!api) throw new Error('Connect to Deriv before loading Volatility markets.');
-    const response = await api.send({ active_symbols: 'brief', contract_type: ['DIGITDIFF'] });
+    const response = await api.send({ active_symbols: 'brief', contract_type: contractTypes });
     if (response?.error) throw new Error(response.error.message || 'Unable to load Volatility markets.');
     if (!Array.isArray(response?.active_symbols)) throw new Error('Invalid active-market response from Deriv.');
     const symbols = response.active_symbols.filter(item => {
@@ -22,6 +22,18 @@ export const resolveMirrorMarkets = async (input, api) => {
         return typeof code === 'string' && /^(?:1HZ\d+V|R_\d+)$/.test(code) && !suspended && !closed;
     }).map(item => item.underlying_symbol || item.symbol);
     const unique = [...new Set(symbols)];
-    if (!unique.length) throw new Error('No active Volatility markets offering Digit Differs were returned by Deriv.');
+    if (!unique.length) throw new Error(`No active Volatility markets offering ${contractTypes.join('/')} were returned by Deriv.`);
     return unique;
+};
+
+/** Both contract sides must be available for the hybrid strategy. */
+export const resolveParityVolatilityMarkets = async api => {
+    const [even, odd] = await Promise.all([
+        resolveMirrorMarkets('ALL', api, ['DIGITEVEN']),
+        resolveMirrorMarkets('ALL', api, ['DIGITODD']),
+    ]);
+    const oddMarkets = new Set(odd);
+    const markets = even.filter(symbol => oddMarkets.has(symbol));
+    if (!markets.length) throw new Error('No active Volatility markets offer both Digit Even and Digit Odd.');
+    return markets;
 };

@@ -142,13 +142,43 @@ it.each([['CR123', undefined], ['UNKNOWN', undefined], ['VRTC123', 0]])(
     }
 );
 
-it('starts the hybrid on an authenticated demo account with the selected market', async () => {
+it('starts the hybrid on all discovered parity Volatility markets on a demo account', async () => {
     api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
     api_base.account_id = 'VRTC123';
-    api_base.api = { send: jest.fn() };
+    api_base.api = { send: jest.fn().mockResolvedValue({ active_symbols: [
+        { underlying_symbol: '1HZ10V' }, { underlying_symbol: '1HZ25V' }, { underlying_symbol: 'R_100' },
+    ] }) };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } }).runAnchorPairHybrid(2);
     expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
-        account: 'VRTC123', settings: { stake: 2, symbols: ['1HZ25V'] }, strategy: expect.objectContaining({ demoOnly: true }),
+        account: 'VRTC123', settings: { stake: 2, symbols: ['1HZ10V', '1HZ25V', 'R_100'] }, strategy: expect.objectContaining({ demoOnly: true }),
     }));
+    expect(api_base.api.send).toHaveBeenCalledTimes(2);
+});
+
+it('does not start the hybrid if stopped during market discovery', async () => {
+    api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
+    api_base.account_id = 'VRTC123';
+    let finishDiscovery;
+    const response = new Promise(resolve => { finishDiscovery = resolve; });
+    api_base.api = { send: jest.fn(() => response) };
+    const scope = { stopped: false };
+    const running = getBotInterface({ $scope: scope, tradeOptions: { symbol: '1HZ25V' } }).runAnchorPairHybrid(1);
+    scope.stopped = true;
+    finishDiscovery({ active_symbols: [{ underlying_symbol: '1HZ10V' }] });
+    await running;
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
+it('does not start the hybrid after an account switch during market discovery', async () => {
+    api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
+    api_base.account_id = 'VRTC123';
+    let finishDiscovery;
+    const response = new Promise(resolve => { finishDiscovery = resolve; });
+    api_base.api = { send: jest.fn(() => response) };
+    const running = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } }).runAnchorPairHybrid(1);
+    api_base.account_info = { loginid: 'VRTC456', currency: 'USD', is_virtual: 1 };
+    finishDiscovery({ active_symbols: [{ underlying_symbol: '1HZ10V' }] });
+    await expect(running).rejects.toThrow('account or connection changed');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
 });

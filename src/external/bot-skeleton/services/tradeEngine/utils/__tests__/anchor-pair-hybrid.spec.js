@@ -66,10 +66,42 @@ it('clears every anchor cycle and the shared window after settlement', () => {
     const detector = strategy.createDetector();
     for (const digit of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) strategy.evaluate(detector, digit, {}, '1HZ25V');
     strategy.onSettlement(detector);
-    expect(detector.cycles.every(cycle => !cycle.seen && cycle.follow === null)).toBe(true);
-    expect(detector.window).toEqual([]);
+    const state = detector.markets.get('1HZ25V');
+    expect(state.cycles.every(cycle => !cycle.seen && cycle.follow === null)).toBe(true);
+    expect(state.window).toEqual([]);
     const first = strategy.evaluate(detector, 0, {}, '1HZ25V', 11, true, true);
     expect(first).toMatchObject({ lastDigit: 0, follow: null, window: [], reason: 'First anchor; waiting for its next tick' });
+});
+
+it('tracks interleaved markets independently and allows only one contract across them', async () => {
+    const symbols = ['1HZ10V', '1HZ25V'];
+    const strategy = createAnchorPairHybridStrategy({ symbols });
+    let confirm;
+    const buy = jest.fn().mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }))
+        .mockImplementationOnce(async order => ({ buy: { contract_id: 2, buy_price: order.stake } }));
+    const events = [];
+    const runtime = createMirrorRuntime({ strategy, buy, journal: event => events.push(event),
+        refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [4, 7, 3, 8, 2].forEach((digit, index) => {
+        runtime.tick(digit, 100 + index, true, symbols[0], Date.now(), 2);
+        runtime.tick([4, 2, 6, 7, 9][index], 100 + index, true, symbols[1], Date.now(), 2);
+    });
+    runtime.tick(4, 105, true, symbols[1], Date.now(), 2);
+    runtime.tick(4, 105, true, symbols[0], Date.now(), 2);
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy.mock.calls[0][0]).toMatchObject({ symbol: symbols[1], contractType: 'DIGITEVEN', stake: 1 });
+    confirm({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } });
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 106 });
+    runtime.tick(4, 106, true, symbols[0], Date.now(), 2);
+    [4, 7, 3, 8, 2, 4].forEach((digit, index) => runtime.tick(digit, 107 + index, true, symbols[0], Date.now(), 2));
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol: symbols[0], contractType: 'DIGITODD', stake: 1 });
+    const firstAfterSettlement = events.filter(event => event.type === 'signal' && event.symbol === symbols[0]).at(-6);
+    expect(firstAfterSettlement).toMatchObject({ window: [], follow: null, reason: 'First anchor; waiting for its next tick' });
+    await flush();
+    runtime.settle({ contract_id: 2, status: 'won', profit: 0.9, sell_price: 1.9 });
+    expect(runtime.risk).toMatchObject({ trades: 2, wins: 1, losses: 1, stake: 1, totalProfit: -0.1 });
 });
 
 it.each([false, true])('starts a new scan after the settlement tick, whether it arrives before the result: %s', async exitTickBeforeResult => {

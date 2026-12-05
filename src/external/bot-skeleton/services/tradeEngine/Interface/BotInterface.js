@@ -8,6 +8,7 @@ import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../ut
 import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
 import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
+import { resolveParityVolatilityMarkets } from '../utils/volatility-markets';
 import { isDemoAccount } from '@/utils/account-helpers';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
@@ -671,10 +672,27 @@ const getBotInterface = tradeEngine => {
                 strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
         },
         runAnchorPairHybrid: async stake => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            if (!symbol) throw new Error('Select a market before starting the bot.');
-            const strategy = createAnchorPairHybridStrategy({ symbol });
-            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+            const account = api_base.account_info?.loginid || api_base.account_id;
+            const api = api_base.api;
+            const connection = api?.connection;
+            if (!account || !api_base.account_info?.currency || !api) throw new Error('Anchor Pair Hybrid requires an authenticated account.');
+            if (!isDemoAccount(account) || [0, '0', false].includes(api_base.account_info?.is_virtual)) {
+                throw new Error('This bot can only trade on a demo account.');
+            }
+            let symbols;
+            try {
+                symbols = await resolveParityVolatilityMarkets(api);
+            } catch (error) {
+                if (tradeEngine.$scope.stopped) return;
+                throw error;
+            }
+            if (tradeEngine.$scope.stopped) return;
+            if (api_base.api !== api || api.connection !== connection || (api_base.account_info?.loginid || api_base.account_id) !== account ||
+                [0, '0', false].includes(api_base.account_info?.is_virtual)) {
+                throw new Error('The active account or connection changed while loading Volatility markets.');
+            }
+            const strategy = createAnchorPairHybridStrategy({ symbols });
+            return runTickDigitBot({ settings: { stake, symbols },
                 strategy, label: 'Anchor Pair Hybrid (Demo)', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {
