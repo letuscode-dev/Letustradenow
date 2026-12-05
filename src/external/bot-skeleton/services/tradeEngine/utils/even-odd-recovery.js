@@ -15,7 +15,7 @@ export const createEvenOddRecoveryStrategy = ({ symbol, payoutPercent = 90 }) =>
         evaluate(detector, digit, _risk, current) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;
             return { tickIndex: ++detector.signalId, lastDigit: digit,
-                contractType: digit % 2 ? 'DIGITODD' : 'DIGITEVEN' };
+                contractType: digit % 2 ? 'DIGITEVEN' : 'DIGITODD' };
         },
         formatPattern: signal => `${signal.contractType === 'DIGITODD' ? 'Odd' : 'Even'} after ${signal.lastDigit}`,
         formatJournal: (event, currency) => {

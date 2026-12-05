@@ -22,7 +22,7 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'even-odd-recovery',
         title: 'Even/Odd Recovery',
-        description: 'Trades the latest digit parity on your selected market and uses the same market for payout-based recovery.',
+        description: 'Trades Odd after an even digit and Even after an odd digit on your selected market, including during recovery.',
         tags: ['Even/Odd', '1 Tick', 'Recovery'],
         xml: EVEN_ODD_RECOVERY_XML,
     },

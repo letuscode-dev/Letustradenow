@@ -12,7 +12,7 @@ window.Blockly.Blocks.even_odd_recovery_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades the latest digit parity on the selected market, including during payout-based recovery. One contract at a time.'),
+            tooltip: localize('Trades Odd after an even digit and Even after an odd digit on the selected market, including during payout-based recovery. One contract at a time.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

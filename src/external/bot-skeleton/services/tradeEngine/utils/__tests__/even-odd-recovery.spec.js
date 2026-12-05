@@ -17,24 +17,28 @@ it('identifies the parity contract in both purchase and settlement journal messa
     }
 });
 
-it('matches parity on the selected market before, during, and after recovery', () => {
+it('trades the opposite parity on the selected market before, during, and after recovery', () => {
     const strategy = createEvenOddRecoveryStrategy({ symbol: '1HZ25V', payoutPercent: 90 });
     const risk = strategy.createRisk({ stake: 1, maxLosses: 5, profitThreshold: 10 });
     const detector = strategy.createDetector();
-    expect(strategy.evaluate(detector, 3, risk, '1HZ25V')).toMatchObject({ contractType: 'DIGITODD', lastDigit: 3 });
-    expect(strategy.evaluate(detector, 2, risk, '1HZ25V')).toMatchObject({ contractType: 'DIGITEVEN', lastDigit: 2 });
+    for (let digit = 0; digit <= 9; digit++) {
+        expect(strategy.evaluate(detector, digit, risk, '1HZ25V')).toMatchObject({
+            contractType: digit % 2 ? 'DIGITEVEN' : 'DIGITODD', lastDigit: digit,
+        });
+    }
     expect(strategy.evaluate(detector, 3, risk, 'R_10')).toBeNull();
-    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, false)).toMatchObject({ contractType: 'DIGITODD' });
-    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, true, false)).toMatchObject({ contractType: 'DIGITODD' });
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, false)).toMatchObject({ contractType: 'DIGITEVEN' });
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 1, true, false)).toMatchObject({ contractType: 'DIGITEVEN' });
     strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
     expect(risk).toMatchObject({ recovery: true, totalLoss: 1, stake: 1.11 });
-    expect(strategy.evaluate(detector, 2, risk, '1HZ25V').contractType).toBe('DIGITEVEN');
+    expect(strategy.evaluate(detector, 2, risk, '1HZ25V').contractType).toBe('DIGITODD');
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V').contractType).toBe('DIGITEVEN');
     expect(strategy.evaluate(detector, 3, risk, 'R_10')).toBeNull();
     strategy.applySettlement(risk, { result: 'won', profit: 0.5 }, round);
     expect(risk).toMatchObject({ recovery: true, totalLoss: 0.5, stake: 1 });
     strategy.applySettlement(risk, { result: 'won', profit: 0.5 }, round);
     expect(risk).toMatchObject({ recovery: false, totalLoss: 0, stake: 1 });
-    expect(strategy.evaluate(detector, 3, risk, '1HZ25V').contractType).toBe('DIGITODD');
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V').contractType).toBe('DIGITEVEN');
 });
 
 it('submits parity contracts and recovery on the selected feed without overlapping trades', async () => {
@@ -60,18 +64,18 @@ it('submits parity contracts and recovery on the selected feed without overlappi
         strategy: createEvenOddRecoveryStrategy({ symbol: '1HZ25V', payoutPercent: 90 }), journal: jest.fn(), onStop: jest.fn(), round });
     const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     await session.attach();
-    expect(buys()[0]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITEVEN', underlying_symbol: '1HZ25V', duration: 1 } });
+    expect(buys()[0]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITODD', underlying_symbol: '1HZ25V', duration: 1 } });
     emit(tick(101, 3));
     expect(buys()[0].parameters).not.toHaveProperty('barrier');
     emit(tick(102, 4));
     expect(buys()).toHaveLength(1);
     await flush();
     settle(1, 'lost', -1, 0);
-    expect(buys()[1]).toMatchObject({ price: 1.11, parameters: { contract_type: 'DIGITEVEN', underlying_symbol: '1HZ25V' } });
+    expect(buys()[1]).toMatchObject({ price: 1.11, parameters: { contract_type: 'DIGITODD', underlying_symbol: '1HZ25V' } });
     emit(tick(103, 5));
     await flush();
     settle(2, 'won', 1, 2.11);
-    expect(buys()[2]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITODD', underlying_symbol: '1HZ25V' } });
+    expect(buys()[2]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITEVEN', underlying_symbol: '1HZ25V' } });
     await flush();
     settle(3, 'won', 0.9, 1.9);
     session.stop();
@@ -93,7 +97,7 @@ it('analyzes every busy tick and sends only the newest fresh parity immediately 
     await flush();
     runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -1 });
     expect(buy).toHaveBeenCalledTimes(2);
-    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 1.11, symbol: '1HZ25V' });
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 1.11, symbol: '1HZ25V' });
 });
 
 it('does not trade a busy tick after it becomes stale or after a disconnect', async () => {
@@ -139,7 +143,7 @@ it('uses the newest busy tick after a settlement arrives before the buy confirma
     confirm({ buy: { contract_id: 1, buy_price: 1 } });
     await flush();
     expect(buy).toHaveBeenCalledTimes(2);
-    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 1.11, symbol: '1HZ25V' });
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 1.11, symbol: '1HZ25V' });
 });
 
 it('stops at the profit target before executing a buffered busy tick', async () => {
@@ -175,5 +179,5 @@ it('discards a busy tick if a later tick reveals a gap, then trades the restored
     restore([{ epoch: 102, digit: 4 }]);
     await stream.whenReady();
     expect(buy).toHaveBeenCalledTimes(2);
-    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 1.11 });
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 1.11 });
 });
