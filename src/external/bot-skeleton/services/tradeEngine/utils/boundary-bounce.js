@@ -3,13 +3,13 @@ import { mirrorTickDigit } from './mirror-deriv-stream';
 import { formatTradeEventJournal } from './trade-event-journal';
 
 const actualDigit = (exitSpot, exitDisplay, exitTick, pipSize) => {
-    const spotDigit = mirrorTickDigit(exitSpot, pipSize);
+    const spotDigit = typeof exitSpot === 'string' && !exitSpot.trim() ? null : mirrorTickDigit(exitSpot, pipSize);
     if (spotDigit !== null) return spotDigit;
     if (typeof exitDisplay === 'string') {
         const text = exitDisplay.trim().replace(/,/g, '');
         if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text[text.length - 1]);
     }
-    return mirrorTickDigit(exitTick, pipSize);
+    return typeof exitTick === 'string' && !exitTick.trim() ? null : mirrorTickDigit(exitTick, pipSize);
 };
 const contractDigit = (contract, signal) => {
     const direct = actualDigit(contract?.exit_spot, contract?.exit_tick_display_value, contract?.exit_tick, signal?.pipSize);
@@ -32,7 +32,7 @@ export const createBoundaryBounceStrategy = ({ symbol }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Boundary Bounce.');
     return {
-        demoOnly: true, multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
+        multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
         monitorAllContracts: true, prioritizeExecution: true, reportPurchaseBeforeSettlement: true,
         resetOnUnverifiableDisconnect: true, staleBufferedAnalysisOnly: true, capturePrecision: true,
         suppressSignalJournal: true,

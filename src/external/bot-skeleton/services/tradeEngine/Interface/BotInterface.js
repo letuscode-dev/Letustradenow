@@ -677,7 +677,7 @@ const getBotInterface = tradeEngine => {
             if (!symbol) throw new Error('Select a market before starting Boundary Bounce.');
             const strategy = createBoundaryBounceStrategy({ symbol });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
-                strategy, label: 'Boundary Bounce (Demo)', seedHistory: false });
+                strategy, label: 'Boundary Bounce', seedHistory: false });
         },
         runAnchorPairHybrid: async stake => {
             const account = api_base.account_info?.loginid || api_base.account_id;

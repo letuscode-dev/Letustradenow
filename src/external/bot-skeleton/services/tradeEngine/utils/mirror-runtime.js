@@ -75,8 +75,17 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             if (strategy?.bufferEarlySettlements && pendingBuys && id != null &&
                 (contract?.status === 'won' || contract?.status === 'lost') &&
                 hasAmount(contract.profit) && hasAmount(contract.sell_price) && Number(contract.sell_price) >= 0) {
-                if (earlySettlements.size >= 100) earlySettlements.delete(earlySettlements.keys().next().value);
-                earlySettlements.set(String(id), contract);
+                const key = String(id);
+                const previous = earlySettlements.get(key);
+                const signal = executionOrder[executionOrder.length - 1];
+                // A later, less complete update must not erase an exit digit
+                // already received before the purchase confirmation.
+                if (!previous || previous.status !== contract.status || Number(previous.profit) !== Number(contract.profit) ||
+                    Number(previous.sell_price) !== Number(contract.sell_price) || !strategy?.isSettlementReady || !strategy.isSettlementReady(previous, signal) ||
+                    strategy.isSettlementReady(contract, signal)) {
+                    if (!previous && earlySettlements.size >= 100) earlySettlements.delete(earlySettlements.keys().next().value);
+                    earlySettlements.set(key, contract);
+                }
             }
             return;
         }

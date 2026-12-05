@@ -156,25 +156,26 @@ it('starts the hybrid on all discovered parity Volatility markets on a demo acco
     expect(api_base.api.send).toHaveBeenCalledTimes(2);
 });
 
-it.each([['CR123', undefined], ['UNKNOWN', undefined], ['VRTC123', 0]])(
-    'refuses Boundary Bounce on a non-demo account %s', async (account, is_virtual) => {
+it.each([['VRTC123', 1], ['CR123', 0], ['MF123', 0]])(
+    'starts Boundary Bounce for authenticated account %s', async (account, is_virtual) => {
         api_base.account_info = { loginid: account, currency: 'USD', is_virtual };
         api_base.account_id = account;
         api_base.api = { send: jest.fn() };
-        await expect(getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
-            .runBoundaryBounce(1)).rejects.toThrow('demo account');
-        expect(createMirrorBotSession).not.toHaveBeenCalled();
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+        await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_10' } }).runBoundaryBounce(2);
+        expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
+            settings: { stake: 2, symbols: ['R_10'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+        expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
     }
 );
 
-it('starts Boundary Bounce with the selected market and fixed stake on demo', async () => {
-    api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
-    api_base.account_id = 'VRTC123';
+it('requires an authenticated account for Boundary Bounce', async () => {
+    api_base.account_info = { currency: 'USD' };
+    api_base.account_id = '';
     api_base.api = { send: jest.fn() };
-    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
-    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_10' } }).runBoundaryBounce(2);
-    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account: 'VRTC123',
-        settings: { stake: 2, symbols: ['R_10'] }, strategy: expect.objectContaining({ demoOnly: true }) }));
+    await expect(getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_10' } })
+        .runBoundaryBounce(1)).rejects.toThrow('authenticated account');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
 });
 
 it('does not start the hybrid if stopped during market discovery', async () => {

@@ -44,10 +44,10 @@ export const FREE_BOTS: FreeBot[] = [
         xml: ANCHOR_PAIR_HYBRID_XML,
     },
     {
-        id: 'boundary-bounce-demo',
-        title: 'Boundary Bounce (Demo)',
+        id: 'boundary-bounce',
+        title: 'Boundary Bounce',
         description: 'Trades one-tick Over 2 or Under 7 when three digits match the boundary pattern, with a fixed stake.',
-        tags: ['Demo Only', 'Over/Under', '1 Tick'],
+        tags: ['Demo & Real', 'Over/Under', '1 Tick'],
         xml: BOUNDARY_BOUNCE_XML,
     },
 ];

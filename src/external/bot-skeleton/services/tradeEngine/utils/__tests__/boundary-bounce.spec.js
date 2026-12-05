@@ -121,6 +121,38 @@ it.each([true, false])('handles a settlement arriving before its buy confirmatio
         .toEqual(['purchase', 'settlement']);
 });
 
+it('retains a complete early settlement when a later update omits the exit digit', async () => {
+    let confirm;
+    const events = [];
+    const runtime = createMirrorRuntime({ strategy: strategy(), buy: () => new Promise(resolve => { confirm = resolve; }),
+        journal: event => events.push(event), refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [1, 3, 4].forEach((digit, index) => runtime.tick(digit, index, true, '1HZ25V', Date.now(), 2));
+    const result = { contract_id: 1, status: 'won', profit: '0.9', sell_price: '1.9' };
+    runtime.settle({ ...result, exit_spot: '100.03' });
+    runtime.settle({ ...result, exit_spot: '   ' });
+    confirm({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } });
+    await flush();
+    expect(runtime.tracker.active.size).toBe(0);
+    expect(runtime.risk.over).toMatchObject({ trades: 1, wins: 1, profit: 0.9 });
+    expect(events.find(event => event.type === 'settlement')).toMatchObject({ settlementDigit: 3, result: 'won' });
+    expect(events.some(event => event.type === 'settlement_details_pending')).toBe(false);
+});
+
+it('waits for the exit digit again if early terminal updates disagree on the result', async () => {
+    let confirm;
+    const runtime = createMirrorRuntime({ strategy: strategy(), buy: () => new Promise(resolve => { confirm = resolve; }),
+        journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [1, 3, 4].forEach((digit, index) => runtime.tick(digit, index, true, '1HZ25V', Date.now(), 2));
+    runtime.settle({ contract_id: 1, status: 'won', profit: '0.9', sell_price: '1.9', exit_spot: '100.03' });
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0' });
+    confirm({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } });
+    await flush();
+    expect(runtime.tracker.active.size).toBe(1);
+    expect(runtime.risk.over.wins).toBe(0);
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot: '100.02' });
+    expect(runtime.risk.over).toMatchObject({ trades: 1, wins: 0, losses: 1, profit: -1 });
+});
+
 it('stops if Deriv reports a result inconsistent with its actual settlement digit', async () => {
     const runtime = createMirrorRuntime({ strategy: strategy(), buy: async () => ({ buy: { contract_id: 1, buy_price: 1 } }),
         journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 } });
@@ -131,7 +163,7 @@ it('stops if Deriv reports a result inconsistent with its actual settlement digi
     expect(runtime.risk.over.wins).toBe(0);
 });
 
-it('sends real-shaped demo requests and waits for the exit spot before trading again', async () => {
+it.each(['VRTC123', 'CR123'])('sends requests for account %s and waits for the exit spot before trading again', async account => {
     const listeners = new Set();
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
         tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
@@ -146,7 +178,7 @@ it('sends real-shaped demo requests and waits for the exit spot before trading a
         }) };
     const events = [];
     const display = jest.fn();
-    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', account: 'VRTC123', currency: 'USD',
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => account, getDemoStatus: () => account.startsWith('VRTC'), account, currency: 'USD',
         settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: strategy(), journal: event => events.push(event),
         onContract: display, onStop: jest.fn(), round });
     const emit = data => listeners.forEach(listener => listener({ data }));
@@ -156,7 +188,7 @@ it('sends real-shaped demo requests and waits for the exit spot before trading a
     const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(buys()).toHaveLength(1);
     expect(events.find(event => event.type === 'signal' && event.status === 'submitted')).toMatchObject({ window: [0, 3, 4] });
-    expect(display).toHaveBeenCalledWith(expect.objectContaining({ contract_id: 1, contract_type: 'DIGITOVER',
+    expect(display).toHaveBeenCalledWith(expect.objectContaining({ accountID: account, contract_id: 1, contract_type: 'DIGITOVER',
         underlying_symbol: '1HZ25V', barrier: 2, buy_price: 1, is_sold: 0 }));
     expect(buys()[0]).toEqual({ buy: '1', price: 1, parameters: { amount: 1, basis: 'stake', currency: 'USD',
         contract_type: 'DIGITOVER', barrier: '2', duration: 1, duration_unit: 't', underlying_symbol: '1HZ25V' } });
@@ -173,4 +205,56 @@ it('sends real-shaped demo requests and waits for the exit spot before trading a
     expect(events.filter(event => event.type === 'settlement')).toHaveLength(2);
     session.stop();
     expect(session.isCleaned()).toBe(true);
+});
+
+it('does not submit a buy on a different account after an account switch', async () => {
+    const listeners = new Set();
+    let activeAccount = 'CR123';
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
+        tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks) return tick(100, 1);
+            return {};
+        }) };
+    const events = [];
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => activeAccount, account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: strategy(), journal: event => events.push(event), onStop: jest.fn(), round });
+    await session.attach();
+    activeAccount = 'VRTC123';
+    [3, 4].forEach((digit, index) => listeners.forEach(listener => listener({ data: tick(101 + index, digit) })));
+    await flush();
+    expect(api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+    expect(session.runtime.isEnabled()).toBe(false);
+    expect(events.find(event => event.type === 'purchase_error')?.reason).toContain('account or connection changed');
+    expect(events.some(event => event.type === 'purchase')).toBe(false);
+});
+
+it('stops without reporting a purchase when a real-account buy is rejected', async () => {
+    const listeners = new Set();
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
+        tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks) return tick(100, 1);
+            if (request.buy) return { error: { code: 'InsufficientBalance', message: 'Insufficient balance' } };
+            return {};
+        }) };
+    const events = [];
+    const display = jest.fn();
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: strategy(), journal: event => events.push(event),
+        onContract: display, onStop: jest.fn(), round });
+    await session.attach();
+    [3, 4].forEach((digit, index) => listeners.forEach(listener => listener({ data: tick(101 + index, digit) })));
+    await flush();
+    expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+    expect(events.find(event => event.type === 'purchase_error')?.reason).toBe('Insufficient balance');
+    expect(events.some(event => event.type === 'purchase')).toBe(false);
+    expect(display).not.toHaveBeenCalled();
+    expect(session.runtime.isEnabled()).toBe(false);
 });
