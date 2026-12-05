@@ -38,7 +38,7 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'anchor-pair-hybrid-demo',
         title: 'Anchor Pair Hybrid (Demo)',
-        description: 'Trades Even or Odd on a demo account when anchor follow-through agrees with a two-pair reversal.',
+        description: 'Checks every digit as an anchor and trades Even or Odd on a demo account when both signals agree.',
         tags: ['Demo Only', 'Even/Odd', '1 Tick'],
         xml: ANCHOR_PAIR_HYBRID_XML,
     },

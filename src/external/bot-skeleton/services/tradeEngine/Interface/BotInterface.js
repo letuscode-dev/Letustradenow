@@ -670,10 +670,10 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
         },
-        runAnchorPairHybrid: async (stake, anchor = 4) => {
+        runAnchorPairHybrid: async stake => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             if (!symbol) throw new Error('Select a market before starting the bot.');
-            const strategy = createAnchorPairHybridStrategy({ symbol, anchor });
+            const strategy = createAnchorPairHybridStrategy({ symbol });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Anchor Pair Hybrid (Demo)', seedHistory: false });
         },

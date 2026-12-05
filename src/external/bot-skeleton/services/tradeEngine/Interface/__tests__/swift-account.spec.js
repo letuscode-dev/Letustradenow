@@ -137,17 +137,17 @@ it.each([['CR123', undefined], ['UNKNOWN', undefined], ['VRTC123', 0]])(
         api_base.account_id = account;
         api_base.api = { send: jest.fn() };
         await expect(getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
-            .runAnchorPairHybrid(1, 4)).rejects.toThrow('demo account');
+            .runAnchorPairHybrid(1)).rejects.toThrow('demo account');
         expect(createMirrorBotSession).not.toHaveBeenCalled();
     }
 );
 
-it('starts the hybrid on an authenticated demo account with the selected market and anchor', async () => {
+it('starts the hybrid on an authenticated demo account with the selected market', async () => {
     api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };
     api_base.account_id = 'VRTC123';
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
-    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } }).runAnchorPairHybrid(2, 0);
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } }).runAnchorPairHybrid(2);
     expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
         account: 'VRTC123', settings: { stake: 2, symbols: ['1HZ25V'] }, strategy: expect.objectContaining({ demoOnly: true }),
     }));

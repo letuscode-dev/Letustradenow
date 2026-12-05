@@ -5,14 +5,14 @@ import { createMirrorStream } from '../mirror-stream';
 
 const round = value => Math.round(value * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-const create = anchor => createAnchorPairHybridStrategy({ symbol: '1HZ25V', anchor });
+const create = () => createAnchorPairHybridStrategy({ symbol: '1HZ25V' });
 
 it.each([
     [[4, 7, 3, 8, 2, 4], 'DIGITODD', [7, 3, 8, 2], 'Odd', 'Odd'],
     [[4, 2, 6, 7, 9, 4], 'DIGITEVEN', [2, 6, 7, 9], 'Even', 'Even'],
     [[4, 7, 2, 6, 5, 9, 4], null, [2, 6, 5, 9], 'Odd', 'Even'],
 ])('checks the given example %j', (digits, contractType, window, follow, reversal) => {
-    const strategy = create(4);
+    const strategy = create();
     const detector = strategy.createDetector();
     const checks = digits.map((digit, index) => strategy.evaluate(detector, digit, {}, '1HZ25V', index, true, true, Date.now(), 2)).filter(Boolean);
     const signal = checks[checks.length - 1];
@@ -22,32 +22,58 @@ it.each([
 });
 
 it('uses the second adjacent anchor as both the follow tick and an anchor check', () => {
-    const strategy = create(4);
+    const strategy = create();
     const detector = strategy.createDetector();
-    const signals = [1, 3, 2, 4, 4].map((digit, index) => strategy.evaluate(detector, digit, {}, '1HZ25V', index)).filter(Boolean);
+    const signals = [1, 3, 2, 4, 4].map((digit, index) => strategy.evaluate(detector, digit, {}, '1HZ25V', index)).filter(signal => signal?.lastDigit === 4);
     expect(signals[1]).toMatchObject({ entryPassed: false, window: [1, 3, 2, 4], follow: 'Even', reversal: 'Odd' });
     expect(signals[1].reason).toContain('disagree');
 });
 
-it('treats zero as even and starts a new cycle after a skipped check', () => {
-    const strategy = create(4);
+it('independently evaluates other digits after a skipped check', () => {
+    const strategy = create();
     const detector = strategy.createDetector();
     const checks = [4, 7, 2, 6, 5, 9, 4, 0, 6, 7, 9, 4]
         .map((digit, index) => strategy.evaluate(detector, digit, {}, '1HZ25V', index)).filter(Boolean);
-    expect(checks[1]).toMatchObject({ entryPassed: false, follow: 'Odd', reversal: 'Even' });
-    expect(checks[2]).toMatchObject({ entryPassed: true, follow: 'Even', reversal: 'Even', contractType: 'DIGITEVEN', window: [0, 6, 7, 9] });
+    expect(checks.find((signal, index) => signal.lastDigit === 4 && index > 0))
+        .toMatchObject({ entryPassed: false, follow: 'Odd', reversal: 'Even' });
+    expect(checks.find(signal => signal.entryPassed))
+        .toMatchObject({ lastDigit: 6, follow: 'Odd', reversal: 'Odd', contractType: 'DIGITODD', window: [5, 9, 4, 0] });
 });
 
-it('rejects invalid anchors and supports configurable digit zero', () => {
-    for (const anchor of [null, -1, 10, 1.5, '', false]) expect(() => create(anchor)).toThrow('Anchor digit');
-    const strategy = create(0);
+it.each(Array.from({ length: 10 }, (_, digit) => digit))('checks digit %i independently as an anchor for both sides', anchor => {
+    for (const side of ['Odd', 'Even']) {
+        const strategy = create();
+        const detector = strategy.createDetector();
+        const odds = [1, 3, 5, 7, 9].filter(digit => digit !== anchor).slice(0, 2);
+        const evens = [0, 2, 4, 6, 8].filter(digit => digit !== anchor).slice(0, 2);
+        const window = side === 'Odd' ? [...odds, ...evens] : [...evens, ...odds];
+        const checks = [anchor, ...window, anchor].map((digit, index) =>
+            strategy.evaluate(detector, digit, {}, '1HZ25V', index, true, true, Date.now(), 2));
+        expect(checks[checks.length - 1]).toMatchObject({ lastDigit: anchor, entryPassed: true, window,
+            follow: side, reversal: side, contractType: `DIGIT${side.toUpperCase()}` });
+    }
+});
+
+it('treats zero as even in both the follow-through and reversal window', () => {
+    const strategy = create();
     const detector = strategy.createDetector();
-    const checks = [0, 2, 6, 7, 9, 0].map((digit, index) => strategy.evaluate(detector, digit, {}, '1HZ25V', index)).filter(Boolean);
-    expect(checks[1]).toMatchObject({ entryPassed: true, contractType: 'DIGITEVEN' });
+    const checks = [4, 0, 6, 7, 9, 4].map((digit, index) => strategy.evaluate(detector, digit, {}, '1HZ25V', index));
+    expect(checks[5]).toMatchObject({ entryPassed: true, follow: 'Even', reversal: 'Even', contractType: 'DIGITEVEN' });
+});
+
+it('clears every anchor cycle and the shared window after settlement', () => {
+    const strategy = create();
+    const detector = strategy.createDetector();
+    for (const digit of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) strategy.evaluate(detector, digit, {}, '1HZ25V');
+    strategy.onSettlement(detector);
+    expect(detector.cycles.every(cycle => !cycle.seen && cycle.follow === null)).toBe(true);
+    expect(detector.window).toEqual([]);
+    const first = strategy.evaluate(detector, 0, {}, '1HZ25V', 11, true, true);
+    expect(first).toMatchObject({ lastDigit: 0, follow: null, window: [], reason: 'First anchor; waiting for its next tick' });
 });
 
 it('resets the window after settlement and retains a fixed stake', async () => {
-    const strategy = create(4);
+    const strategy = create();
     let id = 0;
     const buy = jest.fn(async order => ({ buy: { contract_id: ++id, buy_price: order.stake, payout: 1.9 } }));
     const runtime = createMirrorRuntime({ strategy, buy, journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 } });
@@ -73,10 +99,10 @@ it('resets exactly once when settlement arrives before purchase confirmation', a
     let confirm;
     const buy = jest.fn().mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }))
         .mockImplementationOnce(async order => ({ buy: { contract_id: 2, buy_price: order.stake, payout: 1.9 } }));
-    const runtime = createMirrorRuntime({ strategy: create(4), buy, journal: jest.fn(), refreshContract: async () => ({}),
+    const runtime = createMirrorRuntime({ strategy: create(), buy, journal: jest.fn(), refreshContract: async () => ({}),
         round, settings: { stake: 1 } });
     [4, 7, 3, 8, 2, 4].forEach((digit, index) => runtime.tick(digit, index, true, '1HZ25V', Date.now(), 2));
-    expect(runtime.signals.map(signal => signal.status)).toEqual(['skipped', 'submitted']);
+    expect(runtime.signals.map(signal => signal.status)).toEqual(['skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'submitted']);
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_tick_display_value: '100.40' });
     runtime.tick(4, 6, true, '1HZ25V', Date.now(), 2);
@@ -94,7 +120,7 @@ it('resets exactly once when settlement arrives before purchase confirmation', a
 it('does not rebuild the cleared cycle from delayed history after a contract settles', async () => {
     let restore;
     const events = [];
-    const strategy = create(4);
+    const strategy = create();
     const runtime = createMirrorRuntime({ strategy, buy: async () => ({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } }),
         journal: event => events.push(event), refreshContract: async () => ({}), round, settings: { stake: 1 } });
     const stream = createMirrorStream({ runtime: { ...runtime,
@@ -113,7 +139,7 @@ it('does not rebuild the cleared cycle from delayed history after a contract set
 });
 
 it('logs checks, quoted payout, settlement digit and summary using displayed precision', async () => {
-    const strategy = create(4);
+    const strategy = create();
     const events = [];
     const runtime = createMirrorRuntime({ strategy, buy: async () => ({ buy: { contract_id: 1, buy_price: 1, payout: 1.9 } }),
         journal: event => events.push(event), refreshContract: async () => ({}), round, settings: { stake: 1 } });
@@ -124,6 +150,7 @@ it('logs checks, quoted payout, settlement digit and summary using displayed pre
     const lines = events.map(event => strategy.formatJournal(event, 'USD').message);
     expect(lines.some(line => line.includes('Previous four: 7, 3, 8, 2') && line.includes('Follow-through: Odd') && line.includes('Reversal: Odd'))).toBe(true);
     expect(lines.some(line => line.includes('BUY REQUESTED Odd'))).toBe(true);
+    expect(lines.some(line => line.includes('Anchor: 4') && line.includes('BUY REQUESTED Odd'))).toBe(true);
     expect(lines.some(line => line.includes('CONTRACT BOUGHT') && line.includes('ID: 1'))).toBe(true);
     expect(lines.some(line => line.includes('Quoted payout: 1.9 USD') && line.includes('Stake: 1 USD'))).toBe(true);
     expect(lines.some(line => line.includes('Settlement digit: 0') && line.includes('Net profit/loss: 0.9'))).toBe(true);
@@ -133,7 +160,7 @@ it('logs checks, quoted payout, settlement digit and summary using displayed pre
 it('refuses to send any request when the account is not demo', async () => {
     const api = { send: jest.fn() };
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
-        settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: create(4), journal: jest.fn(), onStop: jest.fn(), round });
+        settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
     await session.attach();
     expect(api.send).not.toHaveBeenCalled();
     expect(session.runtime.isEnabled()).toBe(false);
@@ -151,7 +178,7 @@ it('uses the market precision in live analysis and numeric settlement reporting'
             if (request.buy) return { buy: { contract_id: 1, buy_price: request.price, payout: 1.9 } };
             return {};
         }) };
-    const strategy = create(4);
+    const strategy = create();
     const events = [];
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', account: 'VRTC123', currency: 'USD',
         settings: { stake: 1, symbols: ['1HZ25V'] }, strategy, journal: event => events.push(event), onStop: jest.fn(), round });
@@ -185,7 +212,7 @@ it('rechecks demo status immediately before buying', async () => {
             return {};
         }) };
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', getDemoStatus: () => demo,
-        account: 'VRTC123', currency: 'USD', settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: create(4),
+        account: 'VRTC123', currency: 'USD', settings: { stake: 1, symbols: ['1HZ25V'] }, strategy: create(),
         journal: jest.fn(), onStop: jest.fn(), round });
     await session.attach();
     demo = false;

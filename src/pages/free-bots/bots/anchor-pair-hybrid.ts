@@ -1,8 +1,8 @@
 import { blockHelpers } from './blocks';
 
-const VARIABLES: [string, string][] = [['aph_stake', 'Stake'], ['aph_anchor', 'Anchor Digit']];
+const VARIABLES: [string, string][] = [['aph_stake', 'Stake']];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
-const INIT = chain([n => set('aph_stake', num(1), n), () => set('aph_anchor', num(4))]);
+const INIT = chain([n => set('aph_stake', num(1), n)]);
 
 export const ANCHOR_PAIR_HYBRID_XML = `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
   <variables>${VARIABLES.map(([id, label]) => `<variable id="${id}">${label}</variable>`).join('')}</variables>
@@ -21,7 +21,7 @@ export const ANCHOR_PAIR_HYBRID_XML = `<xml xmlns="https://developers.google.com
     </block></statement>
   </block>
   <block type="before_purchase" id="aph_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="anchor_pair_hybrid_run">
-    <value name="STAKE">${v('aph_stake')}</value><value name="ANCHOR">${v('aph_anchor')}</value>
+    <value name="STAKE">${v('aph_stake')}</value>
   </block></statement></block>
   <block type="after_purchase" id="aph_after" x="900" y="60"></block>
 </xml>`;

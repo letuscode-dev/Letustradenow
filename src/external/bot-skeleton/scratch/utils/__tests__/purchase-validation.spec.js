@@ -126,7 +126,24 @@ it.each([
         }
         if (runnerType === 'anchor_pair_hybrid_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorPairHybrid(stake, anchor);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorPairHybrid(stake);\n');
+            // Previously saved workspaces can still contain the removed input.
+            const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
+            const oldPurchase = purchase.cloneNode(true);
+            const oldAnchor = Blockly.utils.xml.textToDom('<value name="ANCHOR"><block type="math_number"><field name="NUM">4</field></block></value>');
+            oldPurchase.querySelector('block[type="anchor_pair_hybrid_run"]').appendChild(oldAnchor);
+            legacy.appendChild(oldPurchase);
+            const legacyWorkspace = new Blockly.Workspace();
+            const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                Blockly.Xml.domToWorkspace(legacy, legacyWorkspace);
+                const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
+                expect(oldRunner.getInputTargetBlock('STAKE')).not.toBeNull();
+                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runAnchorPairHybrid(stake);\n');
+            } finally {
+                warning.mockRestore();
+                legacyWorkspace.dispose();
+            }
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

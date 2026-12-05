@@ -62,7 +62,7 @@ describe('mirror contracts in Transactions', () => {
         };
         const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', account: 'VRTC123',
             currency: 'USD', settings: { stake: 1, symbols: ['1HZ25V'] },
-            strategy: createAnchorPairHybridStrategy({ symbol: '1HZ25V', anchor: 4 }), journal: jest.fn(),
+            strategy: createAnchorPairHybridStrategy({ symbol: '1HZ25V' }), journal: jest.fn(),
             onStop: jest.fn(), round: (value: number) => value,
             onContract: (contract: any) => botObserver.emit('mirror.contract', contract) });
         const emit = (data: any) => listeners.forEach(listener => listener({ data }));
