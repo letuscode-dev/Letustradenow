@@ -74,6 +74,7 @@ it.each([
     ['Even/Odd Recovery', 'even_odd_recovery_run'],
     ['Digit Recurrence Countdown', 'digit_recurrence_countdown_run'],
     ['Anchor Pair Hybrid', 'anchor_pair_hybrid_run'],
+    ['Boundary Bounce', 'boundary_bounce_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'swift_odd_over_under_run'
@@ -84,7 +85,9 @@ it.each([
                 ? require('../../../../../pages/free-bots/bots/even-odd-recovery').EVEN_ODD_RECOVERY_XML
                 : runnerType === 'digit_recurrence_countdown_run'
                     ? require('../../../../../pages/free-bots/bots/digit-recurrence-countdown').DIGIT_RECURRENCE_COUNTDOWN_XML
-                    : require('../../../../../pages/free-bots/bots/anchor-pair-hybrid').ANCHOR_PAIR_HYBRID_XML;
+                    : runnerType === 'anchor_pair_hybrid_run'
+                        ? require('../../../../../pages/free-bots/bots/anchor-pair-hybrid').ANCHOR_PAIR_HYBRID_XML
+                        : require('../../../../../pages/free-bots/bots/boundary-bounce').BOUNDARY_BOUNCE_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -105,7 +108,8 @@ it.each([
             else if (runnerType === 'random_differs_parity_run') require('../../blocks/Binary/Tick Analysis/random_differs_parity');
             else if (runnerType === 'even_odd_recovery_run') require('../../blocks/Binary/Tick Analysis/even_odd_recovery');
             else if (runnerType === 'digit_recurrence_countdown_run') require('../../blocks/Binary/Tick Analysis/digit_recurrence_countdown');
-            else require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
+            else if (runnerType === 'anchor_pair_hybrid_run') require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
+            else require('../../blocks/Binary/Tick Analysis/boundary_bounce');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -144,6 +148,10 @@ it.each([
                 warning.mockRestore();
                 legacyWorkspace.dispose();
             }
+        }
+        if (runnerType === 'boundary_bounce_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runBoundaryBounce(stake);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

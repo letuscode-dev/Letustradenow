@@ -12,6 +12,7 @@ import './random_differs_parity';
 import './even_odd_recovery';
 import './digit_recurrence_countdown';
 import './anchor_pair_hybrid';
+import './boundary_bounce';
 import './current_digit_for_parity';
 import './lastDigitList';
 import './digit_frequency_analysis';

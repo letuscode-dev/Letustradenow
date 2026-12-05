@@ -112,7 +112,8 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             request({ proposal_open_contract: 1, contract_id: contractId }).then(response => {
                 if (monitor.done) return;
                 const contract = response?.proposal_open_contract;
-                if (hasSettlement(contract)) finish(null, response);
+                const signal = runtime.tracker.active.get(id)?.signal;
+                if (hasSettlement(contract) && (!strategy?.isSettlementReady || strategy.isSettlementReady(contract, signal))) finish(null, response);
                 else monitor.timer = setTimeout(check, pollMs);
             }).catch(error => {
                 if (!attached || getApi() !== api || api?.connection?.readyState > 1) {
@@ -132,7 +133,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             onContract(mirrorContractForDisplay({ account, currency, buy, signal }));
         },
         onContractUpdate: (contract, signal) => {
-            if (monitorAll && hasSettlement(contract)) {
+            if (monitorAll && hasSettlement(contract) && (!strategy?.isSettlementReady || strategy.isSettlementReady(contract, signal))) {
                 settlementMonitors.get(String(contract.contract_id))?.finish(null, { proposal_open_contract: contract });
             }
             const buy = confirmedBuys.get(String(contract.contract_id));

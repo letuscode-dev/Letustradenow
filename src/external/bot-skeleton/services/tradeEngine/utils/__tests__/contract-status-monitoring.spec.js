@@ -57,6 +57,30 @@ describe('contract status monitoring', () => {
         expect(session.runtime.queuedSignals()).toBe(0);
     });
 
+    it('continues polling when a terminal update lacks strategy-required settlement details', async () => {
+        const api = { connection: { readyState: 1 }, send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'all' } };
+            if (request.buy) return { buy: { contract_id: 1, buy_price: 1 } };
+            if (request.proposal_open_contract) return { proposal_open_contract: {
+                contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1, exit_spot: '100.03',
+            } };
+            return {};
+        }) };
+        const session = createMirrorBotSession({ getApi: () => api, account: 'A', getAccount: () => 'A', currency: 'USD',
+            settings, strategy: { ...testStrategy, isSettlementReady: contract => contract?.exit_spot != null },
+            journal: jest.fn(), round: value => value, onStop: jest.fn() });
+        await session.attach();
+        session.runtime.tick(3, 1);
+        await jest.advanceTimersByTimeAsync(0);
+        session.runtime.settle({ contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1 });
+        expect(session.runtime.tracker.active.size).toBe(1);
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(api.send).toHaveBeenCalledWith({ proposal_open_contract: 1, contract_id: 1 });
+        expect(session.runtime.tracker.active.size).toBe(0);
+        expect(session.runtime.risk.totalProfit).toBeCloseTo(0.1);
+        session.stop();
+    });
+
     it('reuses an existing account-wide subscription reported by Deriv', async () => {
         const api = { connection: { readyState: 1 }, send: jest.fn(async request => {
             if (request.proposal_open_contract && request.subscribe) throw { error: { code: 'AlreadySubscribed' } };

@@ -8,6 +8,7 @@ import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../ut
 import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
 import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
+import { createBoundaryBounceStrategy } from '../utils/boundary-bounce';
 import { resolveParityVolatilityMarkets } from '../utils/volatility-markets';
 import { isDemoAccount } from '@/utils/account-helpers';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
@@ -670,6 +671,13 @@ const getBotInterface = tradeEngine => {
                 recoveryPrediction, conditionSide, conditionDigit, conditionCount, recoveryDuration, maxStake, maxLosses, stopLoss, takeProfit });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
+        },
+        runBoundaryBounce: async stake => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            if (!symbol) throw new Error('Select a market before starting Boundary Bounce.');
+            const strategy = createBoundaryBounceStrategy({ symbol });
+            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+                strategy, label: 'Boundary Bounce (Demo)', seedHistory: false });
         },
         runAnchorPairHybrid: async stake => {
             const account = api_base.account_info?.loginid || api_base.account_id;

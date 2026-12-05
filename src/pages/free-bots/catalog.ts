@@ -3,6 +3,7 @@ import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
 import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
 import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
 import { ANCHOR_PAIR_HYBRID_XML } from './bots/anchor-pair-hybrid';
+import { BOUNDARY_BOUNCE_XML } from './bots/boundary-bounce';
 import type { FreeBot } from './types';
 
 /** Bots available to load into Bot Builder. */
@@ -41,5 +42,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Scans all active Volatility markets offering Even/Odd and checks every digit as an anchor. The selected market does not limit the scan.',
         tags: ['Demo Only', 'Even/Odd', '1 Tick'],
         xml: ANCHOR_PAIR_HYBRID_XML,
+    },
+    {
+        id: 'boundary-bounce-demo',
+        title: 'Boundary Bounce (Demo)',
+        description: 'Trades one-tick Over 2 or Under 7 when three digits match the boundary pattern, with a fixed stake.',
+        tags: ['Demo Only', 'Over/Under', '1 Tick'],
+        xml: BOUNDARY_BOUNCE_XML,
     },
 ];

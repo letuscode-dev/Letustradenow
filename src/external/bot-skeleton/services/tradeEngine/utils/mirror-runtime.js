@@ -15,6 +15,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     const executionOrder = [];
     const settledOutcomes = new Map();
     const earlySettlements = new Map();
+    const incompleteSettlements = new Set();
     let nextSettlementIndex = 0;
     let enabled = true;
     let executionPaused = false;
@@ -88,11 +89,20 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             }
         };
         if (!strategy?.prioritizeExecution) updateDisplay();
-        const outcome = recordMirrorSettlement(tracker, contract);
+        // Some strategies need additional contract fields before they can
+        // classify a settlement; keep the contract locked until those arrive.
+        const ready = !strategy?.isSettlementReady || strategy.isSettlementReady(contract, purchase.signal);
+        if (!ready && (contract.status === 'won' || contract.status === 'lost') && !incompleteSettlements.has(String(id))) {
+            incompleteSettlements.add(String(id));
+            journal({ type: 'settlement_details_pending', contractId: id, reason: 'Waiting for the actual settlement digit.' });
+        }
+        const outcome = ready ? recordMirrorSettlement(tracker, contract) : null;
         if (!outcome) {
             if (strategy?.prioritizeExecution) updateDisplay();
             return;
         }
+        if (strategy?.getSettlementDigit) outcome.settlementDigit = strategy.getSettlementDigit(contract, purchase.signal);
+        incompleteSettlements.delete(String(id));
         settledOutcomes.set(outcome.signal.tickIndex, outcome);
         const deferredEvents = strategy?.prioritizeExecution ? [] : null;
         if (executionOrder[nextSettlementIndex]?.tickIndex !== outcome.signal.tickIndex) {
