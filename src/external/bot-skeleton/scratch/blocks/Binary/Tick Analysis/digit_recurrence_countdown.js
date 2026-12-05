@@ -12,7 +12,7 @@ window.Blockly.Blocks.digit_recurrence_countdown_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('For each digit repeat, count the ticks since its previous appearance, then trade Differs after the same number of ticks. Countdown trades can overlap and use a fixed stake.'),
+            tooltip: localize('For each digit repeat, count the ticks since its previous appearance, then trade Differs after the same number of ticks. Only one contract may be open; other signals are skipped.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

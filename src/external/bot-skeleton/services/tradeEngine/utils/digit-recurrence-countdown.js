@@ -6,9 +6,9 @@ export const createDigitRecurrenceCountdownStrategy = ({ symbol }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market for Digit Differs.');
     return {
-        multiMarket: true, allowConcurrentTrades: true, bufferEarlySettlements: true,
+        multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
         monitorAllContracts: true, prioritizeExecution: true, reportPurchaseBeforeSettlement: true,
-        staleBufferedAnalysisOnly: true, suppressSignalJournal: true, suppressSubmittedSignalJournal: true,
+        staleBufferedAnalysisOnly: true, suppressSignalJournal: true, journalSkippedSignals: true, suppressSubmittedSignalJournal: true,
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
         createRisk: settings => createMirrorRiskState(settings),
         createDetector: () => ({ index: -1, signalId: 0, lastSeen: Array(10).fill(null), due: new Map() }),
@@ -47,6 +47,9 @@ export const createDigitRecurrenceCountdownStrategy = ({ symbol }) => {
         },
         formatPattern: signal => `Differs ${signal.barrier} after ${signal.elapsed} ticks`,
         formatJournal: (event, currency) => {
+            if (event.type === 'signal' && event.status === 'skipped') {
+                return { message: `Digit Recurrence Countdown | SKIPPED | Market: ${event.symbol} | Differs ${event.barrier} | ${event.reason}`, className: 'journal__text--warn' };
+            }
             if (event.type === 'signal' && event.status === 'submitted') {
                 return { message: `Digit Recurrence Countdown | BUY REQUEST SENT — awaiting confirmation | Market: ${event.symbol} | Differs ${event.barrier} | Countdown: ${event.elapsed} ticks | Stake: ${event.stake} ${currency}`, className: 'journal__text' };
             }

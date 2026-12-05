@@ -30,7 +30,7 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'digit-recurrence-countdown',
         title: 'Digit Recurrence Countdown',
-        description: 'Each digit repeat starts a countdown and a one-tick Differs trade. Multiple trades may be open at once.',
+        description: 'Each digit repeat starts a countdown for a one-tick Differs trade. Trades are limited to one at a time.',
         tags: ['Digit Differs', 'Countdown', '1 Tick'],
         xml: DIGIT_RECURRENCE_COUNTDOWN_XML,
     },

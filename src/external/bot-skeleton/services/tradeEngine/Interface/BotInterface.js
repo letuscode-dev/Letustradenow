@@ -439,7 +439,8 @@ const getBotInterface = tradeEngine => {
             account, getAccount, currency, settings, strategy,
             round: value => getRoundedNumber(value, currency),
             journal: event => {
-                if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted') return;
+                if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted' &&
+                    !(strategy?.journalSkippedSignals && event.status === 'skipped')) return;
                 if (strategy?.formatJournal) {
                     const notice = strategy.formatJournal(event, currency) || formatTradeEventJournal(event, currency, label);
                     notifyHedge(notice.message, notice.className);
