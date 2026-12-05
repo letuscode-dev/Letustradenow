@@ -187,7 +187,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
             getInitialTicks: () => getInitialTicks?.(symbol) || [], symbol,
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
             initialCachedTicks: strategy?.initialCachedTicks || 2, tickInterval: strategy?.tickInterval?.(symbol),
-            monitorContracts: index === 0, onDisconnect });
+            requireFirstTick: Boolean(strategy?.waitForAllMarkets), monitorContracts: index === 0, onDisconnect });
     });
 
     const attach = async () => {
@@ -209,10 +209,9 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
                 const api = getApi();
                 await ensureContractStream(api, account, () => request({ proposal_open_contract: 1, subscribe: 1 }));
                 if (cleaned || version !== attachVersion) return;
-                // Each market stream validates and seeds its own tick history before
-                // emitting executable ticks. Do not hold ready markets back while
-                // the remaining subscriptions are paced and initialized.
-                runtime.resumeExecution();
+                // Strategies with independent markets can trade as each stream
+                // becomes ready. Dependent recovery feeds must all be ready first.
+                if (!strategy?.waitForAllMarkets) runtime.resumeExecution();
             }
             if (strategy?.multiMarket && streams.length > 5) {
                 await attachMirrorStreams({ streams, symbols, isCurrent: () => !cleaned && version === attachVersion, journal });

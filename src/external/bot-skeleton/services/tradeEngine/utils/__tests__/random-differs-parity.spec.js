@@ -61,6 +61,99 @@ it('validates settings and stops at the consecutive loss limit', () => {
     expect(risk.stopReason).toBe('Maximum consecutive losses reached');
 });
 
+it('waits for both market feeds before starting Differs trades', async () => {
+    const listeners = new Set();
+    let releaseRecovery;
+    const tick = (symbol, epoch, digit) => ({ msg_type: 'tick', subscription: { id: `ticks-${symbol}` },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(request => {
+            if (request.proposal_open_contract && request.subscribe) return Promise.resolve({ subscription: { id: 'contracts' } });
+            if (request.ticks === 'R_10') return new Promise(resolve => { releaseRecovery = () => resolve(tick('R_10', 200, 2)); });
+            if (request.ticks) return Promise.resolve(tick(request.ticks, 100, 4));
+            if (request.buy) return Promise.resolve({ buy: { contract_id: 1, buy_price: request.price } });
+            return Promise.resolve({});
+        }),
+    };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
+    const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    const attaching = session.attach();
+    await flush();
+    expect(releaseRecovery).toBeDefined();
+    expect(buys()).toHaveLength(0);
+    releaseRecovery();
+    await attaching;
+    expect(buys()).toHaveLength(0);
+    listeners.forEach(listener => listener({ data: tick('1HZ75V', 101, 3) }));
+    expect(buys()).toHaveLength(1);
+    await flush();
+    listeners.forEach(listener => listener({ data: { msg_type: 'proposal_open_contract',
+        proposal_open_contract: { contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1 } } }));
+    session.stop();
+});
+
+it('waits for the recovery feed first tick when reusing an unidentified subscription', async () => {
+    const listeners = new Set();
+    const tick = (symbol, epoch, digit) => ({ msg_type: 'tick', subscription: { id: `ticks-${symbol}` },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks === 'R_10') return { error: { code: 'AlreadySubscribed' } };
+            if (request.ticks) return tick(request.ticks, 100, 4);
+            if (request.buy) return { buy: { contract_id: 1, buy_price: request.price } };
+            return {};
+        }),
+    };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
+    const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    const emit = data => listeners.forEach(listener => listener({ data }));
+    const attaching = session.attach();
+    await flush();
+    emit(tick('1HZ75V', 101, 3));
+    expect(buys()).toHaveLength(0);
+    emit(tick('R_10', 200, 3));
+    await attaching;
+    expect(buys()).toHaveLength(0);
+    emit(tick('1HZ75V', 102, 5));
+    expect(buys()).toHaveLength(1);
+    await flush();
+    emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1 } });
+    session.stop();
+});
+
+it('can stop while waiting for the recovery feed first tick', async () => {
+    const listeners = new Set();
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.ticks === 'R_10') return { error: { code: 'AlreadySubscribed' } };
+            if (request.ticks) return { msg_type: 'tick', subscription: { id: 'ticks' },
+                tick: { symbol: '1HZ75V', epoch: 100, quote: 100.04, pip_size: 2 } };
+            return {};
+        }),
+    };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
+    const attaching = session.attach();
+    await flush();
+    session.stop();
+    await attaching;
+    expect(session.isCleaned()).toBe(true);
+    expect(api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+});
+
 it('submits the correct contracts and returns to the selected market after recovery', async () => {
     const listeners = new Set();
     let nextId = 0;
@@ -84,10 +177,11 @@ it('submits the correct contracts and returns to the selected market after recov
         strategy: create(), journal: jest.fn(), onStop: jest.fn(), round });
     const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     await session.attach();
+    emit(tick('1HZ75V', 101, 4));
     await flush();
     expect(buys()[0]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITDIFF', barrier: '7', underlying_symbol: '1HZ75V', duration: 1 } });
     settle(1, 'lost', -1, 0);
-    emit(tick('1HZ75V', 101, 5));
+    emit(tick('1HZ75V', 102, 5));
     expect(buys()).toHaveLength(1);
     emit(tick('R_10', 202, 3));
     expect(buys()[1]).toMatchObject({ price: 1.11, parameters: { contract_type: 'DIGITODD', underlying_symbol: 'R_10', duration: 1 } });
@@ -104,7 +198,7 @@ it('submits the correct contracts and returns to the selected market after recov
     await flush();
     settle(4, 'won', 1.21, 2.55);
     expect(session.runtime.risk.recovery).toBe(false);
-    emit(tick('1HZ75V', 102, 1));
+    emit(tick('1HZ75V', 103, 1));
     expect(buys()[4]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITDIFF', barrier: '7', underlying_symbol: '1HZ75V' } });
     await flush();
     settle(5, 'won', 0.1, 1.1);
@@ -131,9 +225,10 @@ it('accepts same-second ticks on a selected irregular market without inventing a
         settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['frxEURUSD', 'R_10'] },
         strategy: create('frxEURUSD'), journal: jest.fn(), onStop: jest.fn(), round });
     await session.attach();
+    emit(tick('frxEURUSD', 100, 5));
     await flush();
     emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: 0.1, sell_price: 1.1 } });
-    emit(tick('frxEURUSD', 100, 5));
+    emit(tick('frxEURUSD', 100, 7));
     const buys = api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(buys).toHaveLength(2);
     expect(buys[1].parameters).toMatchObject({ contract_type: 'DIGITDIFF', underlying_symbol: 'frxEURUSD' });

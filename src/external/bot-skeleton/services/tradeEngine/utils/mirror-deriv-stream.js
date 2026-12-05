@@ -11,7 +11,7 @@ export const mirrorTickDigit = (quote, pipSize) => {
 };
 
 /** Attach to a Deriv connection; the caller reattaches after reconnection. */
-export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, tickInterval: intervalOverride }) => {
+export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, tickInterval: intervalOverride }) => {
     const tickInterval = intervalOverride === undefined ? (symbol.startsWith('R_') ? 2 : 1) : intervalOverride;
     let subscription = null;
     let tickSubscriptionId = null;
@@ -29,6 +29,8 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
     let bootstrapPromise = null;
     let cancelBootstrap = null;
     let bootstrapQueue = [];
+    let firstTickReady = Promise.resolve();
+    let resolveFirstTick = null;
 
     const fetchHistory = async (start, end, precision = pipSize) => {
         const count = (end - start) / tickInterval + 1;
@@ -78,6 +80,8 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         generation += 1;
         disconnected = true;
         stream.disconnect();
+        resolveFirstTick?.();
+        resolveFirstTick = null;
         if (bootstrapPromise) {
             cancelBootstrap?.();
             cancelBootstrap = null;
@@ -128,6 +132,10 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             ? null : Number(data.tick.epoch);
         const tick = { epoch, quote: data.tick.quote, snapshot, digit: mirrorTickDigit(data.tick.quote, pip),
             receivedAt: initialHistoryTicks > 0 || runtime.staleBufferedAnalysisOnly ? (earlyTickTimes.get(data) ?? Date.now()) : null };
+        if (Number.isInteger(epoch) && tick.digit !== null) {
+            resolveFirstTick?.();
+            resolveFirstTick = null;
+        }
         if (!initialSeedAttempted) {
             initialSeedAttempted = true;
             if (initialHistoryTicks > 0 && Number.isInteger(epoch) && tick.digit !== null) {
@@ -154,6 +162,9 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
     };
 
     const attach = async () => {
+        resolveFirstTick?.();
+        resolveFirstTick = null;
+        firstTickReady = requireFirstTick ? new Promise(resolve => { resolveFirstTick = resolve; }) : Promise.resolve();
         generation += 1;
         const current = generation;
         subscription?.unsubscribe();
@@ -219,6 +230,8 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
 
     const detach = () => {
         generation += 1;
+        resolveFirstTick?.();
+        resolveFirstTick = null;
         cancelBootstrap?.();
         cancelBootstrap = null;
         bootstrapPromise = null;
@@ -234,6 +247,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         ownerApi = null;
     };
     const whenReady = async () => {
+        await firstTickReady;
         if (bootstrapPromise) await bootstrapPromise;
         return stream.whenReady();
     };

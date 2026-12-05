@@ -12,7 +12,7 @@ export const createRandomDiffersParityStrategy = ({ symbol, payoutPercent = 90, 
         throw new Error('Recovery payout percentage must be positive.');
     }
     return {
-        multiMarket: true, bufferEarlySettlements: true, monitorAllContracts: true,
+        multiMarket: true, bufferEarlySettlements: true, monitorAllContracts: true, waitForAllMarkets: true,
         prioritizeExecution: true, reportPurchaseBeforeSettlement: true, skipBusySignals: true,
         staleBufferedAnalysisOnly: true, suppressSignalJournal: true,
         // Only known fixed-interval Volatility feeds support gap detection by timestamp.
