@@ -72,3 +72,20 @@ it.each(['VRTC123', 'CR123'])('starts Digit Recurrence Countdown on the selected
         account, settings: { stake: 1, symbols: ['1HZ25V'] },
     }));
 });
+
+it('passes the configurable countdown recovery settings to the selected-market strategy', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+        .runDigitRecurrenceCountdown(2, 1, 40, 'UNDER', 7, 'ABOVE', 5, 3, 2, 20, 4, 30, 15);
+    const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ stake: 2, symbols: ['1HZ25V'] });
+    const risk = strategy.createRisk(settings);
+    const detector = strategy.createDetector();
+    strategy.applySettlement(risk, { result: 'lost', profit: -2, signal: { contractType: 'DIGITDIFF' } }, value => value);
+    for (const digit of [6, 7]) expect(strategy.evaluate(detector, digit, risk, '1HZ25V')).toEqual([]);
+    expect(strategy.evaluate(detector, 8, risk, '1HZ25V')[0]).toMatchObject({
+        contractType: 'DIGITUNDER', barrier: 7, duration: 2,
+    });
+    expect(risk.stake).toBe(5);
+});

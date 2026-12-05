@@ -134,9 +134,9 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
             const buy = confirmedBuys.get(String(contract.contract_id));
             if (buy) onContract(mirrorContractForDisplay({ account, currency, buy, signal, contract }));
         },
-        buy: ({ barrier, stake, symbol = '1HZ75V', contractType = 'DIGITDIFF' }) => request({ buy: '1', price: stake, parameters: {
+        buy: ({ barrier, stake, symbol = '1HZ75V', contractType = 'DIGITDIFF', duration = 1 }) => request({ buy: '1', price: stake, parameters: {
             amount: stake, basis: 'stake', contract_type: contractType, currency,
-            duration: 1, duration_unit: 't', underlying_symbol: symbol,
+            duration, duration_unit: 't', underlying_symbol: symbol,
             ...(['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? { barrier: String(barrier) } : {}),
         } }),
         refreshContract: async contractId => {
@@ -171,6 +171,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
         attachVersion += 1;
         attached = false;
         runtime.pauseExecution();
+        runtime.clearPendingTick?.();
         if (strategy?.resetOnUnverifiableDisconnect) {
             symbols.filter(symbol => strategy.tickInterval?.(symbol) === null).forEach(symbol => {
                 runtime.resetWindow(symbol);

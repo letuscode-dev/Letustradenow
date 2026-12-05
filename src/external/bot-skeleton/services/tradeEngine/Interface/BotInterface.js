@@ -647,10 +647,13 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
                 strategy, label: 'Even/Odd Recovery', seedHistory: false });
         },
-        runDigitRecurrenceCountdown: async stake => {
+        runDigitRecurrenceCountdown: async (stake, recoveryEnabled = 1, payoutPercent = 63, recoverySide = 'OVER',
+            recoveryPrediction = 3, conditionSide = 'BELOW', conditionDigit = 5, conditionCount = 2,
+            recoveryDuration = 1, maxStake = 0, maxLosses = 0, stopLoss = 0, takeProfit = 0) => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             if (!symbol) throw new Error('Select a market for Digit Differs.');
-            const strategy = createDigitRecurrenceCountdownStrategy({ symbol });
+            const strategy = createDigitRecurrenceCountdownStrategy({ symbol, recoveryEnabled, payoutPercent, recoverySide,
+                recoveryPrediction, conditionSide, conditionDigit, conditionCount, recoveryDuration, maxStake, maxLosses, stopLoss, takeProfit });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
         },

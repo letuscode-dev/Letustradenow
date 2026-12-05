@@ -101,6 +101,15 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             else journal(event);
         }
         const stopReason = flushSettlements(deferredEvents);
+        if (!stopReason && enabled && !executionPaused && strategy?.afterSettlement) {
+            try {
+                const next = strategy.afterSettlement(detector, risk, outcome);
+                if (next) waitingSignals.push(makeSignal(next, next.timestamp ?? outcome.signal.timestamp, next.symbol || outcome.signal.symbol));
+            } catch (error) {
+                journal({ type: 'settlement_error', contractId: id, reason: error?.message || String(error) });
+                stop('Unable to prepare recovery after settlement');
+            }
+        }
         if (deferredEvents) {
             const finishSettlement = () => {
                 updateDisplay();
@@ -153,7 +162,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         };
         let request;
         try {
-            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}) });
+            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}), ...(signal.duration ? { duration: signal.duration } : {}) });
         } catch (error) {
             request = Promise.reject(error);
         }
@@ -171,7 +180,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 strategy.recordPurchase(risk, signal);
             }
             const purchaseEvent = { type: 'purchase', signal, contractId: signal.contractId, stake: response.buy.buy_price,
-                barrier: signal.barrier, duration: 1, entryTimestamp: response.buy.start_time ?? response.buy.purchase_time ?? null,
+                barrier: signal.barrier, duration: signal.duration || 1, entryTimestamp: response.buy.start_time ?? response.buy.purchase_time ?? null,
                 confirmed: true };
             if (strategy?.reportPurchaseBeforeSettlement && strategy.statistics) purchaseEvent.statistics = strategy.statistics(risk);
             const earlySettlement = earlySettlements.get(String(signal.contractId));
@@ -228,7 +237,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt = Date.now()) => {
         if (!enabled) return;
         const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
-        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available);
+        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available, receivedAt);
         const pattern = Array.isArray(result) ? result[0] : result;
         if (strategy?.reuseLatestBusyTick) {
             latestBusyTick = !executionPaused && !available && executable && pattern
@@ -278,6 +287,9 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
 
     return { tick, settle, stop, pauseExecution, resumeExecution,
         staleBufferedAnalysisOnly: Boolean(strategy?.staleBufferedAnalysisOnly),
-        resetWindow: symbol => strategy.reset(detector, symbol), clearPendingTick: () => { latestBusyTick = null; }, risk, tracker, signals,
+        resetWindow: symbol => strategy.reset(detector, symbol), clearPendingTick: () => {
+            latestBusyTick = null;
+            strategy?.invalidateLiveTick?.(detector);
+        }, risk, tracker, signals,
         isEnabled: () => enabled, pendingBuys: () => pendingBuys, queuedSignals: () => waitingSignals.length };
 };

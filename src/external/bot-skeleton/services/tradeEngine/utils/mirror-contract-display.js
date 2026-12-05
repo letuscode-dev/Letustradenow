@@ -23,7 +23,7 @@ export const mirrorContractForDisplay = ({ account, currency, buy, signal, contr
         underlying_symbol: contract.underlying_symbol ?? contract.underlying ?? signal.symbol ?? '1HZ75V',
         date_start: contract.date_start ?? buy.start_time ?? buy.purchase_time ?? null,
         barrier: contract.barrier ?? signal.barrier ?? undefined,
-        tick_count: contract.tick_count ?? 1,
+        tick_count: contract.tick_count ?? signal.duration ?? 1,
         buy_price: finiteAmount(contract.buy_price) ?? finiteAmount(buy.buy_price),
         payout: settled ? sellPrice : (finiteAmount(contract.payout) ?? finiteAmount(buy.payout)),
         transaction_ids: transactionIds,

@@ -115,8 +115,10 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runEvenOddRecovery(stake, payout, losses, target);\n');
         }
         if (runnerType === 'digit_recurrence_countdown_run') {
-            generator.valueToCode = () => 'stake';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitRecurrenceCountdown(stake);\n');
+            generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
+            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runDigitRecurrenceCountdown(stake, 1, 63, 'OVER', 3, 'BELOW', 5, 2, 1, 0, 0, 0, 0);\n");
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitRecurrenceCountdown(stake, enabled, payout, side, prediction, condition_side, condition_digit, condition_count, duration, max_stake, max_losses, stop_loss, take_profit);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');
