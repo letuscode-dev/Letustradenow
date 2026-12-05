@@ -192,7 +192,14 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, currency, 
 
     const attach = async () => {
         if (cleaned) return;
-        if (getAccount() !== account) return runtime.stop('The active account changed');
+        if (getAccount() !== account) {
+            runtime.stop('The active account changed');
+            // The same socket may be re-authorized for another account. Treat
+            // the prior attachment as interrupted so confirmed trades can be
+            // reconciled if their original account is later restored.
+            onDisconnect();
+            return;
+        }
         if (attached) return;
         attached = true;
         const version = ++attachVersion;

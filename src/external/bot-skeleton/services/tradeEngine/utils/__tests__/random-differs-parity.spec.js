@@ -180,6 +180,48 @@ it('stops immediately when authorization switches to another account on the same
     expect(api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
 });
 
+it('reconciles an open Differs contract after switching back to its original account without buying again', async () => {
+    const listeners = new Set();
+    let account = 'VRTC123';
+    let settled = false;
+    const tick = (symbol, epoch, digit) => ({ msg_type: 'tick', subscription: { id: `ticks-${symbol}` },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = {
+        connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: listener => { listeners.add(listener); return { unsubscribe: () => listeners.delete(listener) }; } }),
+        send: jest.fn(async request => {
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.proposal_open_contract) return { proposal_open_contract: settled
+                ? { contract_id: 1, status: 'lost', profit: -1, sell_price: 0 }
+                : { contract_id: 1, status: 'open' } };
+            if (request.ticks) return tick(request.ticks, request.ticks === 'R_10' ? 200 : 100, 4);
+            if (request.buy) return { buy: { contract_id: 1, buy_price: request.price } };
+            return {};
+        }),
+    };
+    const onStop = jest.fn();
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => account, account, currency: 'USD',
+        settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ75V', 'R_10'] },
+        strategy: create(), journal: jest.fn(), onStop, round });
+    const emit = data => listeners.forEach(listener => listener({ data }));
+    const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    await session.attach();
+    emit(tick('1HZ75V', 101, 3));
+    await flush();
+    expect(session.runtime.tracker.active.has('1')).toBe(true);
+    account = 'CR123';
+    await session.attach();
+    await flush();
+    expect(onStop).toHaveBeenCalledWith('The active account changed');
+    account = 'VRTC123';
+    settled = true;
+    await session.attach();
+    expect(session.runtime.risk).toMatchObject({ totalLoss: 1, recovery: true });
+    expect(session.runtime.tracker.active.size).toBe(0);
+    expect(session.isCleaned()).toBe(true);
+    expect(buys()).toHaveLength(1);
+});
+
 it('submits the correct contracts and returns to the selected market after recovery', async () => {
     const listeners = new Set();
     let nextId = 0;
