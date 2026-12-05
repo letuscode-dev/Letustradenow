@@ -134,6 +134,7 @@ const Interpreter = () => {
         js_interpreter.setProperty(pseudo_bot_interface, 'runSwiftOddOverUnder', createAsync(js_interpreter, bot_interface.runSwiftOddOverUnder));
         js_interpreter.setProperty(pseudo_bot_interface, 'runRandomDiffersParity', createAsync(js_interpreter, bot_interface.runRandomDiffersParity));
         js_interpreter.setProperty(pseudo_bot_interface, 'runEvenOddRecovery', createAsync(js_interpreter, bot_interface.runEvenOddRecovery));
+        js_interpreter.setProperty(pseudo_bot_interface, 'runDigitRecurrenceCountdown', createAsync(js_interpreter, bot_interface.runDigitRecurrenceCountdown));
         js_interpreter.setProperty(
             pseudo_bot_interface,
             'purchaseOverrideContractType',

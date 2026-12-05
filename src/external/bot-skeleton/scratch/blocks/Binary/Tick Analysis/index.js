@@ -10,6 +10,7 @@ import './last_digit';
 import './swift_odd_over_under';
 import './random_differs_parity';
 import './even_odd_recovery';
+import './digit_recurrence_countdown';
 import './current_digit_for_parity';
 import './lastDigitList';
 import './digit_frequency_analysis';

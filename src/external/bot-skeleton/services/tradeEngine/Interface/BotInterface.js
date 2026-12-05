@@ -6,6 +6,7 @@ import { createMirrorBotSession } from '../utils/mirror-bot-session';
 import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
 import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../utils/random-differs-parity';
 import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
+import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
 import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
 import {
@@ -644,6 +645,13 @@ const getBotInterface = tradeEngine => {
             const strategy = createEvenOddRecoveryStrategy({ symbol, payoutPercent });
             return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
                 strategy, label: 'Even/Odd Recovery', seedHistory: false });
+        },
+        runDigitRecurrenceCountdown: async stake => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            if (!symbol) throw new Error('Select a market for Digit Differs.');
+            const strategy = createDigitRecurrenceCountdownStrategy({ symbol });
+            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+                strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {
             if (prediction !== undefined && prediction !== null && prediction !== '') {

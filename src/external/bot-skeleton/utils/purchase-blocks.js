@@ -7,6 +7,7 @@ export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'swift_odd_over_under_run',
     'random_differs_parity_run',
     'even_odd_recovery_run',
+    'digit_recurrence_countdown_run',
     'last_tick_digit_differ_purchase',
     'first_decimal_digit_differ_purchase',
 ];

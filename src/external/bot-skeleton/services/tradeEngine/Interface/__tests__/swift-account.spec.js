@@ -60,3 +60,15 @@ it.each(['VRTC123', 'CR123'])('starts Even/Odd Recovery on the selected market f
         account, settings: { stake: 1, maxLosses: 5, profitThreshold: 10, symbols: ['1HZ25V'] },
     }));
 });
+
+it.each(['VRTC123', 'CR123'])('starts Digit Recurrence Countdown on the selected market for %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD' };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+        .runDigitRecurrenceCountdown(1);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+        account, settings: { stake: 1, symbols: ['1HZ25V'] },
+    }));
+});

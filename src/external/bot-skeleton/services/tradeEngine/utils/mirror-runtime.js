@@ -117,8 +117,8 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     };
 
     const submitNext = (afterRequest = () => {}) => {
-        if (!enabled || executionPaused || pendingBuys || tracker.active.size ||
-            nextSettlementIndex < executionOrder.length) {
+        if (!enabled || executionPaused || (!strategy?.allowConcurrentTrades &&
+            (pendingBuys || tracker.active.size || nextSettlementIndex < executionOrder.length))) {
             afterRequest();
             return;
         }
@@ -159,7 +159,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         }
         // Send the next eligible buy before updating the display or writing the journal.
         afterRequest();
-        journal({ type: 'signal', ...signal });
+        if (!strategy?.suppressSubmittedSignalJournal) journal({ type: 'signal', ...signal });
         Promise.resolve(request).then(response => {
             if (response?.buy?.contract_id !== undefined && response?.buy?.contract_id !== null) {
                 signal.contractId = response.buy.contract_id;
@@ -183,7 +183,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 }
                 if (earlySettlement && strategy?.reportPurchaseBeforeSettlement) journal(purchaseEvent);
             };
-            earlySettlements.clear();
+            earlySettlements.delete(String(signal.contractId));
             if (earlySettlement && strategy?.prioritizeExecution) {
                 // A terminal update can precede the buy response. Confirm the buy,
                 // apply that result, and send any recovery before display work.
@@ -204,7 +204,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                     stop('Could not confirm contract settlement; check account before restarting');
                 }
             } else {
-                earlySettlements.clear();
+                if (!strategy?.allowConcurrentTrades) earlySettlements.clear();
                 signal.status = 'unconfirmed';
                 strategy?.recordUnconfirmed?.(risk);
                 signal.reason = error?.error?.message || error?.message || String(error);
@@ -227,14 +227,21 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
 
     const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt = Date.now()) => {
         if (!enabled) return;
-        const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
-        const pattern = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available);
+        const available = !executionPaused && (strategy?.allowConcurrentTrades ||
+            (!pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length));
+        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available);
+        const pattern = Array.isArray(result) ? result[0] : result;
         if (strategy?.reuseLatestBusyTick) {
             latestBusyTick = !executionPaused && !available && executable && pattern
                 ? { pattern, timestamp, symbol, receivedAt } : null;
             if (!available || !executable) return;
         }
-        if (!pattern) return;
+        const patterns = Array.isArray(result) ? result : (pattern ? [pattern] : []);
+        patterns.forEach(currentPattern => processPattern(currentPattern, timestamp, executable, symbol));
+    };
+
+    const processPattern = (pattern, timestamp, executable, symbol) => {
+        if (!enabled || !pattern) return;
         strategy?.recordEvaluation?.(risk);
         const signal = makeSignal(pattern, timestamp, symbol);
         if (pattern.entryPassed === false) {
@@ -246,6 +253,13 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         if (!executable) {
             signal.status = 'restricted';
             signal.reason = strategy?.staleBufferedAnalysisOnly ? 'Recovered or buffered historical tick' : 'Recovered historical tick';
+            strategy?.recordSkip?.(risk);
+            journal({ type: 'signal', ...signal });
+            return;
+        }
+        if (strategy?.allowConcurrentTrades && executionPaused) {
+            signal.status = 'skipped';
+            signal.reason = 'Waiting for connection recovery';
             strategy?.recordSkip?.(risk);
             journal({ type: 'signal', ...signal });
             return;

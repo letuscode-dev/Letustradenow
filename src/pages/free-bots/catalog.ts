@@ -1,6 +1,7 @@
 import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
 import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
 import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
+import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
 import type { FreeBot } from './types';
 
 /** Bots available to load into Bot Builder. */
@@ -25,5 +26,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Trades Odd after an even digit and Even after an odd digit on your selected market, including during recovery.',
         tags: ['Even/Odd', '1 Tick', 'Recovery'],
         xml: EVEN_ODD_RECOVERY_XML,
+    },
+    {
+        id: 'digit-recurrence-countdown',
+        title: 'Digit Recurrence Countdown',
+        description: 'Each digit repeat starts a countdown and a one-tick Differs trade. Multiple trades may be open at once.',
+        tags: ['Digit Differs', 'Countdown', '1 Tick'],
+        xml: DIGIT_RECURRENCE_COUNTDOWN_XML,
     },
 ];
