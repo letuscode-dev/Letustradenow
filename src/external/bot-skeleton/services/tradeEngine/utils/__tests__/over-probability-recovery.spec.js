@@ -61,3 +61,35 @@ it('does not place a recovery order until the entry loss is confirmed and the re
     await flush();
     expect(buy.mock.calls[1][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 1 });
 });
+
+it('rechecks the latest exit tick in recovery mode as soon as the loss is confirmed', async () => {
+    let id = 0;
+    const buy = jest.fn(async request => ({ buy: { contract_id: ++id, buy_price: request.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75, recoveryThreshold: 50 }),
+        buy, journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [0, 3, 5, 6].forEach((digit, index) => runtime.tick(digit, 100 + index, true, symbol, Date.now()));
+    await flush();
+    expect(buy.mock.calls[0][0]).toMatchObject({ barrier: 2 });
+    runtime.tick(5, 104, true, symbol, Date.now());
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 104 });
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 1 });
+});
+
+it.each(['stale', 'historical', 'unverified exit', 'exit tick not received', 'gap'])('waits for a live tick after a %s settlement candidate', async reason => {
+    const buy = jest.fn(async request => ({ buy: { contract_id: 1, buy_price: request.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75, recoveryThreshold: 50 }),
+        buy, journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [0, 3, 5, 6].forEach((digit, index) => runtime.tick(digit, 100 + index, true, symbol, Date.now()));
+    await flush();
+    runtime.tick(5, 104, reason !== 'historical', symbol, Date.now() - (reason === 'stale' ? 1000 : 0));
+    if (reason === 'gap') runtime.clearPendingTick(symbol);
+    const settlement = { contract_id: 1, status: 'lost', profit: -1, sell_price: 0,
+        ...(reason === 'unverified exit' ? {} : { exit_spot_time: reason === 'exit tick not received' ? 105 : 104 }) };
+    runtime.settle(settlement);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(5, 106, true, symbol, Date.now());
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ barrier: 4 });
+});

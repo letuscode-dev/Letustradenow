@@ -16,17 +16,35 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
     const entry = numberInRange(entryThreshold, 'Over 2 percentage (0–100)', 0, 100);
     const recovery = numberInRange(recoveryThreshold, 'Over 4 percentage (0–100)', 0, 100);
     const tickInterval = current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null;
+    const signalForWindow = (detector, risk) => {
+        if (detector.length < size) return null;
+        const over2Percent = 100 * detector.over2 / size;
+        const over4Percent = 100 * detector.over4 / size;
+        const barrier = risk.recovery ? 4 : 2;
+        const probability = risk.recovery ? over4Percent : over2Percent;
+        const threshold = risk.recovery ? recovery : entry;
+        if (probability < threshold) return null;
+        return { tickIndex: ++detector.signalId, contractType: 'DIGITOVER', barrier, duration: 1,
+            recovery: risk.recovery, probability, threshold, over2Percent, over4Percent, windowSize: size,
+            timestamp: detector.lastTimestamp, symbol: market };
+    };
 
     return {
         multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
         monitorAllContracts: true, prioritizeExecution: true, reportPurchaseBeforeSettlement: true,
         resetOnUnverifiableDisconnect: true, staleBufferedAnalysisOnly: true, suppressSignalJournal: true,
+        initialHistoryTicks: tickInterval(market) === null ? 0 : size - 1,
+        settlementPollMs: 1500,
         tickInterval,
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake, maxLosses: 1, profitThreshold: 1 }),
             recovery: false, trades: 0, wins: 0, losses: 0 }),
-        createDetector: () => ({ digits: Array(size), length: 0, next: 0, over2: 0, over4: 0, signalId: 0 }),
-        evaluate(detector, digit, risk, current) {
+        createDetector: () => ({ digits: Array(size), length: 0, next: 0, over2: 0, over4: 0, signalId: 0,
+            lastTimestamp: null, lastReceivedAt: null, lastTickLive: false }),
+        evaluate(detector, digit, risk, current, timestamp, executable = true, available = true, receivedAt = Date.now()) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;
+            detector.lastTimestamp = timestamp;
+            detector.lastReceivedAt = receivedAt;
+            detector.lastTickLive = executable;
             if (detector.length === size) {
                 const old = detector.digits[detector.next];
                 if (old > 2) detector.over2 -= 1;
@@ -36,22 +54,21 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
             detector.next = (detector.next + 1) % size;
             if (digit > 2) detector.over2 += 1;
             if (digit > 4) detector.over4 += 1;
-            if (detector.length < size) return null;
-            const over2Percent = 100 * detector.over2 / size;
-            const over4Percent = 100 * detector.over4 / size;
-            const barrier = risk.recovery ? 4 : 2;
-            const probability = risk.recovery ? over4Percent : over2Percent;
-            const threshold = risk.recovery ? recovery : entry;
-            if (probability < threshold) return null;
-            return { tickIndex: ++detector.signalId, contractType: 'DIGITOVER', barrier, duration: 1,
-                recovery: risk.recovery, probability, threshold, over2Percent, over4Percent, windowSize: size };
+            // Keep the rolling counts current during an open contract or
+            // history replay without creating signals that cannot be bought.
+            if (!executable || !available) return null;
+            return signalForWindow(detector, risk);
         },
         reset(detector) {
             detector.length = 0;
             detector.next = 0;
             detector.over2 = 0;
             detector.over4 = 0;
+            detector.lastTimestamp = null;
+            detector.lastReceivedAt = null;
+            detector.lastTickLive = false;
         },
+        invalidateLiveTick: detector => { detector.lastTickLive = false; },
         recordSkip() {},
         recordPurchase(risk) { risk.trades += 1; },
         applySettlement(risk, outcome, round) {
@@ -67,6 +84,20 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
             // Every loss keeps the bot in recovery; any win returns to entry.
             risk.recovery = outcome.result === 'lost';
             risk.stake = risk.initialStake;
+        },
+        afterSettlement(detector, risk, outcome) {
+            const interval = tickInterval(market);
+            const exitTime = outcome?.exitTime;
+            const entryTime = outcome?.signal?.timestamp;
+            const age = Date.now() - detector.lastReceivedAt;
+            // A signal from before the contract's exit cannot describe the
+            // current window. Never reuse historical, stale or unverified ticks.
+            if (interval === null || !detector.lastTickLive || detector.lastReceivedAt == null ||
+                !Number.isInteger(detector.lastTimestamp) || exitTime == null || exitTime === '' ||
+                !Number.isInteger(Number(exitTime)) || detector.lastTimestamp < Number(exitTime) ||
+                !Number.isInteger(entryTime) || detector.lastTimestamp <= entryTime ||
+                age < 0 || age >= interval * 1000) return null;
+            return signalForWindow(detector, risk);
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit }),
         formatPattern: signal => `Over ${signal.barrier}: ${signal.probability.toFixed(2)}% over ${signal.windowSize} ticks`,

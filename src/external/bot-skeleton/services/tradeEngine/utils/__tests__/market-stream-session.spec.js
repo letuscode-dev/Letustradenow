@@ -21,6 +21,7 @@ const createApi = (initialTicks = {}, options = {}) => {
             removeEventListener: (_name, fn) => closeListeners.delete(fn) },
         onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
         send: jest.fn(async request => {
+            if (request.ticks_history && options.history) return options.history(request);
             if (request.ticks) {
                 const [epoch, digit] = initialTicks[request.ticks] || [1, 9];
                 const first = tick(request.ticks, epoch, digit);
@@ -36,6 +37,29 @@ const createApi = (initialTicks = {}, options = {}) => {
     };
     return { api, emit, tick, disconnect: () => { api.connection.readyState = 3; [...closeListeners].forEach(fn => fn()); } };
 };
+
+it('initializes the probability window from tick history before trading the live tip', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 5] }, { history: () => ({ pip_size: 2, history: {
+        times: Array.from({ length: 14 }, (_, index) => 86 + index),
+        prices: Array.from({ length: 14 }, (_, index) => index < 6 ? 100 : 100.03),
+    } }) });
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    await flush();
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(live.api.send.mock.calls.map(([request]) => request).find(request => request.ticks_history)).toMatchObject({
+        ticks_history: symbol, start: 86, end: '99', count: 14, style: 'ticks',
+    });
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbol, contract_type: 'DIGITOVER', barrier: '2', duration: 1 });
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
 
 it('buys Over 2 and then a threshold-qualified Over 4 after a loss on the selected market', async () => {
     const symbol = '1HZ75V';
