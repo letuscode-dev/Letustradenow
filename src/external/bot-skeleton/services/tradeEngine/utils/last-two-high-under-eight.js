@@ -6,13 +6,29 @@ const value = item => item == null || item === '' ? 'unavailable' : String(item)
 const isDigit = digit => Number.isInteger(digit) && digit >= 0 && digit <= 9;
 
 const settlementDigit = outcome => {
-    const exitSpotDigit = mirrorTickDigit(outcome?.exitSpot, outcome?.signal?.pipSize);
+    const readDigit = price => typeof price === 'string' && !price.trim()
+        ? null : mirrorTickDigit(price, outcome?.signal?.pipSize);
+    const exitSpotDigit = readDigit(outcome?.exitSpot);
     if (exitSpotDigit !== null) return exitSpotDigit;
     if (typeof outcome?.exitTickDisplay === 'string') {
         const text = outcome.exitTickDisplay.trim().replace(/,/g, '');
         if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text[text.length - 1]);
     }
-    return mirrorTickDigit(outcome?.exitTick, outcome?.signal?.pipSize);
+    return readDigit(outcome?.exitTick);
+};
+
+const contractSettlementDigit = (contract, signal) => {
+    const direct = settlementDigit({
+        exitSpot: contract?.exit_spot,
+        exitTick: contract?.exit_tick,
+        exitTickDisplay: contract?.exit_tick_display_value,
+        signal,
+    });
+    if (direct !== null) return direct;
+    const time = contract?.exit_spot_time ?? contract?.exit_tick_time;
+    const last = contract?.tick_stream?.[contract.tick_stream.length - 1];
+    if (time == null || time === '' || last?.epoch == null || last.epoch === '' || Number(time) !== Number(last.epoch)) return null;
+    return settlementDigit({ exitTick: last.tick, exitTickDisplay: last.tick_display_value, signal });
 };
 
 const summary = (stats, currency) =>
@@ -87,20 +103,10 @@ export const createLastTwoHighUnderEightStrategy = ({ symbols }) => {
         recordPurchase(risk) {
             risk.trades += 1;
         },
-        isSettlementReady: (contract, signal) => settlementDigit({
-            exitSpot: contract?.exit_spot,
-            exitTick: contract?.exit_tick,
-            exitTickDisplay: contract?.exit_tick_display_value,
-            signal,
-        }) !== null,
-        getSettlementDigit: (contract, signal) => settlementDigit({
-            exitSpot: contract?.exit_spot,
-            exitTick: contract?.exit_tick,
-            exitTickDisplay: contract?.exit_tick_display_value,
-            signal,
-        }),
+        isSettlementReady: (contract, signal) => contractSettlementDigit(contract, signal) !== null,
+        getSettlementDigit: contractSettlementDigit,
         applySettlement(risk, outcome, round) {
-            const digit = settlementDigit(outcome);
+            const digit = outcome?.settlementDigit ?? settlementDigit(outcome);
             const won = digit !== null && digit < 8;
             if (digit === null || !['won', 'lost'].includes(outcome?.result) || !Number.isFinite(outcome?.profit) ||
                 (won ? outcome.result !== 'won' : outcome.result !== 'lost') ||
@@ -138,7 +144,7 @@ export const createLastTwoHighUnderEightStrategy = ({ symbols }) => {
             }
             if (event.type === 'settlement') {
                 return {
-                    message: `Two High Digits Under 8 | ${event.result.toUpperCase()} | Market: ${event.signal.symbol} | ID: ${event.contract_id} | Under 8 | Settlement digit: ${value(settlementDigit(event))} | Net profit/loss: ${event.profit} ${currency} | ${summary(event.statistics, currency)}`,
+                    message: `Two High Digits Under 8 | ${event.result.toUpperCase()} | Market: ${event.signal.symbol} | ID: ${event.contract_id} | Under 8 | Settlement digit: ${value(event.settlementDigit ?? settlementDigit(event))} | Net profit/loss: ${event.profit} ${currency} | ${summary(event.statistics, currency)}`,
                     className: event.result === 'won' ? 'journal__text--success' : 'journal__text--error',
                 };
             }
