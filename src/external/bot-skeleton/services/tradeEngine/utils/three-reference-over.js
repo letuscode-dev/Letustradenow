@@ -61,8 +61,14 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
             const total = round(risk.totalProfit + outcome.profit);
             if (!Number.isFinite(total)) throw new Error('Invalid calculated profit.');
             risk.totalProfit = total;
-            if (outcome.result === 'won') risk.wins += 1;
-            else risk.losses += 1;
+            if (outcome.result === 'won') {
+                risk.wins += 1;
+                risk.inARow = 0;
+            } else {
+                risk.losses += 1;
+                risk.lossCount += 1;
+                risk.inARow += 1;
+            }
             risk.stake = risk.initialStake;
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit,

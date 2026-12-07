@@ -77,6 +77,18 @@ it('does not place an order when the recorded digits do not meet the Over 2 cond
     expect(runtime.signals[0]).toMatchObject({ reference: 4, status: 'skipped', contractType: null });
 });
 
+it('records consecutive losses accurately and resets the count after a win without changing the stake', () => {
+    const strategy = createThreeReferenceOverStrategy({ symbol });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => value);
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => value);
+    expect(risk).toMatchObject({ losses: 2, lossCount: 2, inARow: 2, stake: 1, totalProfit: -2, stopped: false });
+    expect(strategy.formatJournal({ type: 'settlement', result: 'lost', signal: { barrier: 2 }, inARow: risk.inARow }, 'USD').message)
+        .toContain('Consecutive losses: 2');
+    strategy.applySettlement(risk, { result: 'won', profit: 0.5 }, value => value);
+    expect(risk).toMatchObject({ wins: 1, lossCount: 2, inARow: 0, stake: 1, totalProfit: -1.5, stopped: false });
+});
+
 it('submits the selected market, configured stake, chosen side and three-tick duration', async () => {
     const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
     const runtime = createMirrorRuntime({ strategy: createThreeReferenceOverStrategy({ symbol }), buy,

@@ -63,6 +63,29 @@ it.each([
     expect(session.isCleaned()).toBe(true);
 });
 
+it('restores a missing tick before analyzing a Three Reference Over entry', async () => {
+    const symbol = '1HZ75V';
+    let restoreHistory;
+    const live = createApi({ [symbol]: [100, 4] }, { history: () => new Promise(resolve => { restoreHistory = resolve; }) });
+    const strategy = createThreeReferenceOverStrategy({ symbol });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    [[101, 7], [102, 2], [104, 4], [105, 6], [106, 9], [107, 5], [108, 4]]
+        .forEach(([epoch, digit]) => live.emit(live.tick(symbol, epoch, digit)));
+    await flush();
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(0);
+    restoreHistory({ pip_size: 2, history: { times: [103], prices: [100.08] } });
+    await flush();
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2', duration: 3, underlying_symbol: symbol });
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('initializes the probability window from tick history before trading the live tip', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 5] }, { history: () => ({ pip_size: 2, history: {
