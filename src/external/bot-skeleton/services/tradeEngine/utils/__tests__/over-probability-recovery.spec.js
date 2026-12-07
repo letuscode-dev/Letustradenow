@@ -13,7 +13,7 @@ it('waits for a full 15-tick window and trades Over 2 at exactly 60%, updating t
         expect(strategy.evaluate(detector, digit, risk, symbol)).toBeNull();
     }
     expect(strategy.evaluate(detector, 5, risk, symbol)).toMatchObject({ barrier: 2, duration: 1,
-        contractType: 'DIGITOVER', probability: 60, over4Percent: 20 });
+        contractType: 'DIGITOVER', probability: 60, recoveryPercent: 20 });
     expect(strategy.evaluate(detector, 0, risk, symbol)).toMatchObject({ probability: 60 });
     expect(strategy.evaluate(detector, 0, risk, symbol)).toMatchObject({ probability: 60 });
     for (let index = 0; index < 4; index += 1) strategy.evaluate(detector, 0, risk, symbol);
@@ -26,7 +26,7 @@ it('uses Over 4 only after loss, waits for its threshold and repeats recovery af
     const risk = strategy.createRisk({ stake: 2 });
     const feed = digit => strategy.evaluate(detector, digit, risk, symbol);
     [0, 3, 4].forEach(feed);
-    expect(feed(5)).toMatchObject({ barrier: 2, probability: 75, over4Percent: 25 });
+    expect(feed(5)).toMatchObject({ barrier: 2, probability: 75, recoveryPercent: 25 });
     strategy.applySettlement(risk, { result: 'lost', profit: -2 }, round);
     expect(feed(0)).toBeNull();
     expect(feed(6)).toMatchObject({ barrier: 4, probability: 50, recovery: true });
@@ -42,6 +42,28 @@ it.each([[0, 60, 50], [1001, 60, 50], [15, -1, 50], [15, 60, 101], [15, '', 50]]
         expect(() => createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold })).toThrow();
     }
 );
+
+it('calculates both configurable Over barriers and sends the configured tick duration', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75,
+        recoveryThreshold: 50, duration: 3, entryBarrier: 1, recoveryBarrier: 6 });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk({ stake: 1 });
+    const feed = digit => strategy.evaluate(detector, digit, risk, symbol);
+    [0, 2, 6].forEach(feed);
+    expect(feed(7)).toMatchObject({ contractType: 'DIGITOVER', barrier: 1, duration: 3,
+        probability: 75, entryPercent: 75, recoveryPercent: 25 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
+    expect(feed(0)).toBeNull();
+    expect(feed(8)).toMatchObject({ barrier: 6, duration: 3, probability: 50, recovery: true });
+});
+
+it.each([
+    ['duration', 0], ['duration', 11], ['duration', 1.5], ['duration', null],
+    ['entryBarrier', -1], ['entryBarrier', 9], ['entryBarrier', 1.5],
+    ['recoveryBarrier', -1], ['recoveryBarrier', 9], ['recoveryBarrier', ''],
+])('rejects invalid %s value %s', (name, value) => {
+    expect(() => createOverProbabilityRecoveryStrategy({ symbol, [name]: value })).toThrow();
+});
 
 it('sizes recovery from cumulative confirmed losses and actual wins using the configured net payout', () => {
     const strategy = createOverProbabilityRecoveryStrategy({ symbol, payoutPercent: 50 });

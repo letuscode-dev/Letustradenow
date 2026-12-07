@@ -193,18 +193,43 @@ it('passes the selected market and configured probability thresholds into the Ov
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25' } })
-        .runOverProbabilityRecovery(2, 4, 75, 50, 50, 5, 4);
+        .runOverProbabilityRecovery(2, 4, 75, 50, 50, 5, 4, 3, 1, 6);
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
     expect(settings).toEqual({ stake: 2, symbols: ['R_25'] });
     const detector = strategy.createDetector();
     const risk = strategy.createRisk(settings);
     [0, 3, 4].forEach(digit => expect(strategy.evaluate(detector, digit, risk, 'R_25')).toBeNull());
-    expect(strategy.evaluate(detector, 5, risk, 'R_25')).toMatchObject({ barrier: 2, threshold: 75 });
+    expect(strategy.evaluate(detector, 5, risk, 'R_25')).toMatchObject({ barrier: 1, duration: 3, threshold: 75 });
     strategy.applySettlement(risk, { result: 'lost', profit: -2 }, value => value);
     expect(risk.stake).toBe(6);
-    expect(strategy.evaluate(detector, 6, risk, 'R_25')).toMatchObject({ barrier: 4, threshold: 50 });
+    expect(strategy.evaluate(detector, 7, risk, 'R_25')).toBeNull();
+    expect(strategy.evaluate(detector, 8, risk, 'R_25')).toMatchObject({ barrier: 6, duration: 3, threshold: 50 });
     strategy.applySettlement(risk, { result: 'lost', profit: -3 }, value => value);
     expect(risk).toMatchObject({ stopped: true, stopReason: 'Stop loss reached' });
+});
+
+it('uses the visible trade options for stake, duration and entry barrier', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const tradeOptions = { symbol: 'R_25', amount: 3, duration: 5, duration_unit: 't', prediction: 1, basis: 'stake' };
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions })
+        .runOverProbabilityRecovery(1, 4, 75, 50, 95, 0, 0, 3, 2, 6);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ stake: 3, symbols: ['R_25'] });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk(settings);
+    [0, 2, 3].forEach(digit => strategy.evaluate(detector, digit, risk, 'R_25'));
+    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 1, duration: 5 });
+});
+
+it.each([
+    [{ duration_unit: 'm' }, 'duration must be specified in ticks'],
+    [{ basis: 'payout' }, 'requires stake as the trade basis'],
+])('rejects incompatible trade options %j', async (options, message) => {
+    api_base.api = { send: jest.fn() };
+    const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25', ...options } });
+    await expect(bot.runOverProbabilityRecovery(1)).rejects.toThrow(message);
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
 });
 
 it.each([['VRTC123', 1], ['CR123', 0]])(

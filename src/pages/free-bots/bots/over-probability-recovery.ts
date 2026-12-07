@@ -3,11 +3,14 @@ import { blockHelpers } from './blocks';
 const VARIABLES: [string, string][] = [
     ['opr_stake', 'Stake'],
     ['opr_window', 'Tick window'],
-    ['opr_entry', 'Over 2 minimum percent'],
-    ['opr_recovery', 'Over 4 recovery minimum percent'],
+    ['opr_entry', 'Entry minimum percent'],
+    ['opr_recovery', 'Recovery minimum percent'],
     ['opr_payout', 'Estimated recovery net payout percent'],
     ['opr_stop_loss', 'Stop loss (0 disables)'],
     ['opr_take_profit', 'Take profit (0 disables)'],
+    ['opr_duration', 'Duration in ticks'],
+    ['opr_entry_barrier', 'Entry Over barrier'],
+    ['opr_recovery_barrier', 'Recovery Over barrier'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 
@@ -26,11 +29,12 @@ export const OVER_PROBABILITY_RECOVERY_XML = `<xml xmlns="https://developers.goo
         n => set('opr_stake', num(1), n), n => set('opr_window', num(15), n),
         n => set('opr_entry', num(60), n), n => set('opr_recovery', num(50), n),
         n => set('opr_payout', num(95), n), n => set('opr_stop_loss', num(0), n),
-        n => set('opr_take_profit', num(0), n),
+        n => set('opr_take_profit', num(0), n), n => set('opr_duration', num(1), n),
+        n => set('opr_entry_barrier', num(2), n), n => set('opr_recovery_barrier', num(4), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
-      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${num(1)}</value>
-      <value name="AMOUNT">${v('opr_stake')}</value><value name="PREDICTION">${num(2)}</value>
+      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('opr_duration')}</value>
+      <value name="AMOUNT">${v('opr_stake')}</value><value name="PREDICTION">${v('opr_entry_barrier')}</value>
     </block></statement>
   </block>
   <block type="before_purchase" id="opr_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="over_probability_recovery_run">
@@ -38,6 +42,8 @@ export const OVER_PROBABILITY_RECOVERY_XML = `<xml xmlns="https://developers.goo
     <value name="ENTRY_THRESHOLD">${v('opr_entry')}</value><value name="RECOVERY_THRESHOLD">${v('opr_recovery')}</value>
     <value name="PAYOUT">${v('opr_payout')}</value>
     <value name="STOP_LOSS">${v('opr_stop_loss')}</value><value name="TAKE_PROFIT">${v('opr_take_profit')}</value>
+    <value name="DURATION">${v('opr_duration')}</value><value name="ENTRY_BARRIER">${v('opr_entry_barrier')}</value>
+    <value name="RECOVERY_BARRIER">${v('opr_recovery_barrier')}</value>
   </block></statement></block>
   <block type="after_purchase" id="opr_after" x="900" y="60"></block>
 </xml>`;

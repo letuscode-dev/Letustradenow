@@ -70,8 +70,8 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'over-probability-recovery',
         title: 'Over Probability Recovery',
-        description: 'Trades Over 2 at the entry threshold; after a loss, waits for Over 4 recovery. Configure estimated net payout, stop loss and take profit.',
-        tags: ['Demo & Real', 'Digit Over', '1 Tick', 'Configurable'],
+        description: 'Trades a configurable Over barrier at the entry threshold; after a loss, waits for the recovery barrier and threshold. Configure stake, duration, payout and limits.',
+        tags: ['Demo & Real', 'Digit Over', 'Configurable'],
         xml: OVER_PROBABILITY_RECOVERY_XML,
     },
 ];

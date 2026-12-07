@@ -85,6 +85,34 @@ it('buys Over 2 and then a threshold-qualified Over 4 after a loss on the select
     expect(session.isCleaned()).toBe(true);
 });
 
+it('sends the configured duration and Over barriers for both entry and recovery', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 0] });
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75,
+        recoveryThreshold: 50, entryBarrier: 1, recoveryBarrier: 6, duration: 3, payoutPercent: 50 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    [2, 6, 7].forEach((digit, index) => live.emit(live.tick(symbol, 101 + index, digit)));
+    await flush();
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbol, contract_type: 'DIGITOVER',
+        barrier: '1', duration: 3, duration_unit: 't', amount: 1 });
+    [0, 0, 0].forEach((digit, index) => live.emit(live.tick(symbol, 104 + index, digit)));
+    expect(buys()).toHaveLength(1);
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'lost', profit: '-1', sell_price: '0' } });
+    live.emit(live.tick(symbol, 107, 7));
+    expect(buys()).toHaveLength(1);
+    live.emit(live.tick(symbol, 108, 8));
+    expect(buys()[1].parameters).toMatchObject({ underlying_symbol: symbol, contract_type: 'DIGITOVER',
+        barrier: '6', duration: 3, duration_unit: 't', amount: 3 });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', profit: '1.5', sell_price: '4.5' } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('uses the known market precision when an Over probability tick omits pip_size', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 0] });

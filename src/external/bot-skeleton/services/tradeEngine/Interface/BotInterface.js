@@ -688,10 +688,18 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
-        runOverProbabilityRecovery: async (stake, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 95, stopLoss = 0, takeProfit = 0) => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold, payoutPercent, stopLoss, takeProfit });
-            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+        runOverProbabilityRecovery: async (stake, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 95, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 4) => {
+            const options = tradeEngine.tradeOptions || {};
+            const symbol = options.symbol;
+            if (options.duration_unit != null && options.duration_unit !== 't') {
+                throw new Error('Over Probability Recovery duration must be specified in ticks.');
+            }
+            if (options.basis != null && options.basis !== 'stake') {
+                throw new Error('Over Probability Recovery requires stake as the trade basis.');
+            }
+            const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold, payoutPercent, stopLoss, takeProfit,
+                duration: options.duration ?? duration, entryBarrier: options.prediction ?? entryBarrier, recoveryBarrier });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [symbol] },
                 strategy, label: 'Over Probability Recovery', seedHistory: false });
         },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
