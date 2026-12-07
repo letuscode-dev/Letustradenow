@@ -50,8 +50,9 @@ it.each([[0, 8], [1.5, 8], [1001, 8], [2, 0], [2, 10], [2, 4.5]])(
     }
 );
 
-it('keeps every Volatility feed independent and submits the matched market with one-tick Under 8', async () => {
-    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake, payout: 1.1 } }));
+it('trades the latest fresh signal after settlement without mixing market feeds', async () => {
+    let contractId = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++contractId, buy_price: order.stake, payout: 1.1 } }));
     const events = [];
     const runtime = createMirrorRuntime({
         strategy: create(),
@@ -76,14 +77,9 @@ it('keeps every Volatility feed independent and submits the matched market with 
     }));
 
     runtime.tick(9, 2, true, '1HZ10V', Date.now(), 2);
-    expect(events.find(event => event.type === 'signal' && event.status === 'skipped')).toMatchObject({
-        symbol: '1HZ10V',
-        previousDigit: 8,
-        currentDigit: 9,
-    });
-
+    runtime.tick(1, 5, true, 'R_10', Date.now(), 2);
+    expect(buy).toHaveBeenCalledTimes(1);
     runtime.settle({ contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1', exit_spot: '100.07' });
-    runtime.tick(9, 3, true, '1HZ10V', Date.now(), 2);
     await flush();
 
     expect(buy).toHaveBeenCalledTimes(2);
@@ -93,6 +89,58 @@ it('keeps every Volatility feed independent and submits the matched market with 
         barrier: 8,
         duration: 1,
     });
+    expect(events.find(event => event.type === 'signal' && event.symbol === '1HZ10V')).toMatchObject({
+        previousDigit: 8, currentDigit: 9, status: 'submitted',
+    });
+});
+
+it.each(['new low digit', 'stale signal', 'gap on market'])('does not trade a busy signal invalidated by %s', async reason => {
+    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: create(), buy, journal: jest.fn(), refreshContract: async () => ({}),
+        round, settings: { stake: 1 } });
+    const now = Date.now();
+    runtime.tick(8, 1, true, 'R_10', now, 2);
+    runtime.tick(9, 3, true, 'R_10', now, 2);
+    await flush();
+    const signalTime = reason === 'stale signal' ? Date.now() - 1000 : Date.now();
+    runtime.tick(8, 1, true, '1HZ10V', signalTime, 2);
+    runtime.tick(9, 2, true, '1HZ10V', signalTime, 2);
+    if (reason === 'new low digit') runtime.tick(7, 3, true, '1HZ10V', Date.now(), 2);
+    if (reason === 'gap on market') runtime.clearPendingTick('1HZ10V');
+    runtime.settle({ contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1', exit_spot: '100.07' });
+    expect(buy).toHaveBeenCalledTimes(1);
+});
+
+it('retains a fresh signal on one market when another market has a gap', async () => {
+    let contractId = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++contractId, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: create(), buy, journal: jest.fn(), refreshContract: async () => ({}),
+        round, settings: { stake: 1 } });
+    runtime.tick(8, 1, true, 'R_10', Date.now(), 2);
+    runtime.tick(9, 3, true, 'R_10', Date.now(), 2);
+    await flush();
+    runtime.tick(8, 1, true, '1HZ10V', Date.now(), 2);
+    runtime.tick(9, 2, true, '1HZ10V', Date.now(), 2);
+    runtime.clearPendingTick('R_10');
+    runtime.settle({ contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1', exit_spot: '100.07' });
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol: '1HZ10V', barrier: 8 });
+});
+
+it('selects the most recent eligible market when several signals arrive while busy', async () => {
+    let contractId = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++contractId, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: create(), buy, journal: jest.fn(), refreshContract: async () => ({}),
+        round, settings: { stake: 1 } });
+    runtime.tick(8, 1, true, 'R_10', Date.now(), 2);
+    runtime.tick(9, 3, true, 'R_10', Date.now(), 2);
+    await flush();
+    runtime.tick(8, 1, true, '1HZ10V', Date.now(), 2);
+    runtime.tick(9, 2, true, '1HZ10V', Date.now(), 2);
+    runtime.tick(8, 5, true, 'R_10', Date.now(), 2);
+    runtime.settle({ contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1', exit_spot: '100.07' });
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol: 'R_10', barrier: 8 });
 });
 
 it.each([

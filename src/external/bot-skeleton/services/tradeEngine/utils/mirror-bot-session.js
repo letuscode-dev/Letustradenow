@@ -1,8 +1,8 @@
-import { createMirrorRuntime } from './mirror-runtime';
-import { createMirrorDerivStream } from './mirror-deriv-stream';
-import { mirrorContractForDisplay } from './mirror-contract-display';
-import { attachMirrorStreams } from './mirror-subscription-pacing';
 import { isDemoAccount } from '@/utils/account-helpers';
+import { mirrorContractForDisplay } from './mirror-contract-display';
+import { createMirrorDerivStream } from './mirror-deriv-stream';
+import { createMirrorRuntime } from './mirror-runtime';
+import { attachMirrorStreams } from './mirror-subscription-pacing';
 
 const hasSettlement = contract => {
     const present = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
@@ -197,6 +197,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             ...runtime,
             tick: (digit, epoch, live, receivedAt, pipSize) => runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize),
             resetWindow: () => runtime.resetWindow(symbol),
+            clearPendingTick: () => runtime.clearPendingTick(symbol),
         } : runtime;
         return createMirrorDerivStream({ runtime: marketRuntime, getApi,
             journal: strategy?.multiMarket ? event => journal({ ...event, symbol }) : journal,

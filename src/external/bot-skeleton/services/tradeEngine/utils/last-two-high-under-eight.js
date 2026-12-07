@@ -46,7 +46,7 @@ export const normalizeHighDigitsUnderSettings = (count = 2, barrier = 8) => {
     return { count: digits, barrier: prediction };
 };
 
-/** Scan each market independently; skip signals while another contract is open. */
+/** Scan each market independently, with at most one open contract. */
 export const createLastTwoHighUnderEightStrategy = ({ symbols, count = 2, barrier = 8 }) => {
     if (!Array.isArray(symbols) || !symbols.length || symbols.some(symbol => typeof symbol !== 'string' || !symbol.trim())) {
         throw new Error('At least one Volatility market is required.');
@@ -57,6 +57,9 @@ export const createLastTwoHighUnderEightStrategy = ({ symbols, count = 2, barrie
     return {
         multiMarket: true,
         skipBusySignals: true,
+        reuseLatestBusyTickByMarket: true,
+        latestTickMaxAgeMs: symbol => /^R_\d+$/.test(symbol) ? 2000 : 1000,
+        settlementPollMs: 1500,
         bufferEarlySettlements: true,
         monitorAllContracts: true,
         prioritizeExecution: true,

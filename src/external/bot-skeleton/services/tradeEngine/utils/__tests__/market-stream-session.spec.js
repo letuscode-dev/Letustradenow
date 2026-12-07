@@ -78,6 +78,31 @@ it('does not treat a blank settlement price as digit zero', () => {
     expect(strategy.isSettlementReady({ exit_spot: '   ' }, { pipSize: 2 })).toBe(false);
 });
 
+it('sends a fresh signal from another market immediately on settlement', async () => {
+    const symbols = ['1HZ10V', 'R_10'];
+    const live = createApi({ '1HZ10V': [100, 8], 'R_10': [100, 8] });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols }, strategy: createLastTwoHighUnderEightStrategy({ symbols }),
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    live.emit(live.tick('R_10', 102, 9));
+    await flush();
+    live.emit(live.tick('1HZ10V', 101, 9));
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'won', sell_price: '1.1', profit: '0.1', exit_spot: '100.07',
+    } });
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1].parameters).toMatchObject({ underlying_symbol: '1HZ10V', contract_type: 'DIGITUNDER', barrier: '8', duration: 1 });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 2, status: 'lost', sell_price: '0', profit: '-1', exit_spot: '100.08',
+    } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('scans multiple Volatility feeds and buys on the market with the matching hybrid signal', async () => {
     const symbols = ['1HZ10V', '1HZ25V'];
     let contractId = 0;

@@ -21,11 +21,14 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     let executionPaused = false;
     let pendingBuys = 0;
     let latestBusyTick = null;
+    const latestBusyTicksByMarket = new Map();
+    let busyTickSequence = 0;
 
     const stop = reason => {
         if (!enabled) return;
         enabled = false;
         latestBusyTick = null;
+        latestBusyTicksByMarket.clear();
         while (waitingSignals.length) {
             const signal = waitingSignals.shift();
             signal.status = 'restricted';
@@ -151,6 +154,20 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             afterRequest();
             return;
         }
+        if (!waitingSignals.length && strategy?.reuseLatestBusyTickByMarket && latestBusyTicksByMarket.size) {
+            const now = Date.now();
+            let latest = null;
+            latestBusyTicksByMarket.forEach(candidate => {
+                const age = now - candidate.receivedAt;
+                const maxAge = strategy.latestTickMaxAgeMs?.(candidate.symbol);
+                if (age >= 0 && Number.isFinite(maxAge) && age < maxAge &&
+                    (!latest || candidate.sequence > latest.sequence)) latest = candidate;
+            });
+            // A signal can only be used once. Other markets will be checked
+            // again on their next tick while this new contract is pending.
+            latestBusyTicksByMarket.clear();
+            if (latest) waitingSignals.push(makeSignal(latest.pattern, latest.timestamp, latest.symbol));
+        }
         if (!waitingSignals.length && latestBusyTick) {
             const latest = latestBusyTick;
             latestBusyTick = null;
@@ -260,6 +277,15 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
         const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available, receivedAt, pipSize);
         const pattern = Array.isArray(result) ? result[0] : result;
+        if (strategy?.reuseLatestBusyTickByMarket) {
+            // A newer tick invalidates any pending signal for that market,
+            // even when the newer tick no longer satisfies the rule.
+            latestBusyTicksByMarket.delete(symbol);
+            if (!executionPaused && !available && executable && pattern && pattern.entryPassed !== false) {
+                latestBusyTicksByMarket.set(symbol, { pattern, timestamp, symbol, receivedAt, sequence: ++busyTickSequence });
+            }
+            if (!available || !executable) return;
+        }
         if (strategy?.reuseLatestBusyTick) {
             latestBusyTick = !executionPaused && !available && executable && pattern
                 ? { pattern, timestamp, symbol, receivedAt } : null;
@@ -303,13 +329,19 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         }
     };
 
-    const pauseExecution = () => { executionPaused = true; latestBusyTick = null; };
+    const pauseExecution = () => { executionPaused = true; latestBusyTick = null; latestBusyTicksByMarket.clear(); };
     const resumeExecution = () => { executionPaused = false; submitNext(); };
 
     return { tick, settle, stop, pauseExecution, resumeExecution,
         staleBufferedAnalysisOnly: Boolean(strategy?.staleBufferedAnalysisOnly),
-        resetWindow: symbol => strategy.reset(detector, symbol), clearPendingTick: () => {
+        resetWindow: symbol => {
+            if (symbol) latestBusyTicksByMarket.delete(symbol);
+            else latestBusyTicksByMarket.clear();
+            strategy.reset(detector, symbol);
+        }, clearPendingTick: symbol => {
             latestBusyTick = null;
+            if (symbol) latestBusyTicksByMarket.delete(symbol);
+            else latestBusyTicksByMarket.clear();
             strategy?.invalidateLiveTick?.(detector);
         }, risk, tracker, signals,
         isEnabled: () => enabled, pendingBuys: () => pendingBuys, queuedSignals: () => waitingSignals.length };
