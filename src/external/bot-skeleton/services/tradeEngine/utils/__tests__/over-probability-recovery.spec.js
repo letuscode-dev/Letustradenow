@@ -32,7 +32,7 @@ it('uses Over 4 only after loss, waits for its threshold and repeats recovery af
     expect(feed(6)).toMatchObject({ barrier: 4, probability: 50, recovery: true });
     strategy.applySettlement(risk, { result: 'lost', profit: -2 }, round);
     expect(feed(7)).toMatchObject({ barrier: 4, recovery: true });
-    strategy.applySettlement(risk, { result: 'won', profit: 1 }, round);
+    strategy.applySettlement(risk, { result: 'won', profit: 4 }, round);
     expect(risk.stake).toBe(2);
     expect(feed(8)).toMatchObject({ barrier: 2, recovery: false });
 });
@@ -42,6 +42,38 @@ it.each([[0, 60, 50], [1001, 60, 50], [15, -1, 50], [15, 60, 101], [15, '', 50]]
         expect(() => createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold })).toThrow();
     }
 );
+
+it('sizes recovery from cumulative confirmed losses and actual wins using the configured net payout', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, payoutPercent: 50 });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
+    expect(risk).toMatchObject({ totalLoss: 1, stake: 3, recovery: true });
+    strategy.applySettlement(risk, { result: 'lost', profit: -3 }, round);
+    expect(risk).toMatchObject({ totalLoss: 4, stake: 9, recovery: true });
+    strategy.applySettlement(risk, { result: 'won', profit: 1 }, round);
+    expect(risk).toMatchObject({ totalLoss: 3, stake: 7, recovery: true });
+    strategy.applySettlement(risk, { result: 'won', profit: 3.5 }, round);
+    expect(risk).toMatchObject({ totalLoss: 0, stake: 1, recovery: false });
+});
+
+it('rounds the next stake using account precision and resets on a complete recovery', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, payoutPercent: 60 });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
+    expect(risk.stake).toBe(2.67);
+    strategy.applySettlement(risk, { result: 'won', profit: 1.6 }, round);
+    expect(risk).toMatchObject({ totalLoss: 0, stake: 1, recovery: false });
+});
+
+it.each([0, -1, '', null, true, Infinity, 'abc'])('rejects an invalid net payout percentage %s', payoutPercent => {
+    expect(() => createOverProbabilityRecoveryStrategy({ symbol, payoutPercent })).toThrow('payout');
+});
+
+it('stops rather than using a non-finite recovery stake', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, payoutPercent: 100 });
+    const risk = strategy.createRisk({ stake: 1 });
+    expect(() => strategy.applySettlement(risk, { result: 'lost', profit: -Number.MAX_VALUE }, value => value)).toThrow('recovery stake');
+});
 
 it('does not place a recovery order until the entry loss is confirmed and the recovery threshold is met', async () => {
     let id = 0;
@@ -59,7 +91,7 @@ it('does not place a recovery order until the entry loss is confirmed and the re
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.tick(6, 6, true, symbol);
     await flush();
-    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 1 });
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 2 });
 });
 
 it('rechecks the latest exit tick in recovery mode as soon as the loss is confirmed', async () => {
@@ -74,7 +106,7 @@ it('rechecks the latest exit tick in recovery mode as soon as the loss is confir
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 104 });
     expect(buy).toHaveBeenCalledTimes(2);
-    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 1 });
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 2 });
 });
 
 it.each(['stale', 'historical', 'unverified exit', 'exit tick not received', 'gap'])('waits for a live tick after a %s settlement candidate', async reason => {

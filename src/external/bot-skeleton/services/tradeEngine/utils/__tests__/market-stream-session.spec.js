@@ -78,7 +78,7 @@ it('buys Over 2 and then a threshold-qualified Over 4 after a loss on the select
     [0, 0].forEach((digit, index) => live.emit(live.tick(symbol, 104 + index, digit)));
     expect(buys()).toHaveLength(1);
     live.emit(live.tick(symbol, 106, 6));
-    expect(buys()[1]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITOVER', barrier: '4', duration: 1, underlying_symbol: symbol } });
+    expect(buys()[1]).toMatchObject({ price: 2, parameters: { amount: 2, contract_type: 'DIGITOVER', barrier: '4', duration: 1, underlying_symbol: symbol } });
     await flush();
     live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', profit: '1', sell_price: '2' } });
     session.stop();

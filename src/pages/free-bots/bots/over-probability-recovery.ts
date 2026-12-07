@@ -5,6 +5,7 @@ const VARIABLES: [string, string][] = [
     ['opr_window', 'Tick window'],
     ['opr_entry', 'Over 2 minimum percent'],
     ['opr_recovery', 'Over 4 recovery minimum percent'],
+    ['opr_payout', 'Estimated recovery net payout percent'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 
@@ -22,6 +23,7 @@ export const OVER_PROBABILITY_RECOVERY_XML = `<xml xmlns="https://developers.goo
     <statement name="INITIALIZATION">${chain([
         n => set('opr_stake', num(1), n), n => set('opr_window', num(15), n),
         n => set('opr_entry', num(60), n), n => set('opr_recovery', num(50), n),
+        n => set('opr_payout', num(100), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
       <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${num(1)}</value>
@@ -31,6 +33,7 @@ export const OVER_PROBABILITY_RECOVERY_XML = `<xml xmlns="https://developers.goo
   <block type="before_purchase" id="opr_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="over_probability_recovery_run">
     <value name="STAKE">${v('opr_stake')}</value><value name="WINDOW">${v('opr_window')}</value>
     <value name="ENTRY_THRESHOLD">${v('opr_entry')}</value><value name="RECOVERY_THRESHOLD">${v('opr_recovery')}</value>
+    <value name="PAYOUT">${v('opr_payout')}</value>
   </block></statement></block>
   <block type="after_purchase" id="opr_after" x="900" y="60"></block>
 </xml>`;

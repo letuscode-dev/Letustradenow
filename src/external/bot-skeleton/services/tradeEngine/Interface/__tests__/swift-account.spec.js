@@ -193,7 +193,7 @@ it('passes the selected market and configured probability thresholds into the Ov
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25' } })
-        .runOverProbabilityRecovery(2, 4, 75, 50);
+        .runOverProbabilityRecovery(2, 4, 75, 50, 50);
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
     expect(settings).toEqual({ stake: 2, symbols: ['R_25'] });
     const detector = strategy.createDetector();
@@ -201,6 +201,7 @@ it('passes the selected market and configured probability thresholds into the Ov
     [0, 3, 4].forEach(digit => expect(strategy.evaluate(detector, digit, risk, 'R_25')).toBeNull());
     expect(strategy.evaluate(detector, 5, risk, 'R_25')).toMatchObject({ barrier: 2, threshold: 75 });
     strategy.applySettlement(risk, { result: 'lost', profit: -2 }, value => value);
+    expect(risk.stake).toBe(6);
     expect(strategy.evaluate(detector, 6, risk, 'R_25')).toMatchObject({ barrier: 4, threshold: 50 });
 });
 
