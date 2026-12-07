@@ -162,6 +162,7 @@ import {
     onlyUpsDownsResultLines,
     resolveOnlyUpsDownsCall,
 } from '../utils/only-ups-downs';
+import { createOverProbabilityRecoveryStrategy } from '../utils/over-probability-recovery';
 import {
     applyParityRunSettlement,
     armParityRunPrediction,
@@ -686,6 +687,12 @@ const getBotInterface = tradeEngine => {
             const strategy = createThirdTickAnchorDiffersStrategy({ symbol });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
+        },
+        runOverProbabilityRecovery: async (stake, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50) => {
+            const symbol = tradeEngine.tradeOptions?.symbol;
+            const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold });
+            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+                strategy, label: 'Over Probability Recovery', seedHistory: false });
         },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
             const settings = normalizeHighDigitsUnderSettings(count, barrier);

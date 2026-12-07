@@ -2,6 +2,7 @@ import { ANCHOR_PAIR_HYBRID_XML } from './bots/anchor-pair-hybrid';
 import { BOUNDARY_BOUNCE_XML } from './bots/boundary-bounce';
 import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
 import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
+import { OVER_PROBABILITY_RECOVERY_XML } from './bots/over-probability-recovery';
 import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
 import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
 import { THIRD_TICK_ANCHOR_DIFFERS_XML } from './bots/third-tick-anchor-differs';
@@ -65,5 +66,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Scans active Volatility markets and trades one-tick Under after a configurable number of consecutive digits over 7. Set the Under barrier and stake in Bot Builder.',
         tags: ['Demo & Real', 'All Volatilities', 'Digit Under', '1 Tick'],
         xml: TWO_HIGH_DIGITS_UNDER_EIGHT_XML,
+    },
+    {
+        id: 'over-probability-recovery',
+        title: 'Over Probability Recovery',
+        description: 'Trades Over 2 when its recent-digit percentage meets the entry threshold; after a loss, waits for the Over 4 recovery threshold. Uses a fixed stake.',
+        tags: ['Demo & Real', 'Digit Over', '1 Tick', 'Configurable'],
+        xml: OVER_PROBABILITY_RECOVERY_XML,
     },
 ];

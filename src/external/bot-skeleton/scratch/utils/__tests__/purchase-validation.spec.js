@@ -77,6 +77,7 @@ it.each([
     ['Boundary Bounce', 'boundary_bounce_run'],
     ['Third Tick Anchor Differs', 'third_tick_anchor_differs_run'],
     ['Two High Digits Under 8', 'last_two_high_under_eight_run'],
+    ['Over Probability Recovery', 'over_probability_recovery_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'swift_odd_over_under_run'
@@ -93,7 +94,9 @@ it.each([
                             ? require('../../../../../pages/free-bots/bots/boundary-bounce').BOUNDARY_BOUNCE_XML
                             : runnerType === 'third_tick_anchor_differs_run'
                                 ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
-                                : require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML;
+                                : runnerType === 'last_two_high_under_eight_run'
+                                    ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
+                                    : require('../../../../../pages/free-bots/bots/over-probability-recovery').OVER_PROBABILITY_RECOVERY_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -117,7 +120,8 @@ it.each([
             else if (runnerType === 'anchor_pair_hybrid_run') require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
             else if (runnerType === 'boundary_bounce_run') require('../../blocks/Binary/Tick Analysis/boundary_bounce');
             else if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
-            else require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else require('../../blocks/Binary/Tick Analysis/over_probability_recovery');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -170,6 +174,10 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, count, barrier);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8);\n');
+        }
+        if (runnerType === 'over_probability_recovery_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, window, entry_threshold, recovery_threshold);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

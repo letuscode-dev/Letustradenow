@@ -139,6 +139,7 @@ const Interpreter = () => {
         js_interpreter.setProperty(pseudo_bot_interface, 'runBoundaryBounce', createAsync(js_interpreter, bot_interface.runBoundaryBounce));
         js_interpreter.setProperty(pseudo_bot_interface, 'runThirdTickAnchorDiffers', createAsync(js_interpreter, bot_interface.runThirdTickAnchorDiffers));
         js_interpreter.setProperty(pseudo_bot_interface, 'runLastTwoHighUnderEight', createAsync(js_interpreter, bot_interface.runLastTwoHighUnderEight));
+        js_interpreter.setProperty(pseudo_bot_interface, 'runOverProbabilityRecovery', createAsync(js_interpreter, bot_interface.runOverProbabilityRecovery));
         js_interpreter.setProperty(
             pseudo_bot_interface,
             'purchaseOverrideContractType',

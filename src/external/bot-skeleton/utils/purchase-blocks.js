@@ -12,6 +12,7 @@ export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'boundary_bounce_run',
     'third_tick_anchor_differs_run',
     'last_two_high_under_eight_run',
+    'over_probability_recovery_run',
     'last_tick_digit_differ_purchase',
     'first_decimal_digit_differ_purchase',
 ];

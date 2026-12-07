@@ -1,0 +1,63 @@
+import { createMirrorRuntime } from '../mirror-runtime';
+import { createOverProbabilityRecoveryStrategy } from '../over-probability-recovery';
+
+const symbol = '1HZ75V';
+const round = n => Math.round(n * 100) / 100;
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+it('waits for a full 15-tick window and trades Over 2 at exactly 60%, updating the window each tick', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk({ stake: 1 });
+    for (const digit of [0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 5, 5]) {
+        expect(strategy.evaluate(detector, digit, risk, symbol)).toBeNull();
+    }
+    expect(strategy.evaluate(detector, 5, risk, symbol)).toMatchObject({ barrier: 2, duration: 1,
+        contractType: 'DIGITOVER', probability: 60, over4Percent: 20 });
+    expect(strategy.evaluate(detector, 0, risk, symbol)).toMatchObject({ probability: 60 });
+    expect(strategy.evaluate(detector, 0, risk, symbol)).toMatchObject({ probability: 60 });
+    for (let index = 0; index < 4; index += 1) strategy.evaluate(detector, 0, risk, symbol);
+    expect(strategy.evaluate(detector, 0, risk, symbol)).toBeNull();
+});
+
+it('uses Over 4 only after loss, waits for its threshold and repeats recovery after another loss', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75, recoveryThreshold: 50 });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk({ stake: 2 });
+    const feed = digit => strategy.evaluate(detector, digit, risk, symbol);
+    [0, 3, 4].forEach(feed);
+    expect(feed(5)).toMatchObject({ barrier: 2, probability: 75, over4Percent: 25 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -2 }, round);
+    expect(feed(0)).toBeNull();
+    expect(feed(6)).toMatchObject({ barrier: 4, probability: 50, recovery: true });
+    strategy.applySettlement(risk, { result: 'lost', profit: -2 }, round);
+    expect(feed(7)).toMatchObject({ barrier: 4, recovery: true });
+    strategy.applySettlement(risk, { result: 'won', profit: 1 }, round);
+    expect(risk.stake).toBe(2);
+    expect(feed(8)).toMatchObject({ barrier: 2, recovery: false });
+});
+
+it.each([[0, 60, 50], [1001, 60, 50], [15, -1, 50], [15, 60, 101], [15, '', 50]])(
+    'rejects invalid window or percentage settings', (windowSize, entryThreshold, recoveryThreshold) => {
+        expect(() => createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold })).toThrow();
+    }
+);
+
+it('does not place a recovery order until the entry loss is confirmed and the recovery threshold is met', async () => {
+    let id = 0;
+    const buy = jest.fn(async request => ({ buy: { contract_id: ++id, buy_price: request.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75, recoveryThreshold: 50 }),
+        buy, journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 } });
+    [0, 3, 4, 5].forEach((digit, index) => runtime.tick(digit, index, true, symbol));
+    await flush();
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy.mock.calls[0][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 2, duration: 1, stake: 1 });
+    runtime.tick(0, 4, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0 });
+    runtime.tick(0, 5, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(6, 6, true, symbol);
+    await flush();
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 1 });
+});

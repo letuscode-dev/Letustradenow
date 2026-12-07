@@ -189,6 +189,21 @@ it.each(['VRTC123', 'CR123'])('starts Third Tick Anchor Differs on the selected 
     expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
 });
 
+it('passes the selected market and configured probability thresholds into the Over bot', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25' } })
+        .runOverProbabilityRecovery(2, 4, 75, 50);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ stake: 2, symbols: ['R_25'] });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk(settings);
+    [0, 3, 4].forEach(digit => expect(strategy.evaluate(detector, digit, risk, 'R_25')).toBeNull());
+    expect(strategy.evaluate(detector, 5, risk, 'R_25')).toMatchObject({ barrier: 2, threshold: 75 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -2 }, value => value);
+    expect(strategy.evaluate(detector, 6, risk, 'R_25')).toMatchObject({ barrier: 4, threshold: 50 });
+});
+
 it.each([['VRTC123', 1], ['CR123', 0]])(
     'starts Two High Digits Under 8 across every active supported Volatility market for %s',
     async (account, is_virtual) => {
