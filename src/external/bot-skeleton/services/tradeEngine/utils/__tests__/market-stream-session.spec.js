@@ -61,6 +61,46 @@ it('initializes the probability window from tick history before trading the live
     expect(session.isCleaned()).toBe(true);
 });
 
+it('runs the requested default entry and recovery rules, then stops at the configured loss limit', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 4] }, { history: () => ({ pip_size: 2, history: {
+        times: Array.from({ length: 14 }, (_, index) => 86 + index),
+        prices: Array.from({ length: 14 }, (_, index) => index < 4 ? 100 : 100.04),
+    } }) });
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, stopLoss: 3 });
+    const onStop = jest.fn();
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop, round: value => Math.round(value * 100) / 100 });
+    await session.attach();
+    await flush();
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0]).toMatchObject({ price: 1, parameters: { contract_type: 'DIGITOVER', barrier: '2',
+        duration: 1, duration_unit: 't', underlying_symbol: symbol } });
+
+    // The exit tick arrives before the loss confirmation. It leaves 11/15
+    // digits over 3, so the next contract can start immediately on settlement.
+    live.emit(live.tick(symbol, 101, 0));
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 101,
+    } });
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1]).toMatchObject({ price: 2.59, parameters: { amount: 2.59, contract_type: 'DIGITOVER',
+        barrier: '3', duration: 1, duration_unit: 't', underlying_symbol: symbol } });
+    await flush();
+
+    live.emit(live.tick(symbol, 102, 0));
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 2, status: 'lost', profit: '-2.59', sell_price: '0', exit_spot_time: 102,
+    } });
+    expect(onStop).toHaveBeenCalledWith('Stop loss reached');
+    expect(session.runtime.risk).toMatchObject({ totalProfit: -3.59, stopped: true, stopReason: 'Stop loss reached' });
+    live.emit(live.tick(symbol, 103, 4));
+    expect(buys()).toHaveLength(2);
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('buys Over 2 and then a threshold-qualified Over 4 after a loss on the selected market', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 0] });
