@@ -76,6 +76,7 @@ it.each([
     ['Anchor Pair Hybrid', 'anchor_pair_hybrid_run'],
     ['Boundary Bounce', 'boundary_bounce_run'],
     ['Third Tick Anchor Differs', 'third_tick_anchor_differs_run'],
+    ['Three Reference Over', 'three_reference_over_run'],
     ['Two High Digits Under 8', 'last_two_high_under_eight_run'],
     ['Over Probability Recovery', 'over_probability_recovery_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
@@ -94,6 +95,8 @@ it.each([
                             ? require('../../../../../pages/free-bots/bots/boundary-bounce').BOUNDARY_BOUNCE_XML
                             : runnerType === 'third_tick_anchor_differs_run'
                                 ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
+                                : runnerType === 'three_reference_over_run'
+                                    ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
                                 : runnerType === 'last_two_high_under_eight_run'
                                     ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
                                     : require('../../../../../pages/free-bots/bots/over-probability-recovery').OVER_PROBABILITY_RECOVERY_XML;
@@ -120,6 +123,7 @@ it.each([
             else if (runnerType === 'anchor_pair_hybrid_run') require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
             else if (runnerType === 'boundary_bounce_run') require('../../blocks/Binary/Tick Analysis/boundary_bounce');
             else if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
+            else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
             else require('../../blocks/Binary/Tick Analysis/over_probability_recovery');
         });
@@ -168,6 +172,10 @@ it.each([
         if (runnerType === 'third_tick_anchor_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThirdTickAnchorDiffers(stake);\n');
+        }
+        if (runnerType === 'three_reference_over_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake);\n');
         }
         if (runnerType === 'last_two_high_under_eight_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

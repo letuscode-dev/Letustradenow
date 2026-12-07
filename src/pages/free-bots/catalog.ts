@@ -6,6 +6,7 @@ import { OVER_PROBABILITY_RECOVERY_XML } from './bots/over-probability-recovery'
 import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
 import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
 import { THIRD_TICK_ANCHOR_DIFFERS_XML } from './bots/third-tick-anchor-differs';
+import { THREE_REFERENCE_OVER_XML } from './bots/three-reference-over';
 import { TWO_HIGH_DIGITS_UNDER_EIGHT_XML } from './bots/two-high-digits-under-eight';
 import type { FreeBot } from './types';
 
@@ -73,5 +74,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Trades a configurable Over barrier at the entry threshold; after a loss, waits for the recovery barrier and threshold. Configure stake, duration, payout and limits.',
         tags: ['Demo & Real', 'Digit Over', 'Configurable'],
         xml: OVER_PROBABILITY_RECOVERY_XML,
+    },
+    {
+        id: 'three-reference-over',
+        title: 'Three Reference Over',
+        description: 'Tracks every digit as a reference and trades Over the third digit after its second appearance when the reference appears a third time.',
+        tags: ['Demo & Real', 'Digit Over', '3 Ticks'],
+        xml: THREE_REFERENCE_OVER_XML,
     },
 ];

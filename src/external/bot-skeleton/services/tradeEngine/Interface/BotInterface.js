@@ -291,6 +291,7 @@ import {
 } from '../utils/strategy-voting-engine';
 import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
+import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
 import {
     createTieDigitState,
     evaluateTieDigit,
@@ -687,6 +688,25 @@ const getBotInterface = tradeEngine => {
             const strategy = createThirdTickAnchorDiffersStrategy({ symbol });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
+        },
+        runThreeReferenceOver: async stake => {
+            const options = tradeEngine.tradeOptions || {};
+            const contractTypes = tradeEngine.options?.contractTypes;
+            if (contractTypes != null && (!Array.isArray(contractTypes) || contractTypes.length !== 1 || contractTypes[0] !== 'DIGITOVER')) {
+                throw new Error('Three Reference Over requires Digit Over as the contract type.');
+            }
+            if (options.duration_unit != null && options.duration_unit !== 't') {
+                throw new Error('Three Reference Over duration must be specified in ticks.');
+            }
+            if (options.duration != null && Number(options.duration) !== 3) {
+                throw new Error('Three Reference Over requires a duration of 3 ticks.');
+            }
+            if (options.basis != null && options.basis !== 'stake') {
+                throw new Error('Three Reference Over requires stake as the trade basis.');
+            }
+            const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
+                strategy, label: 'Three Reference Over', seedHistory: false });
         },
         runOverProbabilityRecovery: async (stake, windowSize = 10, entryThreshold = 70, recoveryThreshold = 70, payoutPercent = 40, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 2) => {
             const options = tradeEngine.tradeOptions || {};

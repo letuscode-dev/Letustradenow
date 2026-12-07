@@ -266,7 +266,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         const signal = { ...pattern, timestamp, symbol: pattern.symbol || symbol,
             pattern: strategy?.formatPattern ? strategy.formatPattern(pattern) : `Digit Differs ${pattern.barrier}`,
             status: 'detected' };
-        if (strategy?.statistics) signal.market = 'Volatility 75 (1s)';
+        if (strategy?.statistics) signal.market = strategy.signalMarket?.(signal.symbol) ?? 'Volatility 75 (1s)';
         signals.push(signal);
         if (signals.length > maxRecentSignals) signals.shift();
         return signal;

@@ -189,6 +189,24 @@ it.each(['VRTC123', 'CR123'])('starts Third Tick Anchor Differs on the selected 
     expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
 });
 
+it.each(['VRTC123', 'CR123'])('starts Three Reference Over on the selected market for %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD', is_virtual: account.startsWith('VRTC') ? 1 : 0 };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25', amount: 2, duration_unit: 't', basis: 'stake' } }).runThreeReferenceOver(1);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
+        settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+});
+
+it('rejects an incompatible Three Reference Over contract configuration', async () => {
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+        tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1)).rejects.toThrow('requires Digit Over');
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25', duration: 1 } }).runThreeReferenceOver(1)).rejects.toThrow('requires a duration of 3 ticks');
+});
+
 it('passes the selected market and configured probability thresholds into the Over bot', async () => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

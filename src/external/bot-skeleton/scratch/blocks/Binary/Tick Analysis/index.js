@@ -14,6 +14,7 @@ import './digit_recurrence_countdown';
 import './anchor_pair_hybrid';
 import './boundary_bounce';
 import './third_tick_anchor_differs';
+import './three_reference_over';
 import './last_two_high_under_eight';
 import './over_probability_recovery';
 import './current_digit_for_parity';
