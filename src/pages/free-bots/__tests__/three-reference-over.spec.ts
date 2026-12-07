@@ -1,7 +1,7 @@
 import { THREE_REFERENCE_OVER_XML } from '../bots/three-reference-over';
 import { FREE_BOTS } from '../catalog';
 
-it('provides a configurable-market, fixed-stake, three-tick Over workspace', () => {
+it('provides a configurable-market, initial-stake, three-tick Over workspace', () => {
     const doc = new DOMParser().parseFromString(THREE_REFERENCE_OVER_XML, 'text/xml');
     expect(doc.querySelector('parsererror')).toBeNull();
     expect(doc.querySelector('field[name="TRADETYPE_LIST"]')?.textContent).toBe('overunder');

@@ -86,6 +86,35 @@ it('restores a missing tick before analyzing a Three Reference Over entry', asyn
     expect(session.isCleaned()).toBe(true);
 });
 
+it('submits a three-tick Over 3 recovery with the 63% recovery stake after an Over 2 loss', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 4] });
+    const strategy = createThreeReferenceOverStrategy({ symbol });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => Math.round(value * 100) / 100 });
+    await session.attach();
+    [7, 2, 8, 4, 6, 9, 5, 4].forEach((digit, index) => live.emit(live.tick(symbol, 101 + index, digit)));
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2', duration: 3, amount: 1 });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 108,
+    } });
+    [4, 0, 1, 8, 4, 0, 1, 5, 4].forEach((digit, index) => live.emit(live.tick(symbol, 109 + index, digit)));
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1]).toMatchObject({ price: 2.59, parameters: { amount: 2.59, contract_type: 'DIGITOVER',
+        barrier: '3', duration: 3, duration_unit: 't', underlying_symbol: symbol } });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 2, status: 'won', profit: '1.63', sell_price: '4.22', exit_spot_time: 120,
+    } });
+    expect(session.runtime.risk).toMatchObject({ recovery: false, totalLoss: 0, stake: 1 });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('initializes the probability window from tick history before trading the live tip', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 5] }, { history: () => ({ pip_size: 2, history: {
