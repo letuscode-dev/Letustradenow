@@ -5,30 +5,30 @@ const symbol = '1HZ75V';
 const round = n => Math.round(n * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-it('uses the default 70% entry threshold over the full 15-tick window', () => {
+it('uses the default 70% entry threshold over the full 10-tick window', () => {
     const strategy = createOverProbabilityRecoveryStrategy({ symbol });
     const detector = strategy.createDetector();
     const risk = strategy.createRisk({ stake: 1 });
-    for (const digit of [0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 5, 5]) {
+    for (const digit of [0, 0, 0, 0, 3, 3, 3, 3, 3]) {
         expect(strategy.evaluate(detector, digit, risk, symbol)).toBeNull();
     }
-    expect(strategy.evaluate(detector, 5, risk, symbol)).toBeNull(); // 10/15 is below 70%.
+    expect(strategy.evaluate(detector, 5, risk, symbol)).toBeNull(); // 6/10 is below 70%.
     expect(strategy.evaluate(detector, 5, risk, symbol)).toMatchObject({ barrier: 2, duration: 1,
-        contractType: 'DIGITOVER', probability: 1100 / 15, threshold: 70 });
-    for (let index = 0; index < 4; index += 1) strategy.evaluate(detector, 0, risk, symbol);
+        contractType: 'DIGITOVER', probability: 70, threshold: 70 });
+    for (let index = 0; index < 3; index += 1) strategy.evaluate(detector, 0, risk, symbol);
     expect(strategy.evaluate(detector, 0, risk, symbol)).toBeNull();
 });
 
-it('uses Over 3 and the 70% threshold by default after a loss', () => {
+it('uses Over 2 and the 70% threshold by default after a loss', () => {
     const strategy = createOverProbabilityRecoveryStrategy({ symbol });
     const detector = strategy.createDetector();
     const risk = strategy.createRisk({ stake: 1 });
     strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
-    for (const digit of [0, 0, 0, 0, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]) {
+    for (const digit of [0, 0, 0, 0, 3, 3, 3, 3, 3, 3]) {
         expect(strategy.evaluate(detector, digit, risk, symbol)).toBeNull();
     }
-    expect(strategy.evaluate(detector, 4, risk, symbol)).toMatchObject({ barrier: 3, threshold: 70,
-        probability: 1100 / 15, recovery: true, duration: 1 });
+    expect(strategy.evaluate(detector, 3, risk, symbol)).toMatchObject({ barrier: 2, threshold: 70,
+        probability: 70, recovery: true, duration: 1 });
 });
 
 it('uses Over 4 only after loss, waits for its threshold and repeats recovery after another loss', () => {
@@ -142,11 +142,11 @@ it('rounds the next stake using account precision and resets on a complete recov
     expect(risk).toMatchObject({ totalLoss: 0, stake: 1, recovery: false });
 });
 
-it('uses the default 63 percent net payout when sizing recovery', () => {
+it('uses the default 40 percent net payout when sizing recovery', () => {
     const strategy = createOverProbabilityRecoveryStrategy({ symbol });
     const risk = strategy.createRisk({ stake: 1 });
     strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
-    expect(risk).toMatchObject({ totalLoss: 1, stake: 2.59, recovery: true });
+    expect(risk).toMatchObject({ totalLoss: 1, stake: 3.5, recovery: true });
 });
 
 it('checks stop loss and take profit against cumulative session profit, not recovery debt', () => {

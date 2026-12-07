@@ -26,11 +26,11 @@ export const OVER_PROBABILITY_RECOVERY_XML = `<xml xmlns="https://developers.goo
       <next><block type="trade_definition_restartonerror" deletable="false" movable="false"><field name="RESTARTONERROR">FALSE</field></block></next>
       </block></next></block></next></block></next></block></next></block></statement>
     <statement name="INITIALIZATION">${chain([
-        n => set('opr_stake', num(1), n), n => set('opr_window', num(15), n),
+        n => set('opr_stake', num(0.35), n), n => set('opr_window', num(10), n),
         n => set('opr_entry', num(70), n), n => set('opr_recovery', num(70), n),
-        n => set('opr_payout', num(63), n), n => set('opr_stop_loss', num(0), n),
+        n => set('opr_payout', num(40), n), n => set('opr_stop_loss', num(0), n),
         n => set('opr_take_profit', num(0), n), n => set('opr_duration', num(1), n),
-        n => set('opr_entry_barrier', num(2), n), n => set('opr_recovery_barrier', num(3), n),
+        n => set('opr_entry_barrier', num(2), n), n => set('opr_recovery_barrier', num(2), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
       <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('opr_duration')}</value>

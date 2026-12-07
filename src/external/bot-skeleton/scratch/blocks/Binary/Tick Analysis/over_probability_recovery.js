@@ -33,5 +33,5 @@ window.Blockly.Blocks.over_probability_recovery_run = {
 window.Blockly.JavaScript.javascriptGenerator.forBlock.over_probability_recovery_run = block => {
     const generator = window.Blockly.JavaScript.javascriptGenerator;
     const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
-    return `Bot.runOverProbabilityRecovery(${read('STAKE', 'null')}, ${read('WINDOW', '15')}, ${read('ENTRY_THRESHOLD', '70')}, ${read('RECOVERY_THRESHOLD', '70')}, ${read('PAYOUT', '63')}, ${read('STOP_LOSS', '0')}, ${read('TAKE_PROFIT', '0')}, ${read('DURATION', '1')}, ${read('ENTRY_BARRIER', '2')}, ${read('RECOVERY_BARRIER', '3')});\n`;
+    return `Bot.runOverProbabilityRecovery(${read('STAKE', 'null')}, ${read('WINDOW', '10')}, ${read('ENTRY_THRESHOLD', '70')}, ${read('RECOVERY_THRESHOLD', '70')}, ${read('PAYOUT', '40')}, ${read('STOP_LOSS', '0')}, ${read('TAKE_PROFIT', '0')}, ${read('DURATION', '1')}, ${read('ENTRY_BARRIER', '2')}, ${read('RECOVERY_BARRIER', '2')});\n`;
 };

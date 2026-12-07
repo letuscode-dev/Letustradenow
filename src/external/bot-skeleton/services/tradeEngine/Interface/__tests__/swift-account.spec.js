@@ -216,13 +216,13 @@ it('starts the Over bot with the requested default thresholds, barriers and payo
     const { strategy } = createMirrorBotSession.mock.calls[0][0];
     const risk = strategy.createRisk({ stake: 1 });
     const detector = strategy.createDetector();
-    for (const digit of [0, 0, 0, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]) {
+    for (const digit of [0, 0, 0, 4, 4, 4, 4, 4, 4]) {
         expect(strategy.evaluate(detector, digit, risk, 'R_25')).toBeNull();
     }
     expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 2, threshold: 70 });
     strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => Math.round(value * 100) / 100);
-    expect(risk.stake).toBe(2.59);
-    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 3, threshold: 70, recovery: true });
+    expect(risk.stake).toBe(3.5);
+    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 2, threshold: 70, recovery: true });
 });
 
 it('uses the visible trade options for stake, duration and entry barrier', async () => {
