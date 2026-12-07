@@ -77,9 +77,9 @@ export const FREE_BOTS: FreeBot[] = [
     },
     {
         id: 'three-reference-over',
-        title: 'Three Reference Over/Under',
-        description: 'Compares the third ticks after each reference digit’s first two appearances: both above 2 trade Over 2; otherwise both below 7 trade Under 7.',
-        tags: ['Demo & Real', 'Over/Under', '3 Ticks'],
+        title: 'Three Reference Over',
+        description: 'Trades Over 2 when the third ticks after a reference digit’s first two appearances are both above 2.',
+        tags: ['Demo & Real', 'Digit Over', '3 Ticks'],
         xml: THREE_REFERENCE_OVER_XML,
     },
 ];

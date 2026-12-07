@@ -3,8 +3,7 @@ import { formatTradeEventJournal } from './trade-event-journal';
 
 const emptyCycle = () => ({ phase: 'first', firstDigits: [], secondDigits: [] });
 const resetSequence = detector => { detector.cycles = Array.from({ length: 10 }, emptyCycle); };
-const contractLabel = signal => signal.contractType === 'DIGITOVER' ? 'Over 2' :
-    signal.contractType === 'DIGITUNDER' ? 'Under 7' : 'No qualifying trade';
+const contractLabel = signal => signal.contractType === 'DIGITOVER' ? 'Over 2' : 'No qualifying trade';
 
 export const createThreeReferenceOverStrategy = ({ symbol }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
@@ -37,15 +36,14 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
                 const first = cycle.firstDigits[2];
                 const second = cycle.secondDigits[2];
                 const over = first > 2 && second > 2;
-                const under = first < 7 && second < 7;
                 const signal = { tickIndex: ++detector.signalId, reference: digit,
                     firstDigits: [...cycle.firstDigits], secondDigits: [...cycle.secondDigits],
-                    barrier: over ? 2 : under ? 7 : null,
-                    contractType: over ? 'DIGITOVER' : under ? 'DIGITUNDER' : null, duration: 3 };
+                    barrier: over ? 2 : null,
+                    contractType: over ? 'DIGITOVER' : null, duration: 3 };
                 detector.cycles[digit] = emptyCycle();
                 if (!signal.contractType || !executable || !available) {
                     signal.entryPassed = false;
-                    signal.reason = !signal.contractType ? 'Recorded third digits do not satisfy either rule' :
+                    signal.reason = !signal.contractType ? 'Both recorded third digits must be above 2' :
                         executable ? 'A purchase or contract is pending' : 'Historical or stale tick';
                 }
                 return signal;
@@ -73,14 +71,14 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
         formatPattern: signal => `Reference ${signal.reference} → ${contractLabel(signal)}`,
         formatJournal: (event, currency) => {
             if (event.type === 'signal') return {
-                message: `Three Reference Over/Under | ${event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED'} | Market: ${event.symbol} | Reference: ${event.reference} | First digits: ${event.firstDigits.join(', ')} | Second digits: ${event.secondDigits.join(', ')} | ${contractLabel(event)} | Duration: 3 ticks${event.reason ? ` | ${event.reason}` : ''}`,
+                message: `Three Reference Over | ${event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED'} | Market: ${event.symbol} | Reference: ${event.reference} | First digits: ${event.firstDigits.join(', ')} | Second digits: ${event.secondDigits.join(', ')} | ${contractLabel(event)} | Duration: 3 ticks${event.reason ? ` | ${event.reason}` : ''}`,
                 className: event.status === 'submitted' ? 'journal__text' : 'journal__text--warn',
             };
             if (event.type === 'purchase') return {
-                message: `Three Reference Over/Under | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | Reference: ${event.signal.reference} | ${contractLabel(event.signal)} | Duration: ${event.duration} ticks | Stake: ${event.stake} ${currency}`,
+                message: `Three Reference Over | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | Reference: ${event.signal.reference} | ${contractLabel(event.signal)} | Duration: ${event.duration} ticks | Stake: ${event.stake} ${currency}`,
                 className: 'journal__text--success',
             };
-            return formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Three Reference Over/Under');
+            return formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Three Reference Over');
         },
     };
 };

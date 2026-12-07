@@ -40,9 +40,9 @@ const createApi = (initialTicks = {}, options = {}) => {
 };
 
 it.each([
-    [[7, 2, 1, 4, 6, 8, 2, 4], 'DIGITUNDER', '7'],
-    [[7, 2, 8, 4, 6, 9, 5, 4], 'DIGITOVER', '2'],
-])('buys the selected side on the third reference for three ticks', async (digits, contractType, barrier) => {
+    [[7, 2, 1, 4, 6, 8, 2, 4], false],
+    [[7, 2, 8, 4, 6, 9, 5, 4], true],
+])('buys only qualifying Over 2 signals on the third reference for three ticks', async (digits, shouldBuy) => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 4] });
     const strategy = createThreeReferenceOverStrategy({ symbol });
@@ -52,11 +52,13 @@ it.each([
     await session.attach();
     digits.forEach((digit, index) => live.emit(live.tick(symbol, 101 + index, digit)));
     const buys = live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
-    expect(buys).toHaveLength(1);
-    expect(buys[0]).toMatchObject({ price: 0.35, parameters: { amount: 0.35, basis: 'stake', currency: 'USD',
-        underlying_symbol: symbol, contract_type: contractType, barrier, duration: 3, duration_unit: 't' } });
-    await flush();
-    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '0.45' } });
+    expect(buys).toHaveLength(shouldBuy ? 1 : 0);
+    if (shouldBuy) {
+        expect(buys[0]).toMatchObject({ price: 0.35, parameters: { amount: 0.35, basis: 'stake', currency: 'USD',
+            underlying_symbol: symbol, contract_type: 'DIGITOVER', barrier: '2', duration: 3, duration_unit: 't' } });
+        await flush();
+        live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '0.45' } });
+    }
     session.stop();
     expect(session.isCleaned()).toBe(true);
 });
