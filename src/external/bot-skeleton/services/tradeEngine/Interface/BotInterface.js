@@ -1,19 +1,9 @@
 import { getRoundedNumber } from '@/components/shared';
+import { isDemoAccount } from '@/utils/account-helpers';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
-import { contract as emitContract } from '../utils/broadcast';
-import { createMirrorBotSession } from '../utils/mirror-bot-session';
-import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
-import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../utils/random-differs-parity';
-import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
-import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
-import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
-import { createBoundaryBounceStrategy } from '../utils/boundary-bounce';
-import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
-import { resolveParityVolatilityMarkets } from '../utils/volatility-markets';
-import { isDemoAccount } from '@/utils/account-helpers';
-import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
+import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
 import {
     createAscendingRankNextState,
     evaluateAscendingRankNext,
@@ -21,6 +11,7 @@ import {
     replayAscendingRankNext,
     resetAscendingRankNextState,
 } from '../utils/ascending-rank-next-differ';
+import { createBoundaryBounceStrategy } from '../utils/boundary-bounce';
 import {
     consumeColdDigitSignal,
     createColdDigitState,
@@ -39,17 +30,16 @@ import {
     releaseConditionalHighLowActiveTrade,
 } from '../utils/conditional-high-low-differs';
 import { evaluateConsecutiveDigitsOver } from '../utils/consecutive-digits-over';
-import { quietGapPipReady } from '../utils/pip-size';
-import {
-    createDigitPairReturnState,
-    evaluateDigitPairReturnDiffers,
-    resetDigitPairReturnState,
-} from '../utils/digit-pair-return-differs';
 import {
     analyzeDigitFrequency,
     analyzeEvenOddParity,
     clampEvenOddWindow,
 } from '../utils/digit-frequency-analysis';
+import {
+    createDigitPairReturnState,
+    evaluateDigitPairReturnDiffers,
+    resetDigitPairReturnState,
+} from '../utils/digit-pair-return-differs';
 import {
     clampDigitPercentageWindow,
     getDigitPercentageValue,
@@ -65,6 +55,7 @@ import {
     pickBestDigitPercentageDecreaseMatch,
     resetDigitPercentageDecreaseState,
 } from '../utils/digit-percentage-decrease';
+import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
 import { getDigitTransitionPrediction } from '../utils/digit-transition';
 import {
     createDoubleDigitReturnState,
@@ -82,6 +73,7 @@ import {
     resetEvenOddPairRuntimeState,
     toMarketSide,
 } from '../utils/even-odd-pair-over-under';
+import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import {
     applyFddResult,
     createFddState,
@@ -130,6 +122,7 @@ import {
     tickLines as ltdTickLines,
     tradeLines as ltdTradeLines,
 } from '../utils/last-tick-price-digit-differ';
+import { createLastTwoHighUnderEightStrategy } from '../utils/last-two-high-under-eight';
 import {
     createTrackerState as createLongAbsenceReturnTrackerState,
     evaluateLongAbsenceReturnDiffers,
@@ -145,6 +138,7 @@ import {
     replayLowHighFlip,
     resetLowHighFlipState,
 } from '../utils/low-high-flip-over';
+import { createMirrorBotSession } from '../utils/mirror-bot-session';
 import {
     createMissingDigitReturnState,
     evaluateMissingDigitReturn,
@@ -163,6 +157,11 @@ import {
     releaseStaleHotOddEvenDiffersCommit,
     resetHotOddEvenDiffersRuntimeState,
 } from '../utils/odd-even-hot-digit';
+import {
+    onlyUpsDownsLimitCode,
+    onlyUpsDownsResultLines,
+    resolveOnlyUpsDownsCall,
+} from '../utils/only-ups-downs';
 import {
     applyParityRunSettlement,
     armParityRunPrediction,
@@ -185,6 +184,8 @@ import {
 } from '../utils/pattern-probability-over-under';
 import { evaluatePatternSwitch as runPatternSwitch } from '../utils/pattern-switch';
 import { evaluatePercentageFilter } from '../utils/percentage-filter';
+import { quietGapPipReady } from '../utils/pip-size';
+import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../utils/random-differs-parity';
 import {
     createRangeMomentumState,
     evaluateRangeMomentumOverOne,
@@ -259,11 +260,6 @@ import {
     saveEntryLog,
     strategyBreakdownLines,
 } from '../utils/rise-fall-hedge-entry';
-import {
-    onlyUpsDownsResultLines,
-    onlyUpsDownsLimitCode,
-    resolveOnlyUpsDownsCall,
-} from '../utils/only-ups-downs';
 import { notifyHedge, settleCurrentHedge } from '../utils/rise-fall-hedge-runtime';
 import {
     applySequentialDiffersTradeResult,
@@ -292,6 +288,8 @@ import {
     evaluateStrategyVoting,
     resetStrategyVotingState,
 } from '../utils/strategy-voting-engine';
+import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
+import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
 import {
     createTieDigitState,
     evaluateTieDigit,
@@ -307,6 +305,7 @@ import {
     replayTopTwoDigitGap,
     resetTopTwoDigitGapState,
 } from '../utils/top-two-digit-gap-differ';
+import { formatTradeEventJournal } from '../utils/trade-event-journal';
 import {
     evaluateSymbolTripleDigitSignal,
     isTripleDigitSignalConsumed,
@@ -316,6 +315,7 @@ import {
     pickFirstTripleDigitMatch,
     resolveScanSymbols as resolveTripleDigitSymbols,
 } from '../utils/triple-digit-martingale';
+import { resolveMirrorMarkets, resolveParityVolatilityMarkets } from '../utils/volatility-markets';
 import {
     applyWindowIndexDiffersResult,
     createWindowIndexDiffersState,
@@ -686,6 +686,30 @@ const getBotInterface = tradeEngine => {
             const strategy = createThirdTickAnchorDiffersStrategy({ symbol });
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
+        },
+        runLastTwoHighUnderEight: async stake => {
+            const currency = api_base.account_info?.currency;
+            const account = api_base.account_info?.loginid || api_base.account_id;
+            const api = api_base.api;
+            const connection = api?.connection;
+            if (!account || !currency || !api) {
+                throw new Error('Two High Digits Under 8 requires an authenticated account.');
+            }
+            let symbols;
+            try {
+                symbols = await resolveMirrorMarkets('ALL', api, ['DIGITUNDER']);
+            } catch (error) {
+                if (tradeEngine.$scope.stopped) return;
+                throw error;
+            }
+            if (tradeEngine.$scope.stopped) return;
+            if (api_base.api !== api || api.connection !== connection ||
+                (api_base.account_info?.loginid || api_base.account_id) !== account) {
+                throw new Error('The active account or connection changed while loading Volatility markets.');
+            }
+            const strategy = createLastTwoHighUnderEightStrategy({ symbols });
+            return runTickDigitBot({ settings: { stake, symbols },
+                strategy, label: 'Two High Digits Under 8', seedHistory: false });
         },
         runAnchorPairHybrid: async stake => {
             const account = api_base.account_info?.loginid || api_base.account_id;

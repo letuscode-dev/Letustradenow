@@ -1,5 +1,5 @@
-import { isAllRequiredBlocksEnabled } from '../index';
 import { observer } from '../../../utils/observer';
+import { isAllRequiredBlocksEnabled } from '../index';
 
 jest.mock('../../../constants/config', () => ({
     config: () => ({ mandatoryMainBlocks: ['trade_definition', 'before_purchase', 'purchase'], workspaces: { previewWorkspaceStartScale: 1 } }),
@@ -76,6 +76,7 @@ it.each([
     ['Anchor Pair Hybrid', 'anchor_pair_hybrid_run'],
     ['Boundary Bounce', 'boundary_bounce_run'],
     ['Third Tick Anchor Differs', 'third_tick_anchor_differs_run'],
+    ['Two High Digits Under 8', 'last_two_high_under_eight_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'swift_odd_over_under_run'
@@ -90,7 +91,9 @@ it.each([
                         ? require('../../../../../pages/free-bots/bots/anchor-pair-hybrid').ANCHOR_PAIR_HYBRID_XML
                         : runnerType === 'boundary_bounce_run'
                             ? require('../../../../../pages/free-bots/bots/boundary-bounce').BOUNDARY_BOUNCE_XML
-                            : require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML;
+                            : runnerType === 'third_tick_anchor_differs_run'
+                                ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
+                                : require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -113,7 +116,8 @@ it.each([
             else if (runnerType === 'digit_recurrence_countdown_run') require('../../blocks/Binary/Tick Analysis/digit_recurrence_countdown');
             else if (runnerType === 'anchor_pair_hybrid_run') require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
             else if (runnerType === 'boundary_bounce_run') require('../../blocks/Binary/Tick Analysis/boundary_bounce');
-            else require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
+            else if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
+            else require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -160,6 +164,10 @@ it.each([
         if (runnerType === 'third_tick_anchor_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThirdTickAnchorDiffers(stake);\n');
+        }
+        if (runnerType === 'last_two_high_under_eight_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

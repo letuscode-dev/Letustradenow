@@ -1,0 +1,95 @@
+import { createLastTwoHighUnderEightStrategy } from '../last-two-high-under-eight';
+import { createMirrorRuntime } from '../mirror-runtime';
+
+const symbols = ['1HZ10V', 'R_10'];
+const create = () => createLastTwoHighUnderEightStrategy({ symbols });
+const round = value => Math.round(value * 100) / 100;
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+it('trades Under 8 only when both of the latest two digits are 8 or 9', () => {
+    for (let previousDigit = 0; previousDigit < 10; previousDigit += 1) {
+        for (let currentDigit = 0; currentDigit < 10; currentDigit += 1) {
+            const strategy = create();
+            const detector = strategy.createDetector();
+            strategy.evaluate(detector, previousDigit, {}, '1HZ10V');
+            const signal = strategy.evaluate(detector, currentDigit, {}, '1HZ10V', 2, true, true, Date.now(), 2);
+            if (previousDigit > 7 && currentDigit > 7) {
+                expect(signal).toMatchObject({
+                    previousDigit,
+                    currentDigit,
+                    contractType: 'DIGITUNDER',
+                    barrier: 8,
+                    duration: 1,
+                });
+            } else {
+                expect(signal).toBeNull();
+            }
+        }
+    }
+});
+
+it('keeps every Volatility feed independent and submits the matched market with one-tick Under 8', async () => {
+    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake, payout: 1.1 } }));
+    const events = [];
+    const runtime = createMirrorRuntime({
+        strategy: create(),
+        buy,
+        journal: event => events.push(event),
+        refreshContract: async () => ({}),
+        round,
+        settings: { stake: 1 },
+    });
+
+    runtime.tick(8, 1, true, '1HZ10V', Date.now(), 2);
+    runtime.tick(8, 1, true, 'R_10', Date.now(), 2);
+    runtime.tick(9, 3, true, 'R_10', Date.now(), 2);
+    await flush();
+
+    expect(buy).toHaveBeenCalledWith(expect.objectContaining({
+        symbol: 'R_10',
+        contractType: 'DIGITUNDER',
+        barrier: 8,
+        duration: 1,
+        stake: 1,
+    }));
+
+    runtime.tick(9, 2, true, '1HZ10V', Date.now(), 2);
+    expect(events.find(event => event.type === 'signal' && event.status === 'skipped')).toMatchObject({
+        symbol: '1HZ10V',
+        previousDigit: 8,
+        currentDigit: 9,
+    });
+
+    runtime.settle({ contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1', exit_spot: '100.07' });
+    runtime.tick(9, 3, true, '1HZ10V', Date.now(), 2);
+    await flush();
+
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({
+        symbol: '1HZ10V',
+        contractType: 'DIGITUNDER',
+        barrier: 8,
+        duration: 1,
+    });
+});
+
+it.each([
+    [7, 'won', 0.1],
+    [8, 'lost', -1],
+])('records a settlement digit of %i as %s for Under 8', (digit, result, profit) => {
+    const strategy = create();
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.recordPurchase(risk);
+    strategy.applySettlement(risk, {
+        signal: { pipSize: 2 },
+        exitSpot: `100.${String(digit).padStart(2, '0')}`,
+        result,
+        profit,
+    }, round);
+    expect(strategy.statistics(risk)).toMatchObject({
+        trades: 1,
+        wins: result === 'won' ? 1 : 0,
+        losses: result === 'lost' ? 1 : 0,
+        profit,
+    });
+});

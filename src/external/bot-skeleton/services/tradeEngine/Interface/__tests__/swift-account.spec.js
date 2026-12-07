@@ -1,6 +1,6 @@
-import getBotInterface from '../BotInterface';
 import { api_base } from '../../../api/api-base';
 import { createMirrorBotSession } from '../../utils/mirror-bot-session';
+import getBotInterface from '../BotInterface';
 
 jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 jest.mock('../../utils/mirror-bot-session', () => ({ createMirrorBotSession: jest.fn() }));
@@ -188,6 +188,31 @@ it.each(['VRTC123', 'CR123'])('starts Third Tick Anchor Differs on the selected 
         settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
     expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
 });
+
+it.each([['VRTC123', 1], ['CR123', 0]])(
+    'starts Two High Digits Under 8 across every active supported Volatility market for %s',
+    async (account, is_virtual) => {
+        api_base.account_info = { loginid: account, currency: 'USD', is_virtual };
+        api_base.account_id = account;
+        api_base.api = { send: jest.fn().mockResolvedValue({ active_symbols: [
+            { underlying_symbol: '1HZ10V' },
+            { underlying_symbol: 'R_100' },
+            { underlying_symbol: 'frxEURUSD' },
+        ] }) };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+
+        await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+            .runLastTwoHighUnderEight(2);
+
+        expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITUNDER'] });
+        expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+            account,
+            settings: { stake: 2, symbols: ['1HZ10V', 'R_100'] },
+            strategy: expect.objectContaining({ multiMarket: true }),
+        }));
+        expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
+    }
+);
 
 it('does not start the hybrid if stopped during market discovery', async () => {
     api_base.account_info = { loginid: 'VRTC123', currency: 'USD', is_virtual: 1 };

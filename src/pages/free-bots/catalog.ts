@@ -1,10 +1,11 @@
-import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
-import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
-import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
-import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
 import { ANCHOR_PAIR_HYBRID_XML } from './bots/anchor-pair-hybrid';
 import { BOUNDARY_BOUNCE_XML } from './bots/boundary-bounce';
+import { DIGIT_RECURRENCE_COUNTDOWN_XML } from './bots/digit-recurrence-countdown';
+import { EVEN_ODD_RECOVERY_XML } from './bots/even-odd-recovery';
+import { RANDOM_DIFFERS_PARITY_XML } from './bots/random-differs-parity';
+import { SWIFT_ODD_OVER_UNDER_XML } from './bots/swift-odd-over-under';
 import { THIRD_TICK_ANCHOR_DIFFERS_XML } from './bots/third-tick-anchor-differs';
+import { TWO_HIGH_DIGITS_UNDER_EIGHT_XML } from './bots/two-high-digits-under-eight';
 import type { FreeBot } from './types';
 
 /** Bots available to load into Bot Builder. */
@@ -57,5 +58,12 @@ export const FREE_BOTS: FreeBot[] = [
         description: 'Tracks every digit as an anchor, records its third following tick, then trades Differs for 3 ticks on its next appearance.',
         tags: ['Demo & Real', 'Digit Differs', '3 Ticks'],
         xml: THIRD_TICK_ANCHOR_DIFFERS_XML,
+    },
+    {
+        id: 'two-high-digits-under-eight',
+        title: 'Two High Digits Under 8',
+        description: 'Scans all active Volatility markets and trades one-tick Under 8 when the latest two digits are both 8 or 9.',
+        tags: ['Demo & Real', 'All Volatilities', 'Under 8', '1 Tick'],
+        xml: TWO_HIGH_DIGITS_UNDER_EIGHT_XML,
     },
 ];
