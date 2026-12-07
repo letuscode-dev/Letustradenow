@@ -28,6 +28,28 @@ it('trades Under 8 only when both of the latest two digits are 8 or 9', () => {
     }
 });
 
+it('uses a configurable consecutive count and barrier independently on each market', () => {
+    const strategy = createLastTwoHighUnderEightStrategy({ symbols, count: 3, barrier: 5 });
+    const detector = strategy.createDetector();
+    expect(strategy.evaluate(detector, 8, {}, '1HZ10V')).toBeNull();
+    expect(strategy.evaluate(detector, 9, {}, 'R_10')).toBeNull();
+    expect(strategy.evaluate(detector, 9, {}, '1HZ10V')).toBeNull();
+    expect(strategy.evaluate(detector, 7, {}, '1HZ10V')).toBeNull();
+    expect(strategy.evaluate(detector, 8, {}, '1HZ10V')).toBeNull();
+    expect(strategy.evaluate(detector, 9, {}, '1HZ10V')).toBeNull();
+    const signal = strategy.evaluate(detector, 8, {}, '1HZ10V', 3, true, true, Date.now(), 2);
+    expect(signal).toMatchObject({ highCount: 3, barrier: 5, contractType: 'DIGITUNDER', duration: 1 });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { signal, exitSpot: '100.05', result: 'lost', profit: -1 }, round);
+    expect(risk.losses).toBe(1);
+});
+
+it.each([[0, 8], [1.5, 8], [1001, 8], [2, 0], [2, 10], [2, 4.5]])(
+    'rejects invalid count %s or barrier %s', (count, barrier) => {
+        expect(() => createLastTwoHighUnderEightStrategy({ symbols, count, barrier })).toThrow();
+    }
+);
+
 it('keeps every Volatility feed independent and submits the matched market with one-tick Under 8', async () => {
     const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake, payout: 1.1 } }));
     const events = [];

@@ -202,7 +202,7 @@ it.each([['VRTC123', 1], ['CR123', 0]])(
         createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
 
         await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
-            .runLastTwoHighUnderEight(2);
+            .runLastTwoHighUnderEight(2, 3, 5);
 
         expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITUNDER'] });
         expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
@@ -211,6 +211,11 @@ it.each([['VRTC123', 1], ['CR123', 0]])(
             strategy: expect.objectContaining({ multiMarket: true }),
         }));
         expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
+        const strategy = createMirrorBotSession.mock.calls[0][0].strategy;
+        const detector = strategy.createDetector();
+        expect(strategy.evaluate(detector, 8, {}, 'R_100')).toBeNull();
+        expect(strategy.evaluate(detector, 9, {}, 'R_100')).toBeNull();
+        expect(strategy.evaluate(detector, 8, {}, 'R_100')).toMatchObject({ barrier: 5, duration: 1 });
     }
 );
 

@@ -122,7 +122,7 @@ import {
     tickLines as ltdTickLines,
     tradeLines as ltdTradeLines,
 } from '../utils/last-tick-price-digit-differ';
-import { createLastTwoHighUnderEightStrategy } from '../utils/last-two-high-under-eight';
+import { createLastTwoHighUnderEightStrategy, normalizeHighDigitsUnderSettings } from '../utils/last-two-high-under-eight';
 import {
     createTrackerState as createLongAbsenceReturnTrackerState,
     evaluateLongAbsenceReturnDiffers,
@@ -687,7 +687,8 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
-        runLastTwoHighUnderEight: async stake => {
+        runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
+            const settings = normalizeHighDigitsUnderSettings(count, barrier);
             const currency = api_base.account_info?.currency;
             const account = api_base.account_info?.loginid || api_base.account_id;
             const api = api_base.api;
@@ -707,9 +708,9 @@ const getBotInterface = tradeEngine => {
                 (api_base.account_info?.loginid || api_base.account_id) !== account) {
                 throw new Error('The active account or connection changed while loading Volatility markets.');
             }
-            const strategy = createLastTwoHighUnderEightStrategy({ symbols });
+            const strategy = createLastTwoHighUnderEightStrategy({ symbols, ...settings });
             return runTickDigitBot({ settings: { stake, symbols },
-                strategy, label: 'Two High Digits Under 8', seedHistory: false });
+                strategy, label: 'High Digits Under', seedHistory: false });
         },
         runAnchorPairHybrid: async stake => {
             const account = api_base.account_info?.loginid || api_base.account_id;

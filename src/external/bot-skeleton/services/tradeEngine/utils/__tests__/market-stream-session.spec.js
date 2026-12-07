@@ -36,35 +36,38 @@ const createApi = (initialTicks = {}, options = {}) => {
     return { api, emit, tick, disconnect: () => { api.connection.readyState = 3; [...closeListeners].forEach(fn => fn()); } };
 };
 
-it('buys Under 8 on the matching market and settles using the confirmed exit tick', async () => {
+it('buys the configured Under barrier after the configured count and settles using the confirmed exit tick', async () => {
     const symbols = ['1HZ10V', 'R_10'];
     const live = createApi({ '1HZ10V': [100, 8], 'R_10': [100, 8] });
     const events = [];
     const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
-        currency: 'USD', settings: { stake: 1, symbols }, strategy: createLastTwoHighUnderEightStrategy({ symbols }),
+        currency: 'USD', settings: { stake: 1, symbols }, strategy: createLastTwoHighUnderEightStrategy({ symbols, count: 3, barrier: 5 }),
         journal: event => events.push(event), onStop: jest.fn(), round: value => value });
     await session.attach();
     live.emit(live.tick('R_10', 102, 9));
+    expect(live.api.send.mock.calls.some(([request]) => request.buy)).toBe(false);
+    live.emit(live.tick('R_10', 104, 8));
     await flush();
     const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(buys()).toEqual([{ buy: '1', price: 1, parameters: { amount: 1, basis: 'stake', currency: 'USD',
-        contract_type: 'DIGITUNDER', barrier: '8', duration: 1, duration_unit: 't', underlying_symbol: 'R_10' } }]);
+        contract_type: 'DIGITUNDER', barrier: '5', duration: 1, duration_unit: 't', underlying_symbol: 'R_10' } }]);
 
-    const settlement = { contract_id: 1, status: 'won', sell_price: '1.1', profit: '0.1', exit_spot_time: 104 };
+    const settlement = { contract_id: 1, status: 'won', sell_price: '1.1', profit: '0.1', exit_spot_time: 106 };
     live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { ...settlement,
         tick_stream: [{ epoch: 102, tick_display_value: '100.09' }] } });
     expect(session.runtime.tracker.active.size).toBe(1);
     live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { ...settlement,
-        tick_stream: [{ epoch: 104, tick_display_value: '100.07' }] } });
+        tick_stream: [{ epoch: 106, tick_display_value: '100.04' }] } });
     expect(session.runtime.tracker.active.size).toBe(0);
     expect(session.runtime.risk).toMatchObject({ trades: 1, wins: 1, losses: 0, stake: 1 });
-    expect(events.find(event => event.type === 'settlement')).toMatchObject({ settlementDigit: 7, result: 'won' });
+    expect(events.find(event => event.type === 'settlement')).toMatchObject({ settlementDigit: 4, result: 'won' });
     live.emit(live.tick('1HZ10V', 101, 9));
+    live.emit(live.tick('1HZ10V', 102, 8));
     await flush();
     expect(buys()).toHaveLength(2);
-    expect(buys()[1].parameters).toMatchObject({ underlying_symbol: '1HZ10V', contract_type: 'DIGITUNDER', barrier: '8', duration: 1 });
+    expect(buys()[1].parameters).toMatchObject({ underlying_symbol: '1HZ10V', contract_type: 'DIGITUNDER', barrier: '5', duration: 1 });
     live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
-        contract_id: 2, status: 'lost', sell_price: '0', profit: '-1', exit_spot: '100.08',
+        contract_id: 2, status: 'lost', sell_price: '0', profit: '-1', exit_spot: '100.05',
     } });
     session.stop();
     expect(session.isCleaned()).toBe(true);

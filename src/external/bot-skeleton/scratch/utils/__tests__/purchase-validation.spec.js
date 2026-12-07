@@ -167,7 +167,9 @@ it.each([
         }
         if (runnerType === 'last_two_high_under_eight_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, count, barrier);\n');
+            generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

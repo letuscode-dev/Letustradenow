@@ -61,9 +61,9 @@ export const FREE_BOTS: FreeBot[] = [
     },
     {
         id: 'two-high-digits-under-eight',
-        title: 'Two High Digits Under 8',
-        description: 'Scans all active Volatility markets and trades one-tick Under 8 when the latest two digits are both 8 or 9.',
-        tags: ['Demo & Real', 'All Volatilities', 'Under 8', '1 Tick'],
+        title: 'High Digits Under',
+        description: 'Scans active Volatility markets and trades one-tick Under after a configurable number of consecutive digits over 7. Set the Under barrier and stake in Bot Builder.',
+        tags: ['Demo & Real', 'All Volatilities', 'Digit Under', '1 Tick'],
         xml: TWO_HIGH_DIGITS_UNDER_EIGHT_XML,
     },
 ];
