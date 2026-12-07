@@ -692,8 +692,9 @@ const getBotInterface = tradeEngine => {
         runThreeReferenceOver: async stake => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;
-            if (contractTypes != null && (!Array.isArray(contractTypes) || contractTypes.length !== 1 || contractTypes[0] !== 'DIGITOVER')) {
-                throw new Error('Three Reference Over requires Digit Over as the contract type.');
+            if (contractTypes != null && (!Array.isArray(contractTypes) || !contractTypes.length ||
+                contractTypes.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) {
+                throw new Error('Three Reference Over/Under requires Digit Over/Under as the contract type.');
             }
             if (options.duration_unit != null && options.duration_unit !== 't') {
                 throw new Error('Three Reference Over duration must be specified in ticks.');
@@ -706,7 +707,7 @@ const getBotInterface = tradeEngine => {
             }
             const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
-                strategy, label: 'Three Reference Over', seedHistory: false });
+                strategy, label: 'Three Reference Over/Under', seedHistory: false });
         },
         runOverProbabilityRecovery: async (stake, windowSize = 10, entryThreshold = 70, recoveryThreshold = 70, payoutPercent = 40, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 2) => {
             const options = tradeEngine.tradeOptions || {};
