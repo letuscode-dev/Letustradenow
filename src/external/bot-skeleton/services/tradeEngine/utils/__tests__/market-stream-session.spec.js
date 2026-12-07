@@ -85,6 +85,26 @@ it('buys Over 2 and then a threshold-qualified Over 4 after a loss on the select
     expect(session.isCleaned()).toBe(true);
 });
 
+it('uses the known market precision when an Over probability tick omits pip_size', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 0] });
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 2, entryThreshold: 50 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    const second = live.tick(symbol, 101, 5);
+    delete second.tick.pip_size;
+    live.emit(second);
+    await flush();
+    const buys = live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys).toHaveLength(1);
+    expect(buys[0].parameters).toMatchObject({ underlying_symbol: symbol, contract_type: 'DIGITOVER', barrier: '2' });
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('buys the configured Under barrier after the configured count and settles using the confirmed exit tick', async () => {
     const symbols = ['1HZ10V', 'R_10'];
     const live = createApi({ '1HZ10V': [100, 8], 'R_10': [100, 8] });

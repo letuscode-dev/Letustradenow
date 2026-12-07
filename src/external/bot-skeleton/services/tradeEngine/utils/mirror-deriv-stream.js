@@ -4,7 +4,8 @@ import { createMirrorStream } from './mirror-stream';
 export const mirrorTickDigit = (quote, pipSize) => {
     const n = Number(quote);
     const pip = Number(pipSize);
-    if (quote === null || quote === undefined || quote === '' || pipSize === null || pipSize === undefined || pipSize === '' || !Number.isFinite(n) || n < 0 ||
+    if (quote === null || quote === undefined || typeof quote === 'boolean' || (typeof quote === 'string' && !quote.trim()) ||
+        pipSize === null || pipSize === undefined || pipSize === '' || !Number.isFinite(n) || n < 0 ||
         !Number.isInteger(pip) || pip < 0 || pip > 20) return null;
     const text = n.toFixed(pip);
     return Number(text[text.length - 1]);
@@ -131,11 +132,20 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             }
         }
         const pip = data.tick.pip_size;
-        if (pip !== null && pip !== undefined && Number.isInteger(Number(pip))) pipSize = Number(pip);
+        if (pip !== null && pip !== undefined) {
+            const precision = Number(pip);
+            if (typeof pip === 'boolean' || (typeof pip === 'string' && !pip.trim()) ||
+                !Number.isInteger(precision) || precision < 0 || precision > 20 ||
+                (pipSize !== null && pipSize !== precision)) {
+                stream.fail('Invalid or changed tick precision; continuity cannot be verified');
+                return;
+            }
+            pipSize = precision;
+        }
         const epoch = data.tick.epoch === null || data.tick.epoch === undefined || data.tick.epoch === ''
             ? null : Number(data.tick.epoch);
-        const tick = { epoch, quote: data.tick.quote, snapshot, digit: mirrorTickDigit(data.tick.quote, pip),
-            ...(capturePrecision ? { pipSize: Number(pip) } : {}),
+        const tick = { epoch, quote: data.tick.quote, snapshot, digit: mirrorTickDigit(data.tick.quote, pipSize),
+            ...(capturePrecision ? { pipSize } : {}),
             receivedAt: initialHistoryTicks > 0 || runtime.staleBufferedAnalysisOnly ? (earlyTickTimes.get(data) ?? Date.now()) : null };
         if (Number.isInteger(epoch) && tick.digit !== null) {
             resolveFirstTick?.();
@@ -144,7 +154,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         if (!initialSeedAttempted) {
             initialSeedAttempted = true;
             if (initialHistoryTicks > 0 && Number.isInteger(epoch) && tick.digit !== null) {
-                startBootstrap(tick, Number(pip));
+                startBootstrap(tick, pipSize);
                 return;
             }
             try {
@@ -154,7 +164,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
                 while (end > 0 && list[end - 1]?.epoch != null && Number(list[end - 1].epoch) >= epoch) end -= 1;
                 const previous = list.slice(Math.max(0, end - initialCachedTicks), end).map(item => ({
                     epoch: item?.epoch == null || item.epoch === '' ? null : Number(item.epoch),
-                    quote: item?.quote, digit: mirrorTickDigit(item?.quote, pip),
+                    quote: item?.quote, digit: mirrorTickDigit(item?.quote, pipSize),
                 }));
                 if (previous.length === initialCachedTicks && previous[previous.length - 1].epoch === epoch - tickInterval) stream.seed(previous, initialCachedTicks);
             } catch (error) {

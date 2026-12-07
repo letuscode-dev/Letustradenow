@@ -14,6 +14,51 @@ describe('Deriv mirror stream', () => {
         expect(mirrorTickDigit(123.4, 2)).toBe(0);
         expect(mirrorTickDigit(123.45, 2)).toBe(5);
         expect(mirrorTickDigit(123.45, null)).toBeNull();
+        expect(mirrorTickDigit('   ', 2)).toBeNull();
+        expect(mirrorTickDigit(false, 2)).toBeNull();
+    });
+
+    it('uses known market precision for later ticks that omit pip_size', async () => {
+        let listener;
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const first = { msg_type: 'tick', subscription: { id: 's' }, tick: { symbol: '1HZ75V', epoch: 1, quote: 123.47, pip_size: 2 } };
+        const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: callback => { listener = callback; return { unsubscribe: jest.fn() }; } }),
+            send: jest.fn().mockResolvedValue(first) };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn(), capturePrecision: true });
+        await stream.attach();
+        listener({ data: { msg_type: 'tick', subscription: { id: 's' }, tick: { symbol: '1HZ75V', epoch: 2, quote: 123.4 } } });
+        expect(runtime.tick.mock.calls).toEqual([[7, 1, true, null, 2], [0, 2, true, null, 2]]);
+        expect(runtime.stop).not.toHaveBeenCalled();
+        stream.detach();
+    });
+
+    it('does not guess the last digit if the first tick has no known precision', async () => {
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const first = { msg_type: 'tick', subscription: { id: 's' }, tick: { symbol: '1HZ75V', epoch: 1, quote: 123.4 } };
+        const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: () => ({ unsubscribe: jest.fn() }) }),
+            send: jest.fn().mockResolvedValue(first) };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn() });
+        await stream.attach();
+        expect(runtime.stop).toHaveBeenCalledWith('Invalid tick; continuity cannot be verified');
+        expect(runtime.tick).not.toHaveBeenCalled();
+        stream.detach();
+    });
+
+    it.each([3, -1, 'bad', '', true])('stops when tick precision changes or is invalid: %s', async precision => {
+        let listener;
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const first = { msg_type: 'tick', subscription: { id: 's' }, tick: { symbol: '1HZ75V', epoch: 1, quote: 123.47, pip_size: 2 } };
+        const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: callback => { listener = callback; return { unsubscribe: jest.fn() }; } }),
+            send: jest.fn().mockResolvedValue(first) };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn() });
+        await stream.attach();
+        listener({ data: { ...first, tick: { ...first.tick, epoch: 2, pip_size: precision } } });
+        expect(runtime.stop).toHaveBeenCalledWith('Invalid or changed tick precision; continuity cannot be verified');
+        expect(runtime.tick).toHaveBeenCalledTimes(1);
+        stream.detach();
     });
 
     it('requests the correct symbol and tick count when recovering a standard market gap', async () => {
@@ -29,6 +74,22 @@ describe('Deriv mirror stream', () => {
         await stream.whenReady();
         expect(api.send).toHaveBeenCalledWith({ ticks_history: 'R_10', start: 3, end: '3', count: 1, style: 'ticks' });
         expect(runtime.tick.mock.calls).toEqual([[7, 1, true], [4, 3, false], [7, 5, true]]);
+        stream.detach();
+    });
+
+    it('uses the established precision when recovering a gap after a tick omits pip_size', async () => {
+        let listener;
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const first = { msg_type: 'tick', subscription: { id: 'standard' }, tick: { symbol: 'R_10', epoch: 1, quote: 1.27, pip_size: 2 } };
+        const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: callback => { listener = callback; return { unsubscribe: jest.fn() }; } }),
+            send: jest.fn(async request => request.ticks ? first : { history: { times: [3], prices: [1.2] }, pip_size: 2 }) };
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn(), symbol: 'R_10' });
+        await stream.attach();
+        listener({ data: { msg_type: 'tick', subscription: { id: 'standard' }, tick: { symbol: 'R_10', epoch: 5, quote: 1.25 } } });
+        await stream.whenReady();
+        expect(runtime.tick.mock.calls).toEqual([[7, 1, true], [0, 3, false], [5, 5, true]]);
+        expect(runtime.stop).not.toHaveBeenCalled();
         stream.detach();
     });
 
