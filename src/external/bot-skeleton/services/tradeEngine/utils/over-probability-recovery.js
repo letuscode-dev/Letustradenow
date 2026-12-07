@@ -9,13 +9,17 @@ const numberInRange = (value, label, min, max, integer = false) => {
 };
 
 /** Rolling frequencies of last digits greater than 2 and greater than 4. */
-export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 100 }) => {
+export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 95, stopLoss = 0, takeProfit = 0 }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Over Probability Recovery.');
     const size = numberInRange(windowSize, 'Tick window (1–1000)', 1, 1000, true);
     const entry = numberInRange(entryThreshold, 'Over 2 percentage (0–100)', 0, 100);
     const recovery = numberInRange(recoveryThreshold, 'Over 4 percentage (0–100)', 0, 100);
     const payout = numberInRange(payoutPercent, 'Estimated net payout percentage', Number.MIN_VALUE, Number.MAX_VALUE);
+    const lossLimit = numberInRange(stopLoss, 'Stop loss', 0, Number.MAX_VALUE);
+    const profitLimit = numberInRange(takeProfit, 'Take profit', 0, Number.MAX_VALUE);
+    const stopReasonFor = total => lossLimit > 0 && total <= -lossLimit ? 'Stop loss reached'
+        : profitLimit > 0 && total >= profitLimit ? 'Take profit reached' : null;
     const tickInterval = current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null;
     const signalForWindow = (detector, risk) => {
         if (detector.length < size) return null;
@@ -84,9 +88,10 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
             }
             const total = round(risk.totalProfit + outcome.profit);
             const totalLoss = Math.max(0, round(risk.totalLoss - outcome.profit));
+            const stopReason = stopReasonFor(total);
             // Target the outstanding loss plus the estimated profit on the
             // initial stake. Use actual settled profit to reduce the debt.
-            const nextStake = totalLoss > 0 ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake;
+            const nextStake = !stopReason && totalLoss > 0 ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake;
             if (!Number.isFinite(total) || !Number.isFinite(totalLoss) || !Number.isFinite(nextStake) || nextStake <= 0) {
                 throw new Error('Invalid calculated profit or recovery stake.');
             }
@@ -96,6 +101,7 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
             else risk.losses += 1;
             risk.recovery = totalLoss > 0;
             risk.stake = nextStake;
+            if (stopReason) { risk.stopped = true; risk.stopReason = stopReason; }
         },
         afterSettlement(detector, risk, outcome) {
             const interval = tickInterval(market);
@@ -122,10 +128,13 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
                 message: `Over Probability Recovery | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | ${event.signal.recovery ? 'Recovery' : 'Entry'} Over ${event.signal.barrier} | Duration: 1 tick | Stake: ${event.stake} ${currency}`,
                 className: 'journal__text--success',
             };
-            if (event.type === 'settlement') return {
-                message: `Over Probability Recovery | ${event.result.toUpperCase()} | ID: ${event.contract_id} | Over ${event.signal.barrier} | Profit/loss: ${event.profit} ${currency} | Unrecovered loss: ${event.totalLoss} ${currency} | Next mode: ${event.totalLoss > 0 ? 'Recovery Over 4' : 'Entry Over 2'} | Next stake: ${event.nextStake} ${currency}`,
-                className: event.result === 'won' ? 'journal__text--success' : 'journal__text--error',
-            };
+            if (event.type === 'settlement') {
+                const stopReason = stopReasonFor(event.totalProfit);
+                return {
+                    message: `Over Probability Recovery | ${event.result.toUpperCase()} | ID: ${event.contract_id} | Over ${event.signal.barrier} | Profit/loss: ${event.profit} ${currency} | Unrecovered loss: ${event.totalLoss} ${currency} | ${stopReason ? `Stopping: ${stopReason}` : `Next mode: ${event.totalLoss > 0 ? 'Recovery Over 4' : 'Entry Over 2'} | Next stake: ${event.nextStake} ${currency}`}`,
+                    className: event.result === 'won' ? 'journal__text--success' : 'journal__text--error',
+                };
+            }
             return formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Over Probability Recovery');
         },
     };

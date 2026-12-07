@@ -177,9 +177,9 @@ it.each([
         }
         if (runnerType === 'over_probability_recovery_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, window, entry_threshold, recovery_threshold, payout);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, window, entry_threshold, recovery_threshold, payout, stop_loss, take_profit);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, 15, 60, 50, 100);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, 15, 60, 50, 95, 0, 0);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

@@ -65,6 +65,57 @@ it('rounds the next stake using account precision and resets on a complete recov
     expect(risk).toMatchObject({ totalLoss: 0, stake: 1, recovery: false });
 });
 
+it('uses the default 95 percent net payout when sizing recovery', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
+    expect(risk).toMatchObject({ totalLoss: 1, stake: 2.05, recovery: true });
+});
+
+it('checks stop loss and take profit against cumulative session profit, not recovery debt', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, stopLoss: 2, takeProfit: 3 });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'won', profit: 2 }, round);
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
+    expect(risk).toMatchObject({ totalProfit: 1, totalLoss: 1, stopped: false });
+    strategy.applySettlement(risk, { result: 'won', profit: 2 }, round);
+    expect(risk).toMatchObject({ totalProfit: 3, totalLoss: 0, stopped: true, stopReason: 'Take profit reached' });
+});
+
+it('keeps zero stop loss and take profit disabled', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, stopLoss: 0, takeProfit: 0 });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -10 }, round);
+    expect(risk.stopped).toBe(false);
+    strategy.applySettlement(risk, { result: 'won', profit: 20 }, round);
+    expect(risk.stopped).toBe(false);
+});
+
+it.each([
+    ['stopLoss', -1], ['takeProfit', -1], ['stopLoss', null], ['takeProfit', ''], ['stopLoss', Infinity], ['takeProfit', true],
+])('rejects invalid %s limit %s', (name, value) => {
+    expect(() => createOverProbabilityRecoveryStrategy({ symbol, [name]: value })).toThrow();
+});
+
+it.each([
+    ['stop loss', { stopLoss: 1 }, 'lost', -1, 0, 'Stop loss reached'],
+    ['take profit', { takeProfit: 1 }, 'won', 1, 2, 'Take profit reached'],
+])('stops on the %s boundary before submitting a fresh signal', async (_label, limits, status, profit, sellPrice, reason) => {
+    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
+    const onStop = jest.fn();
+    const runtime = createMirrorRuntime({ strategy: createOverProbabilityRecoveryStrategy({ symbol, windowSize: 2, entryThreshold: 0, recoveryThreshold: 0, ...limits }),
+        buy, journal: jest.fn(), refreshContract: async () => ({}), round, settings: { stake: 1 }, onStop });
+    runtime.tick(5, 100, true, symbol, Date.now());
+    runtime.tick(6, 101, true, symbol, Date.now());
+    await flush();
+    runtime.tick(7, 102, true, symbol, Date.now());
+    runtime.settle({ contract_id: 1, status, profit, sell_price: sellPrice, exit_spot_time: 102 });
+    expect(runtime.isEnabled()).toBe(false);
+    expect(onStop).toHaveBeenCalledWith(reason);
+    runtime.tick(8, 103, true, symbol, Date.now());
+    expect(buy).toHaveBeenCalledTimes(1);
+});
+
 it.each([0, -1, '', null, true, Infinity, 'abc'])('rejects an invalid net payout percentage %s', payoutPercent => {
     expect(() => createOverProbabilityRecoveryStrategy({ symbol, payoutPercent })).toThrow('payout');
 });
@@ -91,7 +142,7 @@ it('does not place a recovery order until the entry loss is confirmed and the re
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.tick(6, 6, true, symbol);
     await flush();
-    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 2 });
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 2.05 });
 });
 
 it('rechecks the latest exit tick in recovery mode as soon as the loss is confirmed', async () => {
@@ -106,7 +157,7 @@ it('rechecks the latest exit tick in recovery mode as soon as the loss is confir
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 104 });
     expect(buy).toHaveBeenCalledTimes(2);
-    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 2 });
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITOVER', barrier: 4, duration: 1, stake: 2.05 });
 });
 
 it.each(['stale', 'historical', 'unverified exit', 'exit tick not received', 'gap'])('waits for a live tick after a %s settlement candidate', async reason => {
