@@ -9,7 +9,7 @@ const numberInRange = (value, label, min, max, integer = false) => {
 };
 
 /** Rolling frequencies of last digits greater than each configured barrier. */
-export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 95, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 4 }) => {
+export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15, entryThreshold = 70, recoveryThreshold = 70, payoutPercent = 63, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 3 }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Over Probability Recovery.');
     const size = numberInRange(windowSize, 'Tick window (1–1000)', 1, 1000, true);

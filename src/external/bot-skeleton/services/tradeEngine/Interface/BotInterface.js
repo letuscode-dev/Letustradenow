@@ -688,7 +688,7 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
-        runOverProbabilityRecovery: async (stake, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 95, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 4) => {
+        runOverProbabilityRecovery: async (stake, windowSize = 15, entryThreshold = 70, recoveryThreshold = 70, payoutPercent = 63, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 3) => {
             const options = tradeEngine.tradeOptions || {};
             const symbol = options.symbol;
             const contractTypes = tradeEngine.options?.contractTypes;

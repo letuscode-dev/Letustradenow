@@ -42,7 +42,7 @@ it('initializes the probability window from tick history before trading the live
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 5] }, { history: () => ({ pip_size: 2, history: {
         times: Array.from({ length: 14 }, (_, index) => 86 + index),
-        prices: Array.from({ length: 14 }, (_, index) => index < 6 ? 100 : 100.03),
+        prices: Array.from({ length: 14 }, (_, index) => index < 4 ? 100 : 100.03),
     } }) });
     const strategy = createOverProbabilityRecoveryStrategy({ symbol });
     const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
@@ -64,7 +64,7 @@ it('initializes the probability window from tick history before trading the live
 it('buys Over 2 and then a threshold-qualified Over 4 after a loss on the selected market', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 0] });
-    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75, recoveryThreshold: 50 });
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 4, entryThreshold: 75, recoveryThreshold: 50, recoveryBarrier: 4, payoutPercent: 95 });
     const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
         currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
         journal: jest.fn(), onStop: jest.fn(), round: value => value });

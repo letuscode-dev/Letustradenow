@@ -8,7 +8,7 @@ it('offers an editable Over workspace with the requested defaults', () => {
     expect(doc.querySelector('field[name="DURATIONTYPE_LIST"]')?.textContent).toBe('t');
     expect(doc.querySelector('block[type="trade_definition_tradeoptions"] value[name="DURATION"] field')?.getAttribute('id')).toBe('opr_duration');
     expect(doc.querySelector('block[type="trade_definition_tradeoptions"] value[name="PREDICTION"] field')?.getAttribute('id')).toBe('opr_entry_barrier');
-    for (const [id, expected] of [['opr_stake', '1'], ['opr_window', '15'], ['opr_entry', '60'], ['opr_recovery', '50'], ['opr_payout', '95'], ['opr_stop_loss', '0'], ['opr_take_profit', '0'], ['opr_duration', '1'], ['opr_entry_barrier', '2'], ['opr_recovery_barrier', '4']]) {
+    for (const [id, expected] of [['opr_stake', '1'], ['opr_window', '15'], ['opr_entry', '70'], ['opr_recovery', '70'], ['opr_payout', '63'], ['opr_stop_loss', '0'], ['opr_take_profit', '0'], ['opr_duration', '1'], ['opr_entry_barrier', '2'], ['opr_recovery_barrier', '3']]) {
         expect(doc.querySelector(`block[type="variables_set"] > field[id="${id}"]`)?.parentElement?.querySelector('value field')?.textContent).toBe(expected);
     }
     expect(doc.querySelector('block[type="over_probability_recovery_run"] value[name="PAYOUT"] field')?.getAttribute('id')).toBe('opr_payout');
