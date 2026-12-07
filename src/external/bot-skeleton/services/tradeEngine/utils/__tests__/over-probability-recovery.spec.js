@@ -57,6 +57,50 @@ it('calculates both configurable Over barriers and sends the configured tick dur
     expect(feed(8)).toMatchObject({ barrier: 6, duration: 3, probability: 50, recovery: true });
 });
 
+it('matches an independent rolling-window calculation for every entry and recovery barrier', () => {
+    for (let entryBarrier = 0; entryBarrier <= 8; entryBarrier += 1) {
+        for (let recoveryBarrier = 0; recoveryBarrier <= 8; recoveryBarrier += 1) {
+            for (const windowSize of [1, 5, 15]) {
+                const strategy = createOverProbabilityRecoveryStrategy({ symbol, entryBarrier, recoveryBarrier, windowSize,
+                    entryThreshold: 60, recoveryThreshold: 50, duration: 7 });
+                const detector = strategy.createDetector();
+                const risk = strategy.createRisk({ stake: 1 });
+                const recent = [];
+                for (let index = 0; index < 30; index += 1) {
+                    const digit = (index * 7 + entryBarrier + recoveryBarrier) % 10;
+                    recent.push(digit);
+                    if (recent.length > windowSize) recent.shift();
+                    risk.recovery = index % 2 === 1;
+                    const signal = strategy.evaluate(detector, digit, risk, symbol);
+                    const entryPercent = recent.filter(value => value > entryBarrier).length * 100 / windowSize;
+                    const recoveryPercent = recent.filter(value => value > recoveryBarrier).length * 100 / windowSize;
+                    const expectedPercent = risk.recovery ? recoveryPercent : entryPercent;
+                    const threshold = risk.recovery ? 50 : 60;
+                    if (recent.length < windowSize || expectedPercent < threshold) expect(signal).toBeNull();
+                    else expect(signal).toMatchObject({
+                        barrier: risk.recovery ? recoveryBarrier : entryBarrier,
+                        duration: 7, entryPercent, recoveryPercent, probability: expectedPercent, threshold,
+                    });
+                }
+            }
+        }
+    }
+});
+
+it('reports the actual configured thresholds, barriers, window, duration, payout and limits', () => {
+    const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize: 2, entryBarrier: 1, recoveryBarrier: 6,
+        entryThreshold: 50, recoveryThreshold: 75, duration: 3, payoutPercent: 80, stopLoss: 10, takeProfit: 5 });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk({ stake: 2 });
+    strategy.evaluate(detector, 2, risk, symbol);
+    const signal = strategy.evaluate(detector, 7, risk, symbol);
+    const journal = strategy.formatJournal({ ...signal, type: 'signal', status: 'submitted', symbol, stake: 2 }, 'USD').message;
+    for (const value of ['Entry Over 1: 100.00% (minimum 50%)', 'Recovery Over 6: 50.00% (minimum 75%)',
+        'Window: 2 ticks', 'Duration: 3 ticks', 'Stake: 2 USD', 'net payout: 80%', 'Stop loss: 10', 'Take profit: 5']) {
+        expect(journal).toContain(value);
+    }
+});
+
 it.each([
     ['duration', 0], ['duration', 11], ['duration', 1.5], ['duration', null],
     ['entryBarrier', -1], ['entryBarrier', 9], ['entryBarrier', 1.5],

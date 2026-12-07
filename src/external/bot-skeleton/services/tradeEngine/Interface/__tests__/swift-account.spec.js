@@ -232,6 +232,23 @@ it.each([
     expect(createMirrorBotSession).not.toHaveBeenCalled();
 });
 
+it.each([['DIGITUNDER'], ['DIGITOVER', 'DIGITUNDER'], ['DIGITDIFF'], []].map(types => [types]))(
+    'rejects a trade type that is not exclusively Digit Over: %j', async contractTypes => {
+        api_base.api = { send: jest.fn() };
+        const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes }, tradeOptions: { symbol: 'R_25' } });
+        await expect(bot.runOverProbabilityRecovery(1)).rejects.toThrow('requires Digit Over');
+        expect(createMirrorBotSession).not.toHaveBeenCalled();
+    }
+);
+
+it('accepts Digit Over in the selected contract parameters', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] }, tradeOptions: { symbol: 'R_25' } });
+    await expect(bot.runOverProbabilityRecovery(1)).resolves.toBeUndefined();
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(1);
+});
+
 it.each([['VRTC123', 1], ['CR123', 0]])(
     'starts Two High Digits Under 8 across every active supported Volatility market for %s',
     async (account, is_virtual) => {

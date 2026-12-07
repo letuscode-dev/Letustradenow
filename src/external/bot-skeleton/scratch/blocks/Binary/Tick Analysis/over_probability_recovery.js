@@ -23,7 +23,7 @@ window.Blockly.Blocks.over_probability_recovery_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades the configured entry Over barrier at its percentage threshold; after losses, trades the configured recovery Over barrier using estimated net profit payout percentage excluding returned stake. Duration is 1–10 ticks. Stop loss and take profit are session net amounts checked after settlement; 0 disables a limit.'),
+            tooltip: localize('Uses Digit Over on the selected market. Stake, duration and entry barrier use Trade Options; the remaining settings use the inputs here. Trades each configured barrier at its percentage threshold. Duration is 1–10 ticks. Recovery uses estimated net payout excluding returned stake. Stop loss and take profit are session net amounts checked after settlement; 0 disables a limit.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

@@ -691,6 +691,10 @@ const getBotInterface = tradeEngine => {
         runOverProbabilityRecovery: async (stake, windowSize = 15, entryThreshold = 60, recoveryThreshold = 50, payoutPercent = 95, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 4) => {
             const options = tradeEngine.tradeOptions || {};
             const symbol = options.symbol;
+            const contractTypes = tradeEngine.options?.contractTypes;
+            if (contractTypes != null && (!Array.isArray(contractTypes) || contractTypes.length !== 1 || contractTypes[0] !== 'DIGITOVER')) {
+                throw new Error('Over Probability Recovery requires Digit Over as the contract type.');
+            }
             if (options.duration_unit != null && options.duration_unit !== 't') {
                 throw new Error('Over Probability Recovery duration must be specified in ticks.');
             }

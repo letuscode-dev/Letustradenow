@@ -124,7 +124,7 @@ export const createOverProbabilityRecoveryStrategy = ({ symbol, windowSize = 15,
         formatPattern: signal => `Over ${signal.barrier}: ${signal.probability.toFixed(2)}% over ${signal.windowSize} ticks`,
         formatJournal: (event, currency) => {
             if (event.type === 'signal' && event.status === 'submitted') return {
-                message: `Over Probability Recovery | BUY REQUESTED | Market: ${event.symbol} | ${event.recovery ? 'Recovery' : 'Entry'} Over ${event.barrier} | Over ${entryDigit}: ${event.entryPercent.toFixed(2)}% | Over ${recoveryDigit}: ${event.recoveryPercent.toFixed(2)}% | Required: ${event.threshold}% | Window: ${event.windowSize} ticks | Duration: ${event.duration} ticks | Stake: ${event.stake} ${currency}`,
+                message: `Over Probability Recovery | BUY REQUESTED | Market: ${event.symbol} | ${event.recovery ? 'Recovery' : 'Entry'} Over ${event.barrier} | Entry Over ${entryDigit}: ${event.entryPercent.toFixed(2)}% (minimum ${entry}%) | Recovery Over ${recoveryDigit}: ${event.recoveryPercent.toFixed(2)}% (minimum ${recovery}%) | Window: ${event.windowSize} ticks | Duration: ${event.duration} ticks | Stake: ${event.stake} ${currency} | Estimated recovery net payout: ${payout}% | Stop loss: ${lossLimit || 'off'} | Take profit: ${profitLimit || 'off'}`,
                 className: 'journal__text',
             };
             if (event.type === 'purchase') return {
