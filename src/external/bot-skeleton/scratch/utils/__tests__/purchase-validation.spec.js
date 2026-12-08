@@ -143,7 +143,27 @@ it.each([
         }
         if (runnerType === 'virtual_loss_over_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, stake_1, stake_2, 1, 1, 1, 2, 3, virtual_duration, actual_duration, max_contracts, 'OVER1', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 1, 2, 3, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+            const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
+            const oldPurchase = purchase.cloneNode(true);
+            const oldRunnerXml = oldPurchase.querySelector('block[type="virtual_loss_over_run"]');
+            oldRunnerXml.querySelector('field[name="ENABLE_OVER2"]').textContent = '0';
+            for (const [name, value] of [['ENABLE_OVER1', '1'], ['THRESHOLD_1', '2'], ['PRIORITY', 'OVER1']]) {
+                const field = Blockly.utils.xml.textToDom(`<field name="${name}">${value}</field>`);
+                oldRunnerXml.appendChild(field);
+            }
+            oldRunnerXml.appendChild(Blockly.utils.xml.textToDom('<value name="STAKE_1"><block type="math_number"><field name="NUM">1</field></block></value>'));
+            legacy.appendChild(oldPurchase);
+            const legacyWorkspace = new Blockly.Workspace();
+            const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                Blockly.Xml.domToWorkspace(legacy, legacyWorkspace);
+                const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
+                expect(generator.forBlock[runnerType](oldRunner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 0, 2, 3, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+            } finally {
+                warning.mockRestore();
+                legacyWorkspace.dispose();
+            }
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

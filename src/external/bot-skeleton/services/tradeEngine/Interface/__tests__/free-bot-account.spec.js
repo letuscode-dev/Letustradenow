@@ -104,9 +104,9 @@ it('discovers all active 1-second Volatility markets for Virtual Loss Over and p
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
     expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITOVER'] });
     expect(settings).toEqual({ symbols: ['1HZ10V', '1HZ100V'] });
-    expect(strategy.config).toMatchObject({ symbols: ['1HZ10V', '1HZ100V'], sharedStake: 2, stake1: 0.35, stake2: 0.7,
-        useSharedStake: false, threshold1: 3, threshold2: 2, virtualDuration: 3, actualDuration: 2,
-        maxContracts: 2, priority: 'BOTH', takeProfit: 10, stopLoss: 5, maxLosses: 3, maxTrades: 20,
+    expect(strategy.config).toMatchObject({ symbols: ['1HZ10V', '1HZ100V'], sharedStake: 2, stake2: 0.7,
+        useSharedStake: false, threshold2: 2, virtualDuration: 3, actualDuration: 2,
+        maxContracts: 2, takeProfit: 10, stopLoss: 5, maxLosses: 3, maxTrades: 20,
         mode: 'VIRTUAL', autoReconnect: false });
 });
 

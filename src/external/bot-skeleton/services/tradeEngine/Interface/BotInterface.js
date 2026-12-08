@@ -662,8 +662,8 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
                 strategy, label: 'Three Reference Over', seedHistory: false });
         },
-        runVirtualLossOver: async (sharedStake, stake1, stake2, useSharedStake = 1, enableOver1 = 1, enableOver2 = 1,
-            threshold1 = 2, threshold2 = 3, virtualDuration = 1, actualDuration = 1, maxContracts = 1, priority = 'OVER1',
+        runVirtualLossOver: async (sharedStake, _stake1, stake2, useSharedStake = 1, _enableOver1, enableOver2 = 1,
+            _threshold1, threshold2 = 3, virtualDuration = 1, actualDuration = 1, maxContracts = 1, _priority,
             takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0, mode = 'LIVE', autoReconnect = 1) => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;
@@ -690,8 +690,8 @@ const getBotInterface = tradeEngine => {
             }
             if (!symbols.length) throw new Error('No active 1-second Volatility markets offering Digit Over were found.');
             const strategy = createVirtualLossOverStrategy({ symbols, sharedStake: options.amount ?? sharedStake,
-                stake1, stake2, useSharedStake, enableOver1, enableOver2, threshold1, threshold2, virtualDuration,
-                actualDuration: options.duration ?? actualDuration, maxContracts, priority, takeProfit, stopLoss, maxLosses, maxTrades, mode, autoReconnect });
+                stake2, useSharedStake, enableOver2, threshold2, virtualDuration,
+                actualDuration: options.duration ?? actualDuration, maxContracts, takeProfit, stopLoss, maxLosses, maxTrades, mode, autoReconnect });
             return runTickDigitBot({ settings: { symbols }, strategy, label: 'Virtual Loss Over', seedHistory: false });
         },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {

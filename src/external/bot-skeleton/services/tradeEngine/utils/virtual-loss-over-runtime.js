@@ -4,14 +4,14 @@ const newTracker = (symbol, barrier, enabled, threshold) => ({ symbol, barrier, 
     consecutiveVirtualLosses: 0, virtualContracts: 0, virtualWins: 0, virtualLosses: 0,
     actualTrades: 0, actualWins: 0, actualLosses: 0, missedSignals: 0, contractId: null, remaining: 0, ignoreThroughEpoch: null });
 
-/** Each market has two independent trackers; all markets share the session's contract and risk limits. */
+/** Each market has its own Over 2 tracker; all markets share the session's contract and risk limits. */
 export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, round = value => value,
     onStop = () => {}, onChange = () => {}, onPurchase = () => {}, onContractUpdate = () => {}, strategy }) => {
     const config = strategy.config;
     const writeJournal = event => { try { journal(event); } catch (_error) { /* Do not interrupt contract tracking. */ } };
     const tracker = createMirrorContractTracker();
-    const markets = new Map(config.symbols.map(symbol => [symbol, { lastEpoch: null, nextPriority: 1,
-        trackers: [newTracker(symbol, 1, config.enableOver1, config.threshold1), newTracker(symbol, 2, config.enableOver2, config.threshold2)] }]));
+    const markets = new Map(config.symbols.map(symbol => [symbol, { lastEpoch: null,
+        trackers: [newTracker(symbol, 2, config.enableOver2, config.threshold2)] }]));
     const trackers = [...markets.values()].flatMap(market => market.trackers);
     const risk = { trackers, totalProfit: 0, actualTrades: 0, actualWins: 0, actualLosses: 0, consecutiveActualLosses: 0,
         stopped: false, stopReason: null };
@@ -85,7 +85,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         onChange();
     };
     const submit = (item, epoch, pipSize) => {
-        const stake = config.useSharedStake ? config.sharedStake : item.barrier === 1 ? config.stake1 : config.stake2;
+        const stake = config.useSharedStake ? config.sharedStake : config.stake2;
         const signal = { tickIndex: ++signalId, barrier: item.barrier, symbol: item.symbol, contractType: 'DIGITOVER',
             duration: config.actualDuration, stake, timestamp: epoch, pipSize, status: 'submitted' };
         item.state = 'PURCHASING_CONTRACT';
@@ -151,22 +151,14 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
             if (item.consecutiveVirtualLosses >= item.threshold) { item.state = 'LOSS_THRESHOLD_REACHED'; ready.push(item); }
         });
         if (!ready.length) return;
-        if (ready.length === 2 && config.priority === 'OVER2') ready.reverse();
-        const alternateTie = ready.length === 2 && config.priority === 'ALTERNATE';
-        if (alternateTie && market.nextPriority === 2) ready.reverse();
-        let permitted = config.priority === 'BOTH' ? ready.length : 1;
         ready.forEach(item => {
             if (config.mode === 'VIRTUAL') {
                 writeJournal({ type: 'virtual_signal', symbol: item.symbol, barrier: item.barrier, statistics: risk });
                 resetTracker(item, epoch);
             } else if (!executable || paused) missed(item, 'Historical tick or connection recovery', epoch);
-            else if (permitted <= 0 || pending + tracker.active.size >= config.maxContracts ||
-                (config.maxTrades > 0 && submitted >= config.maxTrades)) missed(item, 'Contract limit or priority', epoch);
-            else {
-                permitted -= 1;
-                if (alternateTie) market.nextPriority = item.barrier === 1 ? 2 : 1;
-                submit(item, epoch, pipSize);
-            }
+            else if (pending + tracker.active.size >= config.maxContracts ||
+                (config.maxTrades > 0 && submitted >= config.maxTrades)) missed(item, 'Contract or session trade limit', epoch);
+            else submit(item, epoch, pipSize);
         });
     };
     const resetWindow = symbol => {
