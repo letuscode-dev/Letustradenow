@@ -38,6 +38,36 @@ const createApi = (initialTicks = {}, options = {}) => {
     return { api, emit, tick, disconnect: () => { api.connection.readyState = 3; [...closeListeners].forEach(fn => fn()); } };
 };
 
+it('trades a ready Over 2 market while another market subscription is still pending', async () => {
+    const symbols = ['1HZ75V', '1HZ10V'];
+    const live = createApi(Object.fromEntries(symbols.map(symbol => [symbol, [100, 9]])));
+    const send = live.api.send;
+    let releaseSecond;
+    live.api.send = jest.fn(request => request.ticks === symbols[1]
+        ? new Promise(resolve => { releaseSecond = () => resolve(send(request)); })
+        : send(request));
+    const strategy = createVirtualLossOverStrategy({ symbols, threshold2: 2 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { symbols }, strategy, journal: jest.fn(), onStop: jest.fn(), round: value => value });
+
+    const attaching = session.attach();
+    await flush();
+    expect(releaseSecond).toBeDefined();
+    live.emit(live.tick(symbols[0], 101, 0));
+    live.emit(live.tick(symbols[0], 102, 1));
+    const buys = live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys).toHaveLength(1);
+    expect(buys[0].parameters).toMatchObject({ underlying_symbol: symbols[0], contract_type: 'DIGITOVER', barrier: '2' });
+    releaseSecond();
+    await attaching;
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'won', profit: '0.5', sell_price: '1.5', exit_spot_time: 103,
+    } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('sends concurrent Over 2 orders on separate markets with the configured fixed stake', async () => {
     const symbols = ['1HZ75V', '1HZ10V'];
     const live = createApi(Object.fromEntries(symbols.map(symbol => [symbol, [100, 9]])));
@@ -85,7 +115,7 @@ it('scans all subscribed 1-second markets with independent virtual streaks and a
     expect(session.isCleaned()).toBe(true);
 });
 
-it('waits for every 1-second market before allowing live orders', async () => {
+it('adds a delayed 1-second market to the scanner once its subscription is ready', async () => {
     const symbols = ['1HZ10V', '1HZ25V'];
     const live = createApi(Object.fromEntries(symbols.map(symbol => [symbol, [100, 9]])));
     const originalSend = live.api.send.getMockImplementation();
@@ -100,15 +130,17 @@ it('waits for every 1-second market before allowing live orders', async () => {
     live.emit(live.tick(symbols[0], 101, 0));
     live.emit(live.tick(symbols[0], 102, 1));
     const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
-    expect(buys()).toHaveLength(0);
+    expect(buys()).toHaveLength(1);
     finishSubscription(live.tick(symbols[1], 100, 9));
     await attaching;
-    live.emit(live.tick(symbols[0], 103, 0));
-    live.emit(live.tick(symbols[0], 104, 1));
-    expect(buys()).toHaveLength(1);
-    expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbols[0], barrier: '2' });
     await flush();
     live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    live.emit(live.tick(symbols[1], 101, 0));
+    live.emit(live.tick(symbols[1], 102, 1));
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1].parameters).toMatchObject({ underlying_symbol: symbols[1], barrier: '2' });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 2, status: 'won', profit: '0.1', sell_price: '1.1' } });
     session.stop();
     expect(session.isCleaned()).toBe(true);
 });

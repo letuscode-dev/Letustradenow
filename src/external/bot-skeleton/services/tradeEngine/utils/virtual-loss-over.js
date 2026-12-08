@@ -39,7 +39,7 @@ export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1
     const counts = (stats, symbol, tracker) => (tracker ? [tracker] : stats?.trackers?.filter(item => item.symbol === symbol) || [])
         .map(item => `Over ${item.barrier}: virtual ${item.virtualContracts} (${item.virtualWins} wins, ${item.virtualLosses} losses), streak ${item.consecutiveVirtualLosses}, actual ${item.actualTrades} (${item.actualWins} wins, ${item.actualLosses} losses), missed ${item.missedSignals}`).join(' | ');
     return {
-        config, createRuntime: createVirtualLossOverRuntime, multiMarket: true, monitorAllContracts: true, waitForAllMarkets: true,
+        config, createRuntime: createVirtualLossOverRuntime, multiMarket: true, monitorAllContracts: true,
         resetOnUnverifiableDisconnect: true, staleBufferedAnalysisOnly: true, capturePrecision: true,
         autoReconnect: config.autoReconnect,
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
