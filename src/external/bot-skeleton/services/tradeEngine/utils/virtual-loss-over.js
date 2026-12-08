@@ -36,7 +36,8 @@ export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1
         maxTrades: number(maxTrades, 'Maximum trades per session', 0, Number.MAX_SAFE_INTEGER, true),
     };
     if (!config.enableOver2) throw new Error('The Over 2 tracker must be enabled.');
-    const counts = (stats, symbol) => stats?.trackers?.filter(item => item.symbol === symbol).map(item => `Over ${item.barrier}: virtual ${item.virtualContracts} (${item.virtualWins} wins, ${item.virtualLosses} losses), streak ${item.consecutiveVirtualLosses}, actual ${item.actualTrades} (${item.actualWins} wins, ${item.actualLosses} losses), missed ${item.missedSignals}`).join(' | ') || '';
+    const counts = (stats, symbol, tracker) => (tracker ? [tracker] : stats?.trackers?.filter(item => item.symbol === symbol) || [])
+        .map(item => `Over ${item.barrier}: virtual ${item.virtualContracts} (${item.virtualWins} wins, ${item.virtualLosses} losses), streak ${item.consecutiveVirtualLosses}, actual ${item.actualTrades} (${item.actualWins} wins, ${item.actualLosses} losses), missed ${item.missedSignals}`).join(' | ');
     return {
         config, createRuntime: createVirtualLossOverRuntime, multiMarket: true, monitorAllContracts: true, waitForAllMarkets: true,
         resetOnUnverifiableDisconnect: true, staleBufferedAnalysisOnly: true, capturePrecision: true,
@@ -44,7 +45,7 @@ export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
         formatJournal: (event, currency) => {
             const market = event.symbol || event.signal?.symbol;
-            const suffix = counts(event.statistics, market);
+            const suffix = market ? counts(event.statistics, market, event.marketTracker) : '';
             if (event.type === 'signal') return { message: `Virtual Loss Over | BUY REQUESTED | Market: ${market} | Over ${event.barrier} | Stake: ${event.stake} ${currency} | Duration: ${event.duration} ticks | ${suffix}`, className: 'journal__text' };
             if (event.type === 'virtual_signal') return { message: `Virtual Loss Over | VIRTUAL SIGNAL | Market: ${market} | Over ${event.barrier} | ${suffix}`, className: 'journal__text' };
             if (event.type === 'missed') return { message: `Virtual Loss Over | MISSED | Market: ${market} | Over ${event.barrier} | ${event.reason} | ${suffix}`, className: 'journal__text--warn' };

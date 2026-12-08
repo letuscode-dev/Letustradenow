@@ -122,6 +122,20 @@ it('simulates non-overlapping multi-tick Over 2 contracts without buying in virt
     expect(events.filter(event => event.type === 'virtual_signal').map(event => event.barrier)).toEqual([2]);
 });
 
+it.each(['VIRTUAL', 'LIVE'])('continues analyzing ticks delivered during %s signal logging', mode => {
+    const strategy = createVirtualLossOverStrategy({ symbol, threshold2: 2, mode });
+    const buy = jest.fn();
+    let runtime;
+    const journal = event => {
+        if (event.type === (mode === 'VIRTUAL' ? 'virtual_signal' : 'missed')) runtime.tick(0, 102, true, symbol);
+    };
+    runtime = strategy.createRuntime({ strategy, buy, journal, refreshContract: async () => ({}), round: value => value });
+    if (mode === 'LIVE') runtime.pauseExecution();
+    feed(runtime, [0, 1]);
+    expect(buy).not.toHaveBeenCalled();
+    expect(runtime.risk.trackers[0]).toMatchObject({ virtualContracts: 3, consecutiveVirtualLosses: 1, state: 'VIRTUAL_OBSERVATION' });
+});
+
 it('never executes a historical signal after its entry opportunity', () => {
     const { runtime, buy } = createRuntime({ threshold2: 2 });
     runtime.tick(0, 100, false, symbol);
@@ -174,6 +188,86 @@ it('handles settlement before purchase confirmation without losing or duplicatin
     runtime.settle({ contract_id: 7, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 102 });
     expect(runtime.risk).toMatchObject({ actualTrades: 1, actualLosses: 1, totalProfit: -1 });
     expect(runtime.risk.trackers[0]).toMatchObject({ barrier: 2, state: 'VIRTUAL_OBSERVATION', actualLosses: 1, contractId: null });
+});
+
+it('retains an early exit time when a less complete duplicate arrives before purchase confirmation', async () => {
+    let confirm;
+    const buy = jest.fn().mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }))
+        .mockImplementation(async order => ({ buy: { contract_id: 8, buy_price: order.stake } }));
+    const { runtime } = createRuntime({ threshold2: 2 }, buy);
+    feed(runtime, [0, 1]);
+    runtime.settle({ contract_id: 7, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 104 });
+    runtime.settle({ contract_id: 7, status: 'lost', profit: '-1', sell_price: '0' });
+    confirm({ buy: { contract_id: 7, buy_price: 1 } });
+    await flush();
+    feed(runtime, [0, 1, 2], 102);
+    expect(buy).toHaveBeenCalledTimes(1);
+    feed(runtime, [0, 1], 105);
+    expect(buy).toHaveBeenCalledTimes(2);
+    await flush();
+});
+
+it.each([
+    [{ stopLoss: 1 }, { status: 'lost', profit: '-1', sell_price: '0' }, 'Stop loss reached'],
+    [{ takeProfit: 0.5 }, { status: 'won', profit: '0.5', sell_price: '1.5' }, 'Take profit reached'],
+    [{ maxLosses: 1 }, { status: 'lost', profit: '-1', sell_price: '0' }, 'Maximum consecutive actual losses reached'],
+    [{ maxTrades: 1 }, { status: 'won', profit: '0.5', sell_price: '1.5' }, 'Maximum trades reached'],
+])('applies a session limit before display callbacks can trigger a new order', async (config, outcome, reason) => {
+    const other = '1HZ10V';
+    const strategy = createVirtualLossOverStrategy({ symbols: [symbol, other], threshold2: 2, ...config });
+    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
+    const callbacks = [];
+    let runtime;
+    runtime = strategy.createRuntime({ strategy, buy, journal: jest.fn(), refreshContract: async () => ({}), round: value => value,
+        onStop: () => callbacks.push('stop'), onContractUpdate: () => {
+            callbacks.push('display');
+            runtime.tick(0, 102, true, other);
+            runtime.tick(1, 103, true, other);
+        } });
+    feed(runtime, [0, 1]);
+    await flush();
+    runtime.settle({ contract_id: 1, exit_spot_time: 101, ...outcome });
+    expect(runtime.risk).toMatchObject({ stopped: true, stopReason: reason });
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(callbacks).toEqual(['display', 'stop']);
+});
+
+it('updates settlement state before display callbacks analyze another market', async () => {
+    const other = '1HZ10V';
+    const strategy = createVirtualLossOverStrategy({ symbols: [symbol, other], threshold2: 2 });
+    let id = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++id, buy_price: order.stake } }));
+    let observedProfit;
+    let runtime;
+    runtime = strategy.createRuntime({ strategy, buy, journal: jest.fn(), refreshContract: async () => ({}), round: value => value,
+        onContractUpdate: () => {
+            observedProfit = runtime.risk.totalProfit;
+            runtime.tick(0, 102, true, other);
+            runtime.tick(1, 103, true, other);
+        } });
+    feed(runtime, [0, 1]);
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 101 });
+    expect(observedProfit).toBe(-1);
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol: other, barrier: 2 });
+    await flush();
+});
+
+it('applies stop loss before displaying a purchase with an early buffered settlement', async () => {
+    const other = '1HZ10V';
+    const strategy = createVirtualLossOverStrategy({ symbols: [symbol, other], threshold2: 2, stopLoss: 1 });
+    let confirm;
+    const buy = jest.fn(() => new Promise(resolve => { confirm = resolve; }));
+    let runtime;
+    runtime = strategy.createRuntime({ strategy, buy, journal: jest.fn(), refreshContract: async () => ({}), round: value => value,
+        onPurchase: () => { runtime.tick(0, 102, true, other); runtime.tick(1, 103, true, other); } });
+    feed(runtime, [0, 1]);
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 101 });
+    confirm({ buy: { contract_id: 1, buy_price: 1 } });
+    await flush();
+    expect(runtime.risk).toMatchObject({ stopped: true, stopReason: 'Stop loss reached' });
+    expect(buy).toHaveBeenCalledTimes(1);
 });
 
 it('continues tracking a submitted purchase if journal output fails', async () => {

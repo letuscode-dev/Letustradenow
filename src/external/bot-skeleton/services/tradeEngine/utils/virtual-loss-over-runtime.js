@@ -3,6 +3,10 @@ import { createMirrorContractTracker, recordMirrorSettlement, registerMirrorPurc
 const newTracker = (symbol, barrier, enabled, threshold) => ({ symbol, barrier, enabled, threshold, state: 'VIRTUAL_OBSERVATION',
     consecutiveVirtualLosses: 0, virtualContracts: 0, virtualWins: 0, virtualLosses: 0,
     actualTrades: 0, actualWins: 0, actualLosses: 0, missedSignals: 0, contractId: null, remaining: 0, ignoreThroughEpoch: null });
+const hasExitTime = contract => {
+    const time = contract?.exit_spot_time ?? contract?.exit_tick_time ?? contract?.tick_stream?.[contract.tick_stream.length - 1]?.epoch;
+    return time != null && time !== '' && Number.isInteger(Number(time));
+};
 
 /** Each market has its own Over 2 tracker; all markets share the session's contract and risk limits. */
 export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, round = value => value,
@@ -23,14 +27,18 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
     let paused = false;
     let signalId = 0;
 
-    const stop = reason => {
-        if (!enabled) return;
+    const markStopped = reason => {
+        if (!enabled) return false;
         enabled = false;
         risk.stopped = true;
         risk.stopReason = reason;
+        return true;
+    };
+    const announceStop = reason => {
         writeJournal({ type: 'stop', reason, statistics: risk });
         onStop(reason);
     };
+    const stop = reason => { if (markStopped(reason)) announceStop(reason); };
     const resetTracker = (item, epoch = null) => {
         item.state = 'RESETTING';
         item.consecutiveVirtualLosses = 0;
@@ -41,8 +49,8 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
     };
     const missed = (item, reason, epoch) => {
         item.missedSignals += 1;
-        writeJournal({ type: 'missed', symbol: item.symbol, barrier: item.barrier, reason, statistics: risk });
         resetTracker(item, epoch);
+        writeJournal({ type: 'missed', symbol: item.symbol, barrier: item.barrier, reason, marketTracker: item, statistics: risk });
     };
     const settlement = (contract, beforeDisplay = () => {}) => {
         const id = contract?.contract_id;
@@ -51,37 +59,64 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
             if (pending && id != null && ['won', 'lost'].includes(contract?.status) &&
                 contract.profit != null && contract.profit !== '' && Number.isFinite(Number(contract.profit)) &&
                 contract.sell_price != null && contract.sell_price !== '' && Number.isFinite(Number(contract.sell_price)) && Number(contract.sell_price) >= 0) {
-                if (earlySettlements.size >= 100 && !earlySettlements.has(String(id))) earlySettlements.delete(earlySettlements.keys().next().value);
-                earlySettlements.set(String(id), contract);
+                const key = String(id);
+                const previous = earlySettlements.get(key);
+                if (earlySettlements.size >= 100 && !previous) earlySettlements.delete(earlySettlements.keys().next().value);
+                if (!previous || previous.status !== contract.status || Number(previous.profit) !== Number(contract.profit) ||
+                    Number(previous.sell_price) !== Number(contract.sell_price) || !hasExitTime(previous) || hasExitTime(contract)) {
+                    earlySettlements.set(key, contract);
+                }
             }
             return;
         }
         const outcome = recordMirrorSettlement(tracker, contract);
-        try { beforeDisplay(); onContractUpdate(contract, purchase.signal); } catch (error) {
-            writeJournal({ type: 'display_error', reason: error?.message || String(error), contractId: id });
-        }
-        if (!outcome) return;
+        const display = () => {
+            try { beforeDisplay(); onContractUpdate(contract, purchase.signal); } catch (error) {
+                writeJournal({ type: 'display_error', reason: error?.message || String(error), contractId: id });
+            }
+        };
+        if (!outcome) { display(); return; }
         const market = markets.get(outcome.signal.symbol);
         const item = market?.trackers.find(candidate => candidate.barrier === outcome.signal.barrier);
-        if (!item) { stop('Unable to identify the settled market tracker'); onChange(); return; }
+        if (!item) {
+            const reason = 'Unable to identify the settled market tracker';
+            const notifyStop = markStopped(reason);
+            display();
+            if (notifyStop) announceStop(reason);
+            onChange();
+            return;
+        }
         item.state = 'SETTLEMENT';
         if ((outcome.result === 'won' && outcome.profit < 0) || (outcome.result === 'lost' && outcome.profit >= 0)) {
-            stop('Invalid confirmed settlement; check the account before restarting');
+            const reason = 'Invalid confirmed settlement; check the account before restarting';
+            const notifyStop = markStopped(reason);
+            display();
+            if (notifyStop) announceStop(reason);
             onChange();
             return;
         }
         const total = round(risk.totalProfit + outcome.profit);
-        if (!Number.isFinite(total)) { stop('Invalid calculated session profit'); onChange(); return; }
+        if (!Number.isFinite(total)) {
+            const reason = 'Invalid calculated session profit';
+            const notifyStop = markStopped(reason);
+            display();
+            if (notifyStop) announceStop(reason);
+            onChange();
+            return;
+        }
         risk.totalProfit = total;
         if (outcome.result === 'won') { item.actualWins += 1; risk.actualWins += 1; risk.consecutiveActualLosses = 0; }
         else { item.actualLosses += 1; risk.actualLosses += 1; risk.consecutiveActualLosses += 1; }
         const exit = outcome.exitTime == null || outcome.exitTime === '' ? null : Number(outcome.exitTime);
         resetTracker(item, Number.isInteger(exit) ? exit : market.lastEpoch);
-        writeJournal({ type: 'settlement', ...outcome, totalProfit: total, statistics: risk });
-        if (enabled && config.stopLoss > 0 && total <= -config.stopLoss) stop('Stop loss reached');
-        else if (enabled && config.takeProfit > 0 && total >= config.takeProfit) stop('Take profit reached');
-        else if (enabled && config.maxLosses > 0 && risk.consecutiveActualLosses >= config.maxLosses) stop('Maximum consecutive actual losses reached');
-        else if (enabled && config.maxTrades > 0 && submitted >= config.maxTrades && !pending && !tracker.active.size) stop('Maximum trades reached');
+        const reason = config.stopLoss > 0 && total <= -config.stopLoss ? 'Stop loss reached'
+            : config.takeProfit > 0 && total >= config.takeProfit ? 'Take profit reached'
+                : config.maxLosses > 0 && risk.consecutiveActualLosses >= config.maxLosses ? 'Maximum consecutive actual losses reached'
+                    : config.maxTrades > 0 && submitted >= config.maxTrades && !pending && !tracker.active.size ? 'Maximum trades reached' : null;
+        const notifyStop = reason ? markStopped(reason) : false;
+        display();
+        writeJournal({ type: 'settlement', ...outcome, totalProfit: total, marketTracker: item, statistics: risk });
+        if (notifyStop) announceStop(reason);
         onChange();
     };
     const submit = (item, epoch, pipSize) => {
@@ -96,7 +131,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         let request;
         try { request = buy({ barrier: item.barrier, stake, symbol: item.symbol, contractType: 'DIGITOVER', duration: config.actualDuration }); }
         catch (error) { request = Promise.reject(error); }
-        writeJournal({ type: 'signal', ...signal, statistics: risk });
+        writeJournal({ type: 'signal', ...signal, marketTracker: item, statistics: risk });
         Promise.resolve(request).then(response => {
             if (!registerMirrorPurchase(tracker, signal, response)) throw new Error('Invalid purchase confirmation');
             pending -= 1;
@@ -113,7 +148,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
                     writeJournal({ type: 'display_error', reason: error?.message || String(error), contractId: signal.contractId });
                 }
                 writeJournal({ type: 'purchase', signal, contractId: signal.contractId, stake: response.buy.buy_price,
-                    duration: signal.duration, barrier: signal.barrier, statistics: risk });
+                    duration: signal.duration, barrier: signal.barrier, marketTracker: item, statistics: risk });
             };
             if (early) settlement(early, showPurchase);
             else showPurchase();
@@ -136,30 +171,26 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         const market = markets.get(symbol);
         if (!enabled || !market || !Number.isInteger(epoch) || !Number.isInteger(digit) || digit < 0 || digit > 9) return;
         market.lastEpoch = epoch;
-        const ready = [];
-        market.trackers.forEach(item => {
-            if (!item.enabled || item.state !== 'VIRTUAL_OBSERVATION' || (item.ignoreThroughEpoch != null && epoch <= item.ignoreThroughEpoch)) return;
-            item.ignoreThroughEpoch = null;
-            if (!item.remaining) item.remaining = config.virtualDuration;
-            item.remaining -= 1;
-            if (item.remaining > 0) return;
-            item.remaining = config.virtualDuration;
-            item.virtualContracts += 1;
-            if (digit > item.barrier) { item.virtualWins += 1; item.consecutiveVirtualLosses = 0; return; }
-            item.virtualLosses += 1;
-            item.consecutiveVirtualLosses += 1;
-            if (item.consecutiveVirtualLosses >= item.threshold) { item.state = 'LOSS_THRESHOLD_REACHED'; ready.push(item); }
-        });
-        if (!ready.length) return;
-        ready.forEach(item => {
-            if (config.mode === 'VIRTUAL') {
-                writeJournal({ type: 'virtual_signal', symbol: item.symbol, barrier: item.barrier, statistics: risk });
-                resetTracker(item, epoch);
-            } else if (!executable || paused) missed(item, 'Historical tick or connection recovery', epoch);
-            else if (pending + tracker.active.size >= config.maxContracts ||
-                (config.maxTrades > 0 && submitted >= config.maxTrades)) missed(item, 'Contract or session trade limit', epoch);
-            else submit(item, epoch, pipSize);
-        });
+        const item = market.trackers[0];
+        if (!item.enabled || item.state !== 'VIRTUAL_OBSERVATION' || (item.ignoreThroughEpoch != null && epoch <= item.ignoreThroughEpoch)) return;
+        item.ignoreThroughEpoch = null;
+        if (!item.remaining) item.remaining = config.virtualDuration;
+        item.remaining -= 1;
+        if (item.remaining > 0) return;
+        item.remaining = config.virtualDuration;
+        item.virtualContracts += 1;
+        if (digit > item.barrier) { item.virtualWins += 1; item.consecutiveVirtualLosses = 0; return; }
+        item.virtualLosses += 1;
+        item.consecutiveVirtualLosses += 1;
+        if (item.consecutiveVirtualLosses < item.threshold) return;
+        item.state = 'LOSS_THRESHOLD_REACHED';
+        if (config.mode === 'VIRTUAL') {
+            resetTracker(item, epoch);
+            writeJournal({ type: 'virtual_signal', symbol: item.symbol, barrier: item.barrier, marketTracker: item, statistics: risk });
+        } else if (!executable || paused) missed(item, 'Historical tick or connection recovery', epoch);
+        else if (pending + tracker.active.size >= config.maxContracts ||
+            (config.maxTrades > 0 && submitted >= config.maxTrades)) missed(item, 'Contract or session trade limit', epoch);
+        else submit(item, epoch, pipSize);
     };
     const resetWindow = symbol => {
         const selected = symbol ? markets.get(symbol)?.trackers || [] : trackers;
