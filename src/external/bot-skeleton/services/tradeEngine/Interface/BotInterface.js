@@ -3,7 +3,6 @@ import { isDemoAccount } from '@/utils/account-helpers';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
-import { createAnchorPairHybridStrategy } from '../utils/anchor-pair-hybrid';
 import {
     createAscendingRankNextState,
     evaluateAscendingRankNext,
@@ -11,7 +10,6 @@ import {
     replayAscendingRankNext,
     resetAscendingRankNextState,
 } from '../utils/ascending-rank-next-differ';
-import { createBoundaryBounceStrategy } from '../utils/boundary-bounce';
 import {
     consumeColdDigitSignal,
     createColdDigitState,
@@ -55,7 +53,6 @@ import {
     pickBestDigitPercentageDecreaseMatch,
     resetDigitPercentageDecreaseState,
 } from '../utils/digit-percentage-decrease';
-import { createDigitRecurrenceCountdownStrategy } from '../utils/digit-recurrence-countdown';
 import { getDigitTransitionPrediction } from '../utils/digit-transition';
 import {
     createDoubleDigitReturnState,
@@ -73,7 +70,6 @@ import {
     resetEvenOddPairRuntimeState,
     toMarketSide,
 } from '../utils/even-odd-pair-over-under';
-import { createEvenOddRecoveryStrategy } from '../utils/even-odd-recovery';
 import {
     applyFddResult,
     createFddState,
@@ -162,7 +158,6 @@ import {
     onlyUpsDownsResultLines,
     resolveOnlyUpsDownsCall,
 } from '../utils/only-ups-downs';
-import { createOverProbabilityRecoveryStrategy } from '../utils/over-probability-recovery';
 import {
     applyParityRunSettlement,
     armParityRunPrediction,
@@ -186,7 +181,6 @@ import {
 import { evaluatePatternSwitch as runPatternSwitch } from '../utils/pattern-switch';
 import { evaluatePercentageFilter } from '../utils/percentage-filter';
 import { quietGapPipReady } from '../utils/pip-size';
-import { createRandomDiffersParityStrategy, PARITY_RECOVERY_MARKET } from '../utils/random-differs-parity';
 import {
     createRangeMomentumState,
     evaluateRangeMomentumOverOne,
@@ -289,7 +283,6 @@ import {
     evaluateStrategyVoting,
     resetStrategyVotingState,
 } from '../utils/strategy-voting-engine';
-import { createSwiftOddStrategy } from '../utils/swift-odd-over-under';
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
 import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
 import {
@@ -317,7 +310,7 @@ import {
     pickFirstTripleDigitMatch,
     resolveScanSymbols as resolveTripleDigitSymbols,
 } from '../utils/triple-digit-martingale';
-import { resolveMirrorMarkets, resolveParityVolatilityMarkets } from '../utils/volatility-markets';
+import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import {
     applyWindowIndexDiffersResult,
     createWindowIndexDiffersState,
@@ -643,45 +636,6 @@ const getBotInterface = tradeEngine => {
             return tradeEngine.stop(...args);
         },
         purchase: contract_type => tradeEngine.purchase(contract_type),
-        runSwiftOddOverUnder: async (stake, side, prediction, payoutPercent, maxLosses, profitThreshold) => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            if (!symbol) throw new Error('Select a market before starting the bot.');
-            const strategy = createSwiftOddStrategy({ side, prediction, payoutPercent });
-            return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
-                strategy, label: 'Swift Odd Over/Under', seedHistory: false });
-        },
-        runRandomDiffersParity: async (stake, payoutPercent, maxLosses, profitThreshold) => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            if (!symbol) throw new Error('Select a market for Digit Differs.');
-            const strategy = createRandomDiffersParityStrategy({ symbol, payoutPercent });
-            return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold,
-                symbols: [...new Set([symbol, PARITY_RECOVERY_MARKET])] },
-                strategy, label: 'Random Differs Parity Recovery', seedHistory: false });
-        },
-        runEvenOddRecovery: async (stake, payoutPercent, maxLosses, profitThreshold) => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            if (!symbol) throw new Error('Select a market for Even/Odd.');
-            const strategy = createEvenOddRecoveryStrategy({ symbol, payoutPercent });
-            return runTickDigitBot({ settings: { stake, maxLosses, profitThreshold, symbols: [symbol] },
-                strategy, label: 'Even/Odd Recovery', seedHistory: false });
-        },
-        runDigitRecurrenceCountdown: async (stake, recoveryEnabled = 1, payoutPercent = 63, recoverySide = 'OVER',
-            recoveryPrediction = 3, conditionSide = 'BELOW', conditionDigit = 5, conditionCount = 2,
-            recoveryDuration = 1, maxStake = 0, maxLosses = 0, stopLoss = 0, takeProfit = 0) => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            if (!symbol) throw new Error('Select a market for Digit Differs.');
-            const strategy = createDigitRecurrenceCountdownStrategy({ symbol, recoveryEnabled, payoutPercent, recoverySide,
-                recoveryPrediction, conditionSide, conditionDigit, conditionCount, recoveryDuration, maxStake, maxLosses, stopLoss, takeProfit });
-            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
-                strategy, label: 'Digit Recurrence Countdown', seedHistory: false });
-        },
-        runBoundaryBounce: async stake => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
-            if (!symbol) throw new Error('Select a market before starting Boundary Bounce.');
-            const strategy = createBoundaryBounceStrategy({ symbol });
-            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
-                strategy, label: 'Boundary Bounce', seedHistory: false });
-        },
         runThirdTickAnchorDiffers: async stake => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             if (!symbol) throw new Error('Select a market before starting Third Tick Anchor Differs.');
@@ -709,24 +663,6 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
                 strategy, label: 'Three Reference Over', seedHistory: false });
         },
-        runOverProbabilityRecovery: async (stake, windowSize = 10, entryThreshold = 70, recoveryThreshold = 70, payoutPercent = 40, stopLoss = 0, takeProfit = 0, duration = 1, entryBarrier = 2, recoveryBarrier = 2) => {
-            const options = tradeEngine.tradeOptions || {};
-            const symbol = options.symbol;
-            const contractTypes = tradeEngine.options?.contractTypes;
-            if (contractTypes != null && (!Array.isArray(contractTypes) || contractTypes.length !== 1 || contractTypes[0] !== 'DIGITOVER')) {
-                throw new Error('Over Probability Recovery requires Digit Over as the contract type.');
-            }
-            if (options.duration_unit != null && options.duration_unit !== 't') {
-                throw new Error('Over Probability Recovery duration must be specified in ticks.');
-            }
-            if (options.basis != null && options.basis !== 'stake') {
-                throw new Error('Over Probability Recovery requires stake as the trade basis.');
-            }
-            const strategy = createOverProbabilityRecoveryStrategy({ symbol, windowSize, entryThreshold, recoveryThreshold, payoutPercent, stopLoss, takeProfit,
-                duration: options.duration ?? duration, entryBarrier: options.prediction ?? entryBarrier, recoveryBarrier });
-            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [symbol] },
-                strategy, label: 'Over Probability Recovery', seedHistory: false });
-        },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
             const settings = normalizeHighDigitsUnderSettings(count, barrier);
             const currency = api_base.account_info?.currency;
@@ -751,30 +687,6 @@ const getBotInterface = tradeEngine => {
             const strategy = createLastTwoHighUnderEightStrategy({ symbols, ...settings });
             return runTickDigitBot({ settings: { stake, symbols },
                 strategy, label: 'High Digits Under', seedHistory: false });
-        },
-        runAnchorPairHybrid: async stake => {
-            const account = api_base.account_info?.loginid || api_base.account_id;
-            const api = api_base.api;
-            const connection = api?.connection;
-            if (!account || !api_base.account_info?.currency || !api) throw new Error('Anchor Pair Hybrid requires an authenticated account.');
-            if (!isDemoAccount(account) || [0, '0', false].includes(api_base.account_info?.is_virtual)) {
-                throw new Error('This bot can only trade on a demo account.');
-            }
-            let symbols;
-            try {
-                symbols = await resolveParityVolatilityMarkets(api);
-            } catch (error) {
-                if (tradeEngine.$scope.stopped) return;
-                throw error;
-            }
-            if (tradeEngine.$scope.stopped) return;
-            if (api_base.api !== api || api.connection !== connection || (api_base.account_info?.loginid || api_base.account_id) !== account ||
-                [0, '0', false].includes(api_base.account_info?.is_virtual)) {
-                throw new Error('The active account or connection changed while loading Volatility markets.');
-            }
-            const strategy = createAnchorPairHybridStrategy({ symbols });
-            return runTickDigitBot({ settings: { stake, symbols },
-                strategy, label: 'Anchor Pair Hybrid (Demo)', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {
             if (prediction !== undefined && prediction !== null && prediction !== '') {

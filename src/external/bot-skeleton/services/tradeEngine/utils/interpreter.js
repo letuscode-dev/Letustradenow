@@ -131,15 +131,9 @@ const Interpreter = () => {
             'purchase',
             createAsync(js_interpreter, bot_interface.purchase)
         );
-        js_interpreter.setProperty(pseudo_bot_interface, 'runSwiftOddOverUnder', createAsync(js_interpreter, bot_interface.runSwiftOddOverUnder));
-        js_interpreter.setProperty(pseudo_bot_interface, 'runRandomDiffersParity', createAsync(js_interpreter, bot_interface.runRandomDiffersParity));
-        js_interpreter.setProperty(pseudo_bot_interface, 'runEvenOddRecovery', createAsync(js_interpreter, bot_interface.runEvenOddRecovery));
-        js_interpreter.setProperty(pseudo_bot_interface, 'runDigitRecurrenceCountdown', createAsync(js_interpreter, bot_interface.runDigitRecurrenceCountdown));
-        js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorPairHybrid', createAsync(js_interpreter, bot_interface.runAnchorPairHybrid));
-        js_interpreter.setProperty(pseudo_bot_interface, 'runBoundaryBounce', createAsync(js_interpreter, bot_interface.runBoundaryBounce));
         js_interpreter.setProperty(pseudo_bot_interface, 'runThirdTickAnchorDiffers', createAsync(js_interpreter, bot_interface.runThirdTickAnchorDiffers));
+        js_interpreter.setProperty(pseudo_bot_interface, 'runThreeReferenceOver', createAsync(js_interpreter, bot_interface.runThreeReferenceOver));
         js_interpreter.setProperty(pseudo_bot_interface, 'runLastTwoHighUnderEight', createAsync(js_interpreter, bot_interface.runLastTwoHighUnderEight));
-        js_interpreter.setProperty(pseudo_bot_interface, 'runOverProbabilityRecovery', createAsync(js_interpreter, bot_interface.runOverProbabilityRecovery));
         js_interpreter.setProperty(
             pseudo_bot_interface,
             'purchaseOverrideContractType',

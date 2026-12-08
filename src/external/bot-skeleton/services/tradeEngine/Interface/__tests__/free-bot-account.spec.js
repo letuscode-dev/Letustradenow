@@ -1,0 +1,149 @@
+import { api_base } from '../../../api/api-base';
+import { createMirrorBotSession } from '../../utils/mirror-bot-session';
+import getBotInterface from '../BotInterface';
+
+jest.mock('../../../api/api-base', () => ({ api_base: {} }));
+jest.mock('../../utils/mirror-bot-session', () => ({ createMirrorBotSession: jest.fn() }));
+jest.mock('../../../../utils/observer', () => ({ observer: { emit: jest.fn(), register: jest.fn(), unregister: jest.fn(), isRegistered: jest.fn() } }));
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    api_base.account_info = { loginid: 'A', currency: 'USD' };
+    api_base.account_id = 'A';
+});
+afterEach(() => {
+    for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
+});
+
+it('does not start another bot on an account while a stopped session still monitors its contract', async () => {
+    api_base.api = { send: jest.fn() };
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    const oldSession = { attach: jest.fn().mockResolvedValue(), finished };
+    createMirrorBotSession.mockReturnValue(oldSession);
+    const first = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    const running = first.runThirdTickAnchorDiffers(1);
+    finish();
+    await running;
+    const restarted = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(restarted.runThirdTickAnchorDiffers(1)).rejects.toThrow('previous bot');
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(1);
+    createMirrorBotSession.mock.calls[0][0].onCleanup();
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await expect(restarted.runThirdTickAnchorDiffers(1)).resolves.toBeUndefined();
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the session guard separate for real and demo accounts', async () => {
+    api_base.api = { send: jest.fn() };
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished });
+    api_base.account_info = { loginid: 'VRTC123', currency: 'USD' };
+    api_base.account_id = 'VRTC123';
+    const first = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    const running = first.runThirdTickAnchorDiffers(1);
+    finish();
+    await running;
+    api_base.account_info = { loginid: 'CR123', currency: 'USD' };
+    api_base.account_id = 'CR123';
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const second = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(second.runThirdTickAnchorDiffers(1)).resolves.toBeUndefined();
+    expect(createMirrorBotSession).toHaveBeenCalledTimes(2);
+});
+it('finishes the runner if the bot stops while attachment is still pending', async () => {
+    api_base.api = { send: jest.fn() };
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn(() => new Promise(() => {})), finished });
+    const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V' } });
+    const running = bot.runThirdTickAnchorDiffers(1);
+    finish();
+    await expect(running).resolves.toBeUndefined();
+});
+
+it.each(['VRTC123', 'CR123'])('starts Third Tick Anchor Differs on the selected market for %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD', is_virtual: account.startsWith('VRTC') ? 1 : 0 };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25' } }).runThirdTickAnchorDiffers(2);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
+        settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+    expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
+});
+
+it.each(['VRTC123', 'CR123'])('starts Three Reference Over on the selected market for %s', async account => {
+    api_base.account_info = { loginid: account, currency: 'USD', is_virtual: account.startsWith('VRTC') ? 1 : 0 };
+    api_base.account_id = account;
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER', 'DIGITUNDER'] },
+        tradeOptions: { symbol: 'R_25', amount: 2, duration_unit: 't', basis: 'stake' } }).runThreeReferenceOver(1);
+    expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
+        settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+});
+
+it('starts Three Reference Over with its Over-only workspace', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1);
+    expect(createMirrorBotSession).toHaveBeenCalled();
+});
+
+it('passes the configured recovery barrier, payout, take profit and stop loss to Three Reference Over', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1, 5, 50, 2, 3);
+    const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
+    const risk = strategy.createRisk(settings);
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => value);
+    expect(risk).toMatchObject({ recovery: true, stake: 3, stopped: false });
+    const detector = strategy.createDetector();
+    detector.cycles[4] = { phase: 'third', firstDigits: [7, 2, 6], secondDigits: [6, 8, 7] };
+    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 5, recovery: true });
+    strategy.applySettlement(risk, { result: 'lost', profit: -2 }, value => value);
+    expect(risk).toMatchObject({ stopped: true, stopReason: 'Stop loss reached' });
+});
+
+it('rejects an incompatible Three Reference Over contract configuration', async () => {
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+        tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1)).rejects.toThrow('requires Digit Over');
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITUNDER'] },
+        tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1)).rejects.toThrow('requires Digit Over');
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25', duration: 1 } }).runThreeReferenceOver(1)).rejects.toThrow('requires a duration of 3 ticks');
+});
+
+it.each([['VRTC123', 1], ['CR123', 0]])(
+    'starts Two High Digits Under 8 across every active supported Volatility market for %s',
+    async (account, is_virtual) => {
+        api_base.account_info = { loginid: account, currency: 'USD', is_virtual };
+        api_base.account_id = account;
+        api_base.api = { send: jest.fn().mockResolvedValue({ active_symbols: [
+            { underlying_symbol: '1HZ10V' },
+            { underlying_symbol: 'R_100' },
+            { underlying_symbol: 'frxEURUSD' },
+        ] }) };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+
+        await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+            .runLastTwoHighUnderEight(2, 3, 5);
+
+        expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITUNDER'] });
+        expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
+            account,
+            settings: { stake: 2, symbols: ['1HZ10V', 'R_100'] },
+            strategy: expect.objectContaining({ multiMarket: true }),
+        }));
+        expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
+        const strategy = createMirrorBotSession.mock.calls[0][0].strategy;
+        const detector = strategy.createDetector();
+        expect(strategy.evaluate(detector, 8, {}, 'R_100')).toBeNull();
+        expect(strategy.evaluate(detector, 9, {}, 'R_100')).toBeNull();
+        expect(strategy.evaluate(detector, 8, {}, 'R_100')).toMatchObject({ barrier: 5, duration: 1 });
+    }
+);

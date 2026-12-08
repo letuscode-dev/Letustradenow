@@ -25,15 +25,3 @@ export const resolveMirrorMarkets = async (input, api, contractTypes = ['DIGITDI
     if (!unique.length) throw new Error(`No active Volatility markets offering ${contractTypes.join('/')} were returned by Deriv.`);
     return unique;
 };
-
-/** Both contract sides must be available for the hybrid strategy. */
-export const resolveParityVolatilityMarkets = async api => {
-    const [even, odd] = await Promise.all([
-        resolveMirrorMarkets('ALL', api, ['DIGITEVEN']),
-        resolveMirrorMarkets('ALL', api, ['DIGITODD']),
-    ]);
-    const oddMarkets = new Set(odd);
-    const markets = even.filter(symbol => oddMarkets.has(symbol));
-    if (!markets.length) throw new Error('No active Volatility markets offer both Digit Even and Digit Odd.');
-    return markets;
-};

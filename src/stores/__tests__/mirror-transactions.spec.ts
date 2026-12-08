@@ -3,8 +3,7 @@ import { observer as botObserver } from '@/external/bot-skeleton/utils/observer'
 import { getStoredItemsByKey } from '@/utils/session-storage';
 import * as sessionStorageUtils from '@/utils/session-storage';
 import { createMirrorBotSession } from '@/external/bot-skeleton/services/tradeEngine/utils/mirror-bot-session';
-import { createSwiftOddStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/swift-odd-over-under';
-import { createAnchorPairHybridStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/anchor-pair-hybrid';
+import { createThirdTickAnchorDiffersStrategy } from '@/external/bot-skeleton/services/tradeEngine/utils/third-tick-anchor-differs';
 import { contract_stages } from '@/constants/contract-stage';
 import { createTestSignalStrategy } from '../../test-utils/trade-signal-strategy';
 import TransactionsStore from '../transactions-store';
@@ -28,14 +27,14 @@ jest.mock('@/utils/store-helpers', () => ({ helpers: {} }));
 describe('mirror contracts in Transactions', () => {
     beforeEach(() => sessionStorage.clear());
 
-    it('shows an actual hybrid purchase and settlement in both the card and Transactions', async () => {
+    it('shows an actual reference purchase and settlement in both the card and Transactions', async () => {
         const client = observable({ loginid: 'VRTC123' });
         const core = { client, common: { is_socket_opened: false }, ui: {} } as any;
         const root = { dbot: {} } as any;
         root.summary_card = new SummaryCardStore(root, core);
         root.run_panel = new RunPanelStore(root, core);
         root.transactions = new TransactionsStore(root, core);
-        root.run_panel.run_id = 'hybrid-run';
+        root.run_panel.run_id = 'reference-run';
         root.run_panel.setIsRunning(true);
         root.run_panel.setContractStage(contract_stages.STARTING);
         root.run_panel.registerBotListeners();
@@ -52,8 +51,8 @@ describe('mirror contracts in Transactions', () => {
                 if (request.ticks) return tick(100, 4);
                 if (request.buy) {
                     expect(request).toEqual({ buy: '1', price: 1, parameters: {
-                        amount: 1, basis: 'stake', contract_type: 'DIGITODD', currency: 'USD',
-                        duration: 1, duration_unit: 't', underlying_symbol: '1HZ25V',
+                        amount: 1, basis: 'stake', contract_type: 'DIGITDIFF', currency: 'USD',
+                        duration: 3, duration_unit: 't', underlying_symbol: '1HZ25V', barrier: '8',
                     } });
                     return { buy: { contract_id: 777, transaction_id: 88, buy_price: request.price, payout: 1.9 } };
                 }
@@ -62,7 +61,7 @@ describe('mirror contracts in Transactions', () => {
         };
         const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'VRTC123', account: 'VRTC123',
             currency: 'USD', settings: { stake: 1, symbols: ['1HZ25V'] },
-            strategy: createAnchorPairHybridStrategy({ symbol: '1HZ25V' }), journal: jest.fn(),
+            strategy: createThirdTickAnchorDiffersStrategy({ symbol: '1HZ25V' }), journal: jest.fn(),
             onStop: jest.fn(), round: (value: number) => value,
             onContract: (contract: any) => botObserver.emit('mirror.contract', contract) });
         const emit = (data: any) => listeners.forEach(listener => listener({ data }));
@@ -70,7 +69,7 @@ describe('mirror contracts in Transactions', () => {
         [7, 3, 8, 2, 4].forEach((digit, index) => emit(tick(101 + index, digit)));
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(api.send.mock.calls.filter(([request]: any[]) => request.buy)).toHaveLength(1);
-        expect(root.summary_card.contract_info).toMatchObject({ contract_id: 777, contract_type: 'DIGITODD', buy_price: 1 });
+        expect(root.summary_card.contract_info).toMatchObject({ contract_id: 777, contract_type: 'DIGITDIFF', buy_price: 1 });
         expect(root.summary_card.is_contract_loading).toBe(false);
         expect(root.transactions.transactions[0].data).toMatchObject({ contract_id: 777, is_completed: false });
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
@@ -220,7 +219,7 @@ describe('mirror contracts in Transactions', () => {
         store.disposeMirrorListener();
     });
 
-    it('shows a confirmed Swift purchase immediately and updates its final result', async () => {
+    it('shows a confirmed reference purchase immediately and updates its final result', async () => {
         const client = observable({ loginid: 'A' });
         const store = new TransactionsStore({ run_panel: { run_id: 'run-1' } } as any, { client } as any);
         let listener: (message: any) => void = () => {};
@@ -240,14 +239,14 @@ describe('mirror contracts in Transactions', () => {
         };
         const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'A', account: 'A', currency: 'USD',
             settings: { stake: 5, maxLosses: 2, profitThreshold: 10, symbols: ['1HZ75V'] },
-            strategy: createSwiftOddStrategy({ side: 'OVER', prediction: 2, payoutPercent: 40 }), journal: jest.fn(), onStop: jest.fn(), round: (value: number) => value,
+            strategy: createThirdTickAnchorDiffersStrategy({ symbol: '1HZ75V' }), journal: jest.fn(), onStop: jest.fn(), round: (value: number) => value,
             onContract: (contract: any) => botObserver.emit('mirror.contract', contract) });
         await session.attach();
-        listener({ data: tick(1002, 9) });
+        [7, 3, 2, 8].forEach((digit, index) => listener({ data: tick(1002 + index, digit) }));
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(store.transactions).toHaveLength(1);
-        expect(store.transactions[0].data).toMatchObject({ contract_id: 777, contract_type: 'DIGITOVER',
-            barrier: 2, tick_count: 1, buy_price: 5, is_completed: false });
+        expect(store.transactions[0].data).toMatchObject({ contract_id: 777, contract_type: 'DIGITDIFF',
+            barrier: 2, tick_count: 3, buy_price: 5, is_completed: false });
         expect((store.transactions[0].data as any).date_start).toBeUndefined();
         listener({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: {
             contract_id: 777, status: 'won', sell_price: 5.48, profit: 0.48,

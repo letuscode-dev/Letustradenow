@@ -12,11 +12,11 @@ const makeWorkspace = block => {
         makeBlock('before_purchase'), ...(block ? [block] : [])];
     return { getAllBlocks: () => blocks };
 };
-const makePurchase = extra => makeBlock('swift_odd_over_under_run', {
+const makePurchase = extra => makeBlock('third_tick_anchor_differs_run', {
     isDescendantOf: type => type === 'before_purchase', ...extra,
 });
 
-describe('Swift bot purchase validation', () => {
+describe('Free bot purchase validation', () => {
     const originalBlockly = window.Blockly;
     afterEach(() => { window.Blockly = originalBlockly; jest.clearAllMocks(); });
     it('allows the enabled runner in purchase conditions to start', () => {
@@ -31,7 +31,7 @@ describe('Swift bot purchase validation', () => {
         expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
         expect(observer.emit).toHaveBeenCalledWith('ui.log.error', expect.stringContaining('mandatory'));
     });
-    it('allows an enabled Swift runner when another purchase alternative is disabled', () => {
+    it('allows an enabled runner when another purchase alternative is disabled', () => {
         const runner = makePurchase();
         const disabledPurchase = makeBlock('purchase', { disabled: true, isDescendantOf: type => type === 'before_purchase' });
         const before = makeBlock('before_purchase', { childBlocks_: [runner, disabledPurchase] });
@@ -57,7 +57,7 @@ describe('Swift bot purchase validation', () => {
 it('accepts the new runner as a purchase block only inside purchase conditions', () => {
     const previous = window.Blockly;
     try {
-        const runner = makeBlock('random_differs_parity_run', { isDescendantOf: type => type === 'before_purchase' });
+        const runner = makeBlock('three_reference_over_run', { isDescendantOf: type => type === 'before_purchase' });
         const workspace = makeWorkspace(runner);
         window.Blockly = { derivWorkspace: workspace };
         expect(isAllRequiredBlocksEnabled(workspace)).toBe(true);
@@ -69,37 +69,16 @@ it('accepts the new runner as a purchase block only inside purchase conditions',
 });
 
 it.each([
-    ['Swift', 'swift_odd_over_under_run'],
-    ['Random Differs Parity Recovery', 'random_differs_parity_run'],
-    ['Even/Odd Recovery', 'even_odd_recovery_run'],
-    ['Digit Recurrence Countdown', 'digit_recurrence_countdown_run'],
-    ['Anchor Pair Hybrid', 'anchor_pair_hybrid_run'],
-    ['Boundary Bounce', 'boundary_bounce_run'],
     ['Third Tick Anchor Differs', 'third_tick_anchor_differs_run'],
     ['Three Reference Over', 'three_reference_over_run'],
-    ['Two High Digits Under 8', 'last_two_high_under_eight_run'],
-    ['Over Probability Recovery', 'over_probability_recovery_run'],
+    ['High Digits Under', 'last_two_high_under_eight_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
-    const templateXml = runnerType === 'swift_odd_over_under_run'
-        ? require('../../../../../pages/free-bots/bots/swift-odd-over-under').SWIFT_ODD_OVER_UNDER_XML
-        : runnerType === 'random_differs_parity_run'
-            ? require('../../../../../pages/free-bots/bots/random-differs-parity').RANDOM_DIFFERS_PARITY_XML
-            : runnerType === 'even_odd_recovery_run'
-                ? require('../../../../../pages/free-bots/bots/even-odd-recovery').EVEN_ODD_RECOVERY_XML
-                : runnerType === 'digit_recurrence_countdown_run'
-                    ? require('../../../../../pages/free-bots/bots/digit-recurrence-countdown').DIGIT_RECURRENCE_COUNTDOWN_XML
-                    : runnerType === 'anchor_pair_hybrid_run'
-                        ? require('../../../../../pages/free-bots/bots/anchor-pair-hybrid').ANCHOR_PAIR_HYBRID_XML
-                        : runnerType === 'boundary_bounce_run'
-                            ? require('../../../../../pages/free-bots/bots/boundary-bounce').BOUNDARY_BOUNCE_XML
-                            : runnerType === 'third_tick_anchor_differs_run'
-                                ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
-                                : runnerType === 'three_reference_over_run'
-                                    ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
-                                : runnerType === 'last_two_high_under_eight_run'
-                                    ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
-                                    : require('../../../../../pages/free-bots/bots/over-probability-recovery').OVER_PROBABILITY_RECOVERY_XML;
+    const templateXml = runnerType === 'third_tick_anchor_differs_run'
+        ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
+        : runnerType === 'three_reference_over_run'
+            ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
+            : require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -116,16 +95,9 @@ it.each([
     Blockly.Blocks.trade_definition_tradeoptions = { init() { this.appendDummyInput(); } };
     try {
         jest.isolateModules(() => {
-            if (runnerType === 'swift_odd_over_under_run') require('../../blocks/Binary/Tick Analysis/swift_odd_over_under');
-            else if (runnerType === 'random_differs_parity_run') require('../../blocks/Binary/Tick Analysis/random_differs_parity');
-            else if (runnerType === 'even_odd_recovery_run') require('../../blocks/Binary/Tick Analysis/even_odd_recovery');
-            else if (runnerType === 'digit_recurrence_countdown_run') require('../../blocks/Binary/Tick Analysis/digit_recurrence_countdown');
-            else if (runnerType === 'anchor_pair_hybrid_run') require('../../blocks/Binary/Tick Analysis/anchor_pair_hybrid');
-            else if (runnerType === 'boundary_bounce_run') require('../../blocks/Binary/Tick Analysis/boundary_bounce');
-            else if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
+            if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
-            else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
-            else require('../../blocks/Binary/Tick Analysis/over_probability_recovery');
+            else require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -134,41 +106,6 @@ it.each([
         Blockly.Xml.domToWorkspace(xml, workspace);
         const runner = workspace.getAllBlocks().find(block => block.type === runnerType);
         expect(runner.getParent()?.type).toBe('before_purchase');
-        if (runnerType === 'even_odd_recovery_run') {
-            generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runEvenOddRecovery(stake, payout, losses, target);\n');
-        }
-        if (runnerType === 'digit_recurrence_countdown_run') {
-            generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
-            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runDigitRecurrenceCountdown(stake, 1, 63, 'OVER', 3, 'BELOW', 5, 2, 1, 0, 0, 0, 0);\n");
-            generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitRecurrenceCountdown(stake, enabled, payout, side, prediction, condition_side, condition_digit, condition_count, duration, max_stake, max_losses, stop_loss, take_profit);\n');
-        }
-        if (runnerType === 'anchor_pair_hybrid_run') {
-            generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorPairHybrid(stake);\n');
-            // Previously saved workspaces can still contain the removed input.
-            const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
-            const oldPurchase = purchase.cloneNode(true);
-            const oldAnchor = Blockly.utils.xml.textToDom('<value name="ANCHOR"><block type="math_number"><field name="NUM">4</field></block></value>');
-            oldPurchase.querySelector('block[type="anchor_pair_hybrid_run"]').appendChild(oldAnchor);
-            legacy.appendChild(oldPurchase);
-            const legacyWorkspace = new Blockly.Workspace();
-            const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
-            try {
-                Blockly.Xml.domToWorkspace(legacy, legacyWorkspace);
-                const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
-                expect(oldRunner.getInputTargetBlock('STAKE')).not.toBeNull();
-                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runAnchorPairHybrid(stake);\n');
-            } finally {
-                warning.mockRestore();
-                legacyWorkspace.dispose();
-            }
-        }
-        if (runnerType === 'boundary_bounce_run') {
-            generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runBoundaryBounce(stake);\n');
-        }
         if (runnerType === 'third_tick_anchor_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThirdTickAnchorDiffers(stake);\n');
@@ -199,12 +136,6 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, count, barrier);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8);\n');
-        }
-        if (runnerType === 'over_probability_recovery_run') {
-            generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, window, entry_threshold, recovery_threshold, payout, stop_loss, take_profit, duration, entry_barrier, recovery_barrier);\n');
-            generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runOverProbabilityRecovery(stake, 10, 70, 70, 40, 0, 0, 1, 2, 2);\n');
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');
