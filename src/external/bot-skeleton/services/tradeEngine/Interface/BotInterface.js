@@ -673,10 +673,26 @@ const getBotInterface = tradeEngine => {
             }
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Virtual Loss Over requires tick durations.');
             if (options.basis != null && options.basis !== 'stake') throw new Error('Virtual Loss Over requires stake as the trade basis.');
-            const strategy = createVirtualLossOverStrategy({ symbol: options.symbol, sharedStake: options.amount ?? sharedStake,
+            const account = api_base.account_info?.loginid || api_base.account_id;
+            const api = api_base.api;
+            const connection = api?.connection;
+            if (!account || !api_base.account_info?.currency || !api) throw new Error('Virtual Loss Over requires an authenticated account.');
+            let symbols;
+            try {
+                symbols = (await resolveMirrorMarkets('ALL', api, ['DIGITOVER'])).filter(symbol => /^1HZ\d+V$/.test(symbol));
+            } catch (error) {
+                if (tradeEngine.$scope.stopped) return;
+                throw error;
+            }
+            if (tradeEngine.$scope.stopped) return;
+            if (api_base.api !== api || api.connection !== connection || (api_base.account_info?.loginid || api_base.account_id) !== account) {
+                throw new Error('The active account or connection changed while loading Volatility markets.');
+            }
+            if (!symbols.length) throw new Error('No active 1-second Volatility markets offering Digit Over were found.');
+            const strategy = createVirtualLossOverStrategy({ symbols, sharedStake: options.amount ?? sharedStake,
                 stake1, stake2, useSharedStake, enableOver1, enableOver2, threshold1, threshold2, virtualDuration,
                 actualDuration: options.duration ?? actualDuration, maxContracts, priority, takeProfit, stopLoss, maxLosses, maxTrades, mode, autoReconnect });
-            return runTickDigitBot({ settings: { symbols: [strategy.config.symbol] }, strategy, label: 'Virtual Loss Over', seedHistory: false });
+            return runTickDigitBot({ settings: { symbols }, strategy, label: 'Virtual Loss Over', seedHistory: false });
         },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
             const settings = normalizeHighDigitsUnderSettings(count, barrier);

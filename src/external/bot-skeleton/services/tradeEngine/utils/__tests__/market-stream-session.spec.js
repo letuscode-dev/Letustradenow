@@ -62,6 +62,57 @@ it('sends both simultaneous Over orders with independently configured fixed stak
     expect(session.isCleaned()).toBe(true);
 });
 
+it('scans all subscribed 1-second markets with independent virtual streaks and a shared contract limit', async () => {
+    const symbols = ['1HZ10V', '1HZ25V', '1HZ50V'];
+    const live = createApi(Object.fromEntries(symbols.map(symbol => [symbol, [100, 9]])));
+    const strategy = createVirtualLossOverStrategy({ symbols, enableOver2: 0, threshold1: 2, maxContracts: 1 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { symbols }, strategy, journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    symbols.forEach(symbol => live.emit(live.tick(symbol, 101, 0)));
+    live.emit(live.tick(symbols[1], 102, 1));
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbols[1], contract_type: 'DIGITOVER', barrier: '1' });
+    live.emit(live.tick(symbols[0], 102, 1));
+    expect(buys()).toHaveLength(1);
+    expect(session.runtime.risk.trackers.find(item => item.symbol === symbols[0] && item.barrier === 1))
+        .toMatchObject({ missedSignals: 1, consecutiveVirtualLosses: 0 });
+    expect(session.runtime.risk.trackers.find(item => item.symbol === symbols[2] && item.barrier === 1).consecutiveVirtualLosses).toBe(1);
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
+it('waits for every 1-second market before allowing live orders', async () => {
+    const symbols = ['1HZ10V', '1HZ25V'];
+    const live = createApi(Object.fromEntries(symbols.map(symbol => [symbol, [100, 9]])));
+    const originalSend = live.api.send.getMockImplementation();
+    let finishSubscription;
+    live.api.send.mockImplementation(request => request.ticks === symbols[1]
+        ? new Promise(resolve => { finishSubscription = resolve; }) : originalSend(request));
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { symbols }, strategy: createVirtualLossOverStrategy({ symbols, enableOver2: 0 }),
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    const attaching = session.attach();
+    await flush();
+    live.emit(live.tick(symbols[0], 101, 0));
+    live.emit(live.tick(symbols[0], 102, 1));
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(0);
+    finishSubscription(live.tick(symbols[1], 100, 9));
+    await attaching;
+    live.emit(live.tick(symbols[0], 103, 0));
+    live.emit(live.tick(symbols[0], 104, 1));
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbols[0], barrier: '1' });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 1, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('stops a virtual loss bot on disconnect when automatic reconnection is disabled', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 9] });

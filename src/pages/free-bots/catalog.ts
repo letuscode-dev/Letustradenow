@@ -30,8 +30,8 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'virtual-loss-over',
         title: 'Virtual Loss Over',
-        description: 'Simulates independent Over 1 and Over 2 contracts and trades after configured virtual loss streaks, with fixed stakes and session limits.',
-        tags: ['Demo & Real', 'Digit Over', 'Virtual Testing', 'Configurable'],
+        description: 'Scans active 1-second Volatility markets, simulates independent Over 1 and Over 2 contracts, and trades after configured virtual loss streaks.',
+        tags: ['Demo & Real', 'All 1s Volatilities', 'Virtual Testing', 'Configurable'],
         xml: VIRTUAL_LOSS_OVER_XML,
     },
 ];

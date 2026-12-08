@@ -1,16 +1,18 @@
 import { createMirrorContractTracker, recordMirrorSettlement, registerMirrorPurchase } from './mirror-contract-tracker';
 
-const newTracker = (barrier, enabled, threshold) => ({ barrier, enabled, threshold, state: 'VIRTUAL_OBSERVATION',
+const newTracker = (symbol, barrier, enabled, threshold) => ({ symbol, barrier, enabled, threshold, state: 'VIRTUAL_OBSERVATION',
     consecutiveVirtualLosses: 0, virtualContracts: 0, virtualWins: 0, virtualLosses: 0,
     actualTrades: 0, actualWins: 0, actualLosses: 0, missedSignals: 0, contractId: null, remaining: 0, ignoreThroughEpoch: null });
 
-/** Two independent virtual trackers share one ordered market feed and a bounded number of live contracts. */
+/** Each market has two independent trackers; all markets share the session's contract and risk limits. */
 export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, round = value => value,
     onStop = () => {}, onChange = () => {}, onPurchase = () => {}, onContractUpdate = () => {}, strategy }) => {
     const config = strategy.config;
     const writeJournal = event => { try { journal(event); } catch (_error) { /* Do not interrupt contract tracking. */ } };
     const tracker = createMirrorContractTracker();
-    const trackers = [newTracker(1, config.enableOver1, config.threshold1), newTracker(2, config.enableOver2, config.threshold2)];
+    const markets = new Map(config.symbols.map(symbol => [symbol, { lastEpoch: null, nextPriority: 1,
+        trackers: [newTracker(symbol, 1, config.enableOver1, config.threshold1), newTracker(symbol, 2, config.enableOver2, config.threshold2)] }]));
+    const trackers = [...markets.values()].flatMap(market => market.trackers);
     const risk = { trackers, totalProfit: 0, actualTrades: 0, actualWins: 0, actualLosses: 0, consecutiveActualLosses: 0,
         stopped: false, stopReason: null };
     const signals = [];
@@ -19,8 +21,6 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
     let submitted = 0;
     let enabled = true;
     let paused = false;
-    let lastEpoch = null;
-    let nextPriority = 1;
     let signalId = 0;
 
     const stop = reason => {
@@ -41,7 +41,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
     };
     const missed = (item, reason, epoch) => {
         item.missedSignals += 1;
-        writeJournal({ type: 'missed', barrier: item.barrier, reason, statistics: risk });
+        writeJournal({ type: 'missed', symbol: item.symbol, barrier: item.barrier, reason, statistics: risk });
         resetTracker(item, epoch);
     };
     const settlement = (contract, beforeDisplay = () => {}) => {
@@ -61,7 +61,9 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
             writeJournal({ type: 'display_error', reason: error?.message || String(error), contractId: id });
         }
         if (!outcome) return;
-        const item = trackers.find(candidate => candidate.barrier === outcome.signal.barrier);
+        const market = markets.get(outcome.signal.symbol);
+        const item = market?.trackers.find(candidate => candidate.barrier === outcome.signal.barrier);
+        if (!item) { stop('Unable to identify the settled market tracker'); onChange(); return; }
         item.state = 'SETTLEMENT';
         if ((outcome.result === 'won' && outcome.profit < 0) || (outcome.result === 'lost' && outcome.profit >= 0)) {
             stop('Invalid confirmed settlement; check the account before restarting');
@@ -74,7 +76,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         if (outcome.result === 'won') { item.actualWins += 1; risk.actualWins += 1; risk.consecutiveActualLosses = 0; }
         else { item.actualLosses += 1; risk.actualLosses += 1; risk.consecutiveActualLosses += 1; }
         const exit = outcome.exitTime == null || outcome.exitTime === '' ? null : Number(outcome.exitTime);
-        resetTracker(item, Number.isInteger(exit) ? exit : lastEpoch);
+        resetTracker(item, Number.isInteger(exit) ? exit : market.lastEpoch);
         writeJournal({ type: 'settlement', ...outcome, totalProfit: total, statistics: risk });
         if (enabled && config.stopLoss > 0 && total <= -config.stopLoss) stop('Stop loss reached');
         else if (enabled && config.takeProfit > 0 && total >= config.takeProfit) stop('Take profit reached');
@@ -84,7 +86,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
     };
     const submit = (item, epoch, pipSize) => {
         const stake = config.useSharedStake ? config.sharedStake : item.barrier === 1 ? config.stake1 : config.stake2;
-        const signal = { tickIndex: ++signalId, barrier: item.barrier, symbol: config.symbol, contractType: 'DIGITOVER',
+        const signal = { tickIndex: ++signalId, barrier: item.barrier, symbol: item.symbol, contractType: 'DIGITOVER',
             duration: config.actualDuration, stake, timestamp: epoch, pipSize, status: 'submitted' };
         item.state = 'PURCHASING_CONTRACT';
         pending += 1;
@@ -92,7 +94,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         signals.push(signal);
         if (signals.length > 1000) signals.shift();
         let request;
-        try { request = buy({ barrier: item.barrier, stake, symbol: config.symbol, contractType: 'DIGITOVER', duration: config.actualDuration }); }
+        try { request = buy({ barrier: item.barrier, stake, symbol: item.symbol, contractType: 'DIGITOVER', duration: config.actualDuration }); }
         catch (error) { request = Promise.reject(error); }
         writeJournal({ type: 'signal', ...signal, statistics: risk });
         Promise.resolve(request).then(response => {
@@ -131,10 +133,11 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         });
     };
     const tick = (digit, epoch, executable = true, symbol = config.symbol, _receivedAt, pipSize) => {
-        if (!enabled || symbol !== config.symbol || !Number.isInteger(epoch) || !Number.isInteger(digit) || digit < 0 || digit > 9) return;
-        lastEpoch = epoch;
+        const market = markets.get(symbol);
+        if (!enabled || !market || !Number.isInteger(epoch) || !Number.isInteger(digit) || digit < 0 || digit > 9) return;
+        market.lastEpoch = epoch;
         const ready = [];
-        trackers.forEach(item => {
+        market.trackers.forEach(item => {
             if (!item.enabled || item.state !== 'VIRTUAL_OBSERVATION' || (item.ignoreThroughEpoch != null && epoch <= item.ignoreThroughEpoch)) return;
             item.ignoreThroughEpoch = null;
             if (!item.remaining) item.remaining = config.virtualDuration;
@@ -150,23 +153,26 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         if (!ready.length) return;
         if (ready.length === 2 && config.priority === 'OVER2') ready.reverse();
         const alternateTie = ready.length === 2 && config.priority === 'ALTERNATE';
-        if (alternateTie && nextPriority === 2) ready.reverse();
+        if (alternateTie && market.nextPriority === 2) ready.reverse();
         let permitted = config.priority === 'BOTH' ? ready.length : 1;
         ready.forEach(item => {
             if (config.mode === 'VIRTUAL') {
-                writeJournal({ type: 'virtual_signal', barrier: item.barrier, statistics: risk });
+                writeJournal({ type: 'virtual_signal', symbol: item.symbol, barrier: item.barrier, statistics: risk });
                 resetTracker(item, epoch);
             } else if (!executable || paused) missed(item, 'Historical tick or connection recovery', epoch);
             else if (permitted <= 0 || pending + tracker.active.size >= config.maxContracts ||
                 (config.maxTrades > 0 && submitted >= config.maxTrades)) missed(item, 'Contract limit or priority', epoch);
             else {
                 permitted -= 1;
-                if (alternateTie) nextPriority = item.barrier === 1 ? 2 : 1;
+                if (alternateTie) market.nextPriority = item.barrier === 1 ? 2 : 1;
                 submit(item, epoch, pipSize);
             }
         });
     };
-    const resetWindow = () => trackers.forEach(item => { if (item.state === 'VIRTUAL_OBSERVATION') resetTracker(item); });
+    const resetWindow = symbol => {
+        const selected = symbol ? markets.get(symbol)?.trackers || [] : trackers;
+        selected.forEach(item => { if (item.state === 'VIRTUAL_OBSERVATION') resetTracker(item); });
+    };
     return { tick, settle: settlement, stop, pauseExecution: () => { paused = true; }, resumeExecution: () => { paused = false; },
         resetWindow, clearPendingTick: () => {}, staleBufferedAnalysisOnly: true, tracker, risk, signals,
         isEnabled: () => enabled, pendingBuys: () => pending, queuedSignals: () => 0 };

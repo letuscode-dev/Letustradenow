@@ -5,7 +5,7 @@ window.Blockly.Blocks.virtual_loss_over_run = {
     init() { this.jsonInit(this.definition()); this.setNextStatement(false); },
     definition() {
         return {
-            message0: localize('run Virtual Loss Over shared stake %1 Over 1 stake %2 Over 2 stake %3 stake mode %4 Over 1 %5 Over 2 %6 Over 1 loss threshold %7 Over 2 loss threshold %8 virtual duration ticks %9 actual duration ticks %10 max simultaneous contracts %11 simultaneous signals %12 take profit %13 stop loss %14 max consecutive actual losses %15 max actual trades %16 trading mode %17 automatic reconnection %18'),
+            message0: localize('run Virtual Loss Over on all 1-second Volatility markets shared stake %1 Over 1 stake %2 Over 2 stake %3 stake mode %4 Over 1 %5 Over 2 %6 Over 1 loss threshold %7 Over 2 loss threshold %8 virtual duration ticks %9 actual duration ticks %10 max simultaneous contracts %11 simultaneous signals %12 take profit %13 stop loss %14 max consecutive actual losses %15 max actual trades %16 trading mode %17 automatic reconnection %18'),
             args0: [
                 { type: 'input_value', name: 'SHARED_STAKE', check: 'Number' },
                 { type: 'input_value', name: 'STAKE_1', check: 'Number' }, { type: 'input_value', name: 'STAKE_2', check: 'Number' },
@@ -27,7 +27,7 @@ window.Blockly.Blocks.virtual_loss_over_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Simulates independent Over 1 and Over 2 contracts and buys at the selected virtual loss threshold. Uses fixed stakes. Durations are 1–3 ticks; 0 disables session limits. Market, shared stake and actual duration use Trade Options.'),
+            tooltip: localize('Scans all active 1-second Volatility markets offering Digit Over; the selected market does not limit the scan. Simulates separate Over 1 and Over 2 contracts per market and buys at the selected virtual loss threshold. Fixed stakes and session limits apply across the scanner. Durations are 1–3 ticks; 0 disables session limits. Shared stake and actual duration use Trade Options.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

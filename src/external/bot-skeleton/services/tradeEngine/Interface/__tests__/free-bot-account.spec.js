@@ -93,18 +93,51 @@ it('starts Three Reference Over with its Over-only workspace', async () => {
     expect(createMirrorBotSession).toHaveBeenCalled();
 });
 
-it('passes Virtual Loss Over settings and the selected market into its runtime', async () => {
-    api_base.api = { send: jest.fn() };
+it('discovers all active 1-second Volatility markets for Virtual Loss Over and passes its settings', async () => {
+    api_base.api = { send: jest.fn().mockResolvedValue({ active_symbols: [
+        { symbol: '1HZ10V' }, { symbol: 'R_25' }, { symbol: '1HZ100V' }, { symbol: '1HZ50V', is_trading_suspended: 1 },
+    ] }) };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
         tradeOptions: { symbol: 'R_25', amount: 2, duration: 2, duration_unit: 't', basis: 'stake' } })
         .runVirtualLossOver(1, 0.35, 0.7, 0, 1, 1, 3, 2, 3, 1, 2, 'BOTH', 10, 5, 3, 20, 'VIRTUAL', 0);
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
-    expect(settings).toEqual({ symbols: ['R_25'] });
-    expect(strategy.config).toMatchObject({ symbol: 'R_25', sharedStake: 2, stake1: 0.35, stake2: 0.7,
+    expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITOVER'] });
+    expect(settings).toEqual({ symbols: ['1HZ10V', '1HZ100V'] });
+    expect(strategy.config).toMatchObject({ symbols: ['1HZ10V', '1HZ100V'], sharedStake: 2, stake1: 0.35, stake2: 0.7,
         useSharedStake: false, threshold1: 3, threshold2: 2, virtualDuration: 3, actualDuration: 2,
         maxContracts: 2, priority: 'BOTH', takeProfit: 10, stopLoss: 5, maxLosses: 3, maxTrades: 20,
         mode: 'VIRTUAL', autoReconnect: false });
+});
+
+it('rejects Virtual Loss Over discovery when no 1-second markets are available', async () => {
+    api_base.api = { send: jest.fn().mockResolvedValue({ active_symbols: [{ symbol: 'R_25' }] }) };
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25' } }).runVirtualLossOver(1, 1, 1)).rejects.toThrow('No active 1-second Volatility markets');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
+it('does not start Virtual Loss Over after an account change during market discovery', async () => {
+    let resolveDiscovery;
+    api_base.api = { send: jest.fn(() => new Promise(resolve => { resolveDiscovery = resolve; })) };
+    const running = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25' } }).runVirtualLossOver(1, 1, 1);
+    api_base.account_info = { loginid: 'OTHER', currency: 'USD' };
+    resolveDiscovery({ active_symbols: [{ symbol: '1HZ25V' }] });
+    await expect(running).rejects.toThrow('account or connection changed');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
+it('does not start Virtual Loss Over if stopped during market discovery', async () => {
+    let resolveDiscovery;
+    api_base.api = { send: jest.fn(() => new Promise(resolve => { resolveDiscovery = resolve; })) };
+    const scope = { stopped: false };
+    const running = getBotInterface({ $scope: scope, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25' } }).runVirtualLossOver(1, 1, 1);
+    scope.stopped = true;
+    resolveDiscovery({ active_symbols: [{ symbol: '1HZ25V' }] });
+    await expect(running).resolves.toBeUndefined();
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
 });
 
 it('passes the configured recovery barrier, payout, take profit and stop loss to Three Reference Over', async () => {

@@ -121,6 +121,61 @@ it('buys both simultaneous signals with independent fixed stakes when two contra
     expect(runtime.risk).toMatchObject({ actualTrades: 2, actualWins: 1, actualLosses: 1, totalProfit: -0.4 });
 });
 
+it('tracks each 1-second market independently and applies the contract limit across markets', async () => {
+    const other = '1HZ10V';
+    const { runtime, buy } = createRuntime({ symbols: [symbol, other], enableOver2: 0, threshold1: 2, maxContracts: 1 });
+    runtime.tick(0, 100, true, symbol);
+    runtime.tick(0, 200, true, other);
+    runtime.tick(1, 101, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy.mock.calls[0][0]).toMatchObject({ symbol, barrier: 1 });
+    runtime.tick(1, 201, true, other);
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(runtime.risk.trackers.find(item => item.symbol === other && item.barrier === 1))
+        .toMatchObject({ virtualContracts: 2, missedSignals: 1, consecutiveVirtualLosses: 0 });
+    const message = createVirtualLossOverStrategy({ symbols: [symbol, other] }).formatJournal({
+        type: 'missed', symbol: other, barrier: 1, reason: 'Contract limit', statistics: runtime.risk,
+    }, 'USD').message;
+    expect(message).toContain(`Market: ${other}`);
+    expect(message).toContain('Over 1: virtual 2');
+    await flush();
+});
+
+it('settles same-barrier contracts independently by market, without borrowing another market’s tick time', async () => {
+    const other = '1HZ10V';
+    const { runtime, buy } = createRuntime({ symbols: [symbol, other], enableOver2: 0, threshold1: 2, maxContracts: 2 });
+    runtime.tick(0, 100, true, other);
+    runtime.tick(1, 101, true, other);
+    runtime.tick(0, 1000, true, symbol);
+    runtime.tick(1, 1001, true, symbol);
+    expect(buy.mock.calls.map(([order]) => [order.symbol, order.barrier])).toEqual([[other, 1], [symbol, 1]]);
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0' });
+    expect(runtime.risk.trackers.find(item => item.symbol === other && item.barrier === 1))
+        .toMatchObject({ actualLosses: 1, state: 'VIRTUAL_OBSERVATION' });
+    expect(runtime.risk.trackers.find(item => item.symbol === symbol && item.barrier === 1))
+        .toMatchObject({ actualLosses: 0, state: 'CONTRACT_ACTIVE' });
+    runtime.tick(0, 102, true, other);
+    expect(runtime.risk.trackers.find(item => item.symbol === other && item.barrier === 1).consecutiveVirtualLosses).toBe(1);
+    runtime.settle({ contract_id: 2, status: 'won', profit: '0.5', sell_price: '1.5' });
+    expect(runtime.risk).toMatchObject({ actualWins: 1, actualLosses: 1, totalProfit: -0.5 });
+});
+
+it('keeps alternate priority and gap resets independent for each market', async () => {
+    const other = '1HZ10V';
+    const { runtime, buy } = createRuntime({ symbols: [symbol, other], threshold1: 2, threshold2: 2, maxContracts: 2, priority: 'ALTERNATE' });
+    runtime.tick(0, 100, true, symbol);
+    runtime.tick(0, 200, true, other);
+    runtime.resetWindow(symbol);
+    expect(runtime.risk.trackers.find(item => item.symbol === symbol && item.barrier === 1).consecutiveVirtualLosses).toBe(0);
+    expect(runtime.risk.trackers.find(item => item.symbol === other && item.barrier === 1).consecutiveVirtualLosses).toBe(1);
+    runtime.tick(1, 201, true, other);
+    runtime.tick(0, 101, true, symbol);
+    runtime.tick(1, 102, true, symbol);
+    expect(buy.mock.calls.map(([order]) => [order.symbol, order.barrier])).toEqual([[other, 1], [symbol, 1]]);
+    await flush();
+});
+
 it('continues monitoring the other contract after a take-profit stop', async () => {
     const { runtime, buy, onStop } = createRuntime({ threshold1: 2, threshold2: 2, priority: 'BOTH', maxContracts: 2, takeProfit: 0.5 });
     feed(runtime, [0, 1]);
@@ -133,6 +188,9 @@ it('continues monitoring the other contract after a take-profit stop', async () 
     runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 102 });
     expect(runtime.risk).toMatchObject({ actualTrades: 2, actualWins: 1, actualLosses: 1, totalProfit: -0.5 });
     expect(runtime.tracker.active.size).toBe(0);
+    const message = createVirtualLossOverStrategy({ symbol }).formatJournal({ type: 'stop', reason: 'Take profit reached', statistics: runtime.risk }, 'USD').message;
+    expect(message).toContain('Actual trades: 2 | Wins: 1 | Losses: 1 | Session profit: -0.5 USD');
+    expect(message).not.toContain('undefined');
 });
 
 it('continues the other tracker during an actual contract and drops a signal when the limit is full', async () => {
