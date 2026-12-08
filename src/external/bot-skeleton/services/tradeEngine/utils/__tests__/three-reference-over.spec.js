@@ -190,3 +190,48 @@ it('uses configured recovery and payout settings, then stops buying at the loss 
     [4, 0, 1, 8, 4, 0, 1, 6, 4].forEach((digit, index) => runtime.tick(digit, index + 118, true, symbol));
     expect(buy).toHaveBeenCalledTimes(2);
 });
+
+it('rechecks a fresh reference tick after the loss is confirmed using the configured recovery barrier and stake', async () => {
+    let contractId = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++contractId, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy: createThreeReferenceOverStrategy({ symbol, recoveryBarrier: 3, payoutPercent: 50 }),
+        buy, journal: jest.fn(), refreshContract: async () => ({}), settings: { stake: 1 }, round: value => value });
+    [4, 5, 6, 8, 4, 5, 9, 6, 4].forEach((digit, index) => runtime.tick(digit, index + 100, true, symbol));
+    expect(buy).toHaveBeenCalledTimes(1);
+    await flush();
+    runtime.tick(5, 109, true, symbol, Date.now());
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 109 });
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, barrier: 3, stake: 3, duration: 3, contractType: 'DIGITOVER' });
+    await flush();
+    runtime.settle({ contract_id: 2, status: 'won', profit: '1.5', sell_price: '4.5', exit_spot_time: 112 });
+});
+
+it.each(['stale', 'historical', 'unverified exit', 'before exit', 'before entry', 'newer tick', 'gap', 'fails recovery threshold'])(
+    'does not reuse a %s candidate after settlement', condition => {
+        const strategy = createThreeReferenceOverStrategy({ symbol, recoveryBarrier: condition === 'fails recovery threshold' ? 4 : 3 });
+        const detector = strategy.createDetector();
+        detector.cycles[5] = { phase: 'third', firstDigits: [6, 8, 4], secondDigits: [9, 6, 4] };
+        strategy.evaluate(detector, 5, { recovery: false }, symbol, 109, condition !== 'historical', false,
+            condition === 'stale' ? Date.now() - 2000 : Date.now());
+        if (condition === 'newer tick') strategy.evaluate(detector, 6, {}, symbol, 110, true, false, Date.now());
+        if (condition === 'gap') strategy.invalidateLiveTick(detector);
+        const outcome = { exitTime: condition === 'unverified exit' ? undefined : condition === 'before exit' ? 110 : 109,
+            signal: { timestamp: condition === 'before entry' ? 109 : 108 } };
+        expect(strategy.afterSettlement(detector, { recovery: true }, outcome)).toBeNull();
+    }
+);
+
+it('does not reuse a qualifying reference tick after the stop loss is reached', async () => {
+    const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
+    const onStop = jest.fn();
+    const runtime = createMirrorRuntime({ strategy: createThreeReferenceOverStrategy({ symbol, stopLoss: 1 }),
+        buy, onStop, journal: jest.fn(), refreshContract: async () => ({}), settings: { stake: 1 }, round: value => value });
+    [4, 5, 6, 8, 4, 5, 9, 6, 4].forEach((digit, index) => runtime.tick(digit, index + 100, true, symbol));
+    await flush();
+    runtime.tick(5, 109, true, symbol, Date.now());
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 109 });
+    expect(onStop).toHaveBeenCalledWith('Stop loss reached');
+    expect(buy).toHaveBeenCalledTimes(1);
+});

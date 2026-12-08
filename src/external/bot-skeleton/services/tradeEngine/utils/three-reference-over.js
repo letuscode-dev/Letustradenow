@@ -2,7 +2,7 @@ import { createMirrorRiskState } from './mirror-risk';
 import { formatTradeEventJournal } from './trade-event-journal';
 
 const emptyCycle = () => ({ phase: 'first', firstDigits: [], secondDigits: [] });
-const resetSequence = detector => { detector.cycles = Array.from({ length: 10 }, emptyCycle); };
+const resetSequence = detector => { detector.cycles = Array.from({ length: 10 }, emptyCycle); detector.latestBusyCandidate = null; };
 const contractLabel = signal => signal.contractType === 'DIGITOVER' ? `Over ${signal.barrier}` : 'No qualifying trade';
 const numberInRange = (value, label, min, max, integer = false) => {
     if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) throw new Error(`${label} is invalid.`);
@@ -20,11 +20,22 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
     const lossLimit = numberInRange(stopLoss, 'Stop loss', 0, Number.MAX_VALUE);
     const stopReasonFor = total => lossLimit > 0 && total <= -lossLimit ? 'Stop loss reached'
         : profitLimit > 0 && total >= profitLimit ? 'Take profit reached' : null;
+    const tickInterval = current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null;
+    const signalFor = (detector, candidate, risk) => {
+        const recovery = Boolean(risk?.recovery);
+        const barrier = recovery ? recoveryDigit : 2;
+        const over = candidate.firstDigits[2] > barrier && candidate.secondDigits[2] > barrier;
+        return { tickIndex: ++detector.signalId, reference: candidate.reference,
+            firstDigits: candidate.firstDigits, secondDigits: candidate.secondDigits,
+            barrier: over ? barrier : null, recovery,
+            contractType: over ? 'DIGITOVER' : null, duration: 3,
+            ...(over ? {} : { entryPassed: false, reason: `Both recorded third digits must be above ${barrier}` }) };
+    };
     return {
         multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
         monitorAllContracts: true, prioritizeExecution: true, reportPurchaseBeforeSettlement: true,
         resetOnUnverifiableDisconnect: true, staleBufferedAnalysisOnly: true, capturePrecision: true,
-        tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
+        tickInterval,
         createRisk: settings => {
             const risk = createMirrorRiskState({ stake: settings.stake });
             if (!Number.isFinite(risk.initialStake + risk.initialStake * 100 / payout)) {
@@ -32,9 +43,10 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
             }
             return { ...risk, recovery: false, trades: 0, wins: 0, losses: 0 };
         },
-        createDetector: () => ({ cycles: Array.from({ length: 10 }, emptyCycle), signalId: 0 }),
-        evaluate(detector, digit, risk, current, _timestamp, executable = true, available = true) {
+        createDetector: () => ({ cycles: Array.from({ length: 10 }, emptyCycle), signalId: 0, latestBusyCandidate: null }),
+        evaluate(detector, digit, risk, current, timestamp, executable = true, available = true, receivedAt = Date.now()) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;
+            detector.latestBusyCandidate = null;
             const cycle = detector.cycles[digit];
             // Eligibility is determined before recording this tick. A reference
             // on a recording tick cannot also count as the next occurrence.
@@ -51,26 +63,21 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
             if (phase === 'first') cycle.phase = 'recordFirst';
             else if (phase === 'second') cycle.phase = 'recordSecond';
             else if (phase === 'third') {
-                const first = cycle.firstDigits[2];
-                const second = cycle.secondDigits[2];
-                const recovery = Boolean(risk?.recovery);
-                const barrier = recovery ? recoveryDigit : 2;
-                const over = first > barrier && second > barrier;
-                const signal = { tickIndex: ++detector.signalId, reference: digit,
-                    firstDigits: [...cycle.firstDigits], secondDigits: [...cycle.secondDigits],
-                    barrier: over ? barrier : null, recovery,
-                    contractType: over ? 'DIGITOVER' : null, duration: 3 };
+                const candidate = { reference: digit, firstDigits: [...cycle.firstDigits],
+                    secondDigits: [...cycle.secondDigits], timestamp, receivedAt };
+                const signal = signalFor(detector, candidate, risk);
                 detector.cycles[digit] = emptyCycle();
-                if (!signal.contractType || !executable || !available) {
+                if (executable && !available) detector.latestBusyCandidate = candidate;
+                if (signal.contractType && (!executable || !available)) {
                     signal.entryPassed = false;
-                    signal.reason = !signal.contractType ? `Both recorded third digits must be above ${barrier}` :
-                        executable ? 'A purchase or contract is pending' : 'Historical or stale tick';
+                    signal.reason = executable ? 'A purchase or contract is pending' : 'Historical or stale tick';
                 }
                 return signal;
             }
             return null;
         },
         reset: resetSequence,
+        invalidateLiveTick: detector => { detector.latestBusyCandidate = null; },
         recordSkip() {},
         recordPurchase: risk => { risk.trades += 1; },
         applySettlement(risk, outcome, round) {
@@ -98,6 +105,20 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
             }
             risk.stake = stake;
             if (stopReason) { risk.stopped = true; risk.stopReason = stopReason; }
+        },
+        afterSettlement(detector, risk, outcome) {
+            const candidate = detector.latestBusyCandidate;
+            detector.latestBusyCandidate = null;
+            const interval = tickInterval(market);
+            const exitTime = outcome?.exitTime;
+            const entryTime = outcome?.signal?.timestamp;
+            const age = candidate ? Date.now() - candidate.receivedAt : NaN;
+            if (!candidate || interval === null || !Number.isInteger(candidate.timestamp) ||
+                exitTime == null || exitTime === '' || !Number.isInteger(Number(exitTime)) ||
+                candidate.timestamp < Number(exitTime) || !Number.isInteger(entryTime) ||
+                candidate.timestamp <= entryTime || !Number.isFinite(age) || age < 0 || age >= interval * 1000) return null;
+            const signal = signalFor(detector, candidate, risk);
+            return signal.entryPassed === false ? null : { ...signal, timestamp: candidate.timestamp, symbol: market };
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit,
             winRate: risk.wins + risk.losses ? 100 * risk.wins / (risk.wins + risk.losses) : 0 }),

@@ -115,6 +115,33 @@ it('submits a three-tick Over 3 recovery with the 63% recovery stake after an Ov
     expect(session.isCleaned()).toBe(true);
 });
 
+it('uses a current exit tick for a configured recovery after the loss is confirmed', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 4] });
+    const strategy = createThreeReferenceOverStrategy({ symbol, recoveryBarrier: 3, payoutPercent: 50 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    await session.attach();
+    [5, 6, 8, 4, 5, 9, 6, 4].forEach((digit, index) => live.emit(live.tick(symbol, 101 + index, digit)));
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    await flush();
+    live.emit(live.tick(symbol, 109, 5));
+    expect(buys()).toHaveLength(1);
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 109,
+    } });
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1].parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '3', amount: 3, duration: 3 });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 2, status: 'won', profit: '1.5', sell_price: '4.5', exit_spot_time: 112,
+    } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('initializes the probability window from tick history before trading the live tip', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 5] }, { history: () => ({ pip_size: 2, history: {
