@@ -3,18 +3,35 @@ import { formatTradeEventJournal } from './trade-event-journal';
 
 const emptyCycle = () => ({ phase: 'first', firstDigits: [], secondDigits: [] });
 const resetSequence = detector => { detector.cycles = Array.from({ length: 10 }, emptyCycle); };
-const PAYOUT_PERCENT = 63;
 const contractLabel = signal => signal.contractType === 'DIGITOVER' ? `Over ${signal.barrier}` : 'No qualifying trade';
+const numberInRange = (value, label, min, max, integer = false) => {
+    if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) throw new Error(`${label} is invalid.`);
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < min || number > max || (integer && !Number.isInteger(number))) throw new Error(`${label} is invalid.`);
+    return number;
+};
 
-export const createThreeReferenceOverStrategy = ({ symbol }) => {
+export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0 }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Three Reference Over.');
+    const recoveryDigit = numberInRange(recoveryBarrier, 'Recovery Over barrier (0–8)', 0, 8, true);
+    const payout = numberInRange(payoutPercent, 'Estimated recovery net payout percent', Number.MIN_VALUE, Number.MAX_VALUE);
+    const profitLimit = numberInRange(takeProfit, 'Take profit', 0, Number.MAX_VALUE);
+    const lossLimit = numberInRange(stopLoss, 'Stop loss', 0, Number.MAX_VALUE);
+    const stopReasonFor = total => lossLimit > 0 && total <= -lossLimit ? 'Stop loss reached'
+        : profitLimit > 0 && total >= profitLimit ? 'Take profit reached' : null;
     return {
         multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
         monitorAllContracts: true, prioritizeExecution: true, reportPurchaseBeforeSettlement: true,
         resetOnUnverifiableDisconnect: true, staleBufferedAnalysisOnly: true, capturePrecision: true,
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
-        createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), recovery: false, trades: 0, wins: 0, losses: 0 }),
+        createRisk: settings => {
+            const risk = createMirrorRiskState({ stake: settings.stake });
+            if (!Number.isFinite(risk.initialStake + risk.initialStake * 100 / payout)) {
+                throw new Error('Estimated recovery net payout percent produces an invalid recovery stake.');
+            }
+            return { ...risk, recovery: false, trades: 0, wins: 0, losses: 0 };
+        },
         createDetector: () => ({ cycles: Array.from({ length: 10 }, emptyCycle), signalId: 0 }),
         evaluate(detector, digit, risk, current, _timestamp, executable = true, available = true) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;
@@ -37,7 +54,7 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
                 const first = cycle.firstDigits[2];
                 const second = cycle.secondDigits[2];
                 const recovery = Boolean(risk?.recovery);
-                const barrier = recovery ? 3 : 2;
+                const barrier = recovery ? recoveryDigit : 2;
                 const over = first > barrier && second > barrier;
                 const signal = { tickIndex: ++detector.signalId, reference: digit,
                     firstDigits: [...cycle.firstDigits], secondDigits: [...cycle.secondDigits],
@@ -63,7 +80,8 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
             }
             const total = round(risk.totalProfit + outcome.profit);
             const totalLoss = Math.max(0, round(risk.totalLoss - outcome.profit));
-            const stake = totalLoss > 0 ? round(risk.initialStake + totalLoss * 100 / PAYOUT_PERCENT) : risk.initialStake;
+            const stopReason = stopReasonFor(total);
+            const stake = !stopReason && totalLoss > 0 ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake;
             if (!Number.isFinite(total) || !Number.isFinite(totalLoss) || !Number.isFinite(stake) || stake <= 0) {
                 throw new Error('Invalid calculated profit or recovery stake.');
             }
@@ -79,6 +97,7 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
                 risk.inARow += 1;
             }
             risk.stake = stake;
+            if (stopReason) { risk.stopped = true; risk.stopReason = stopReason; }
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit,
             winRate: risk.wins + risk.losses ? 100 * risk.wins / (risk.wins + risk.losses) : 0 }),
@@ -94,7 +113,7 @@ export const createThreeReferenceOverStrategy = ({ symbol }) => {
                 className: 'journal__text--success',
             };
             if (event.type === 'settlement') return {
-                message: `Three Reference Over | ${event.result.toUpperCase()} | ID: ${event.contract_id} | ${contractLabel(event.signal)} | Profit/loss: ${event.profit} ${currency} | Consecutive losses: ${event.inARow} | Unrecovered loss: ${event.totalLoss} ${currency} | Next mode: ${event.totalLoss > 0 ? 'Recovery Over 3' : 'Entry Over 2'} | Next stake: ${event.nextStake} ${currency} | Estimated recovery net payout: ${PAYOUT_PERCENT}%`,
+                message: `Three Reference Over | ${event.result.toUpperCase()} | ID: ${event.contract_id} | ${contractLabel(event.signal)} | Profit/loss: ${event.profit} ${currency} | Consecutive losses: ${event.inARow} | Unrecovered loss: ${event.totalLoss} ${currency} | ${stopReasonFor(event.totalProfit) ? `Stopping: ${stopReasonFor(event.totalProfit)}` : `Next mode: ${event.totalLoss > 0 ? `Recovery Over ${recoveryDigit}` : 'Entry Over 2'} | Next stake: ${event.nextStake} ${currency}`} | Estimated recovery net payout: ${payout}% | Stop loss: ${lossLimit || 'off'} | Take profit: ${profitLimit || 'off'}`,
                 className: event.result === 'won' ? 'journal__text--success' : 'journal__text--error',
             };
             return formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Three Reference Over');

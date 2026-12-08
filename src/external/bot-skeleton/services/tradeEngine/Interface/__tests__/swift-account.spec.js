@@ -208,6 +208,22 @@ it('starts Three Reference Over with its Over-only workspace', async () => {
     expect(createMirrorBotSession).toHaveBeenCalled();
 });
 
+it('passes the configured recovery barrier, payout, take profit and stop loss to Three Reference Over', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1, 5, 50, 2, 3);
+    const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
+    const risk = strategy.createRisk(settings);
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => value);
+    expect(risk).toMatchObject({ recovery: true, stake: 3, stopped: false });
+    const detector = strategy.createDetector();
+    detector.cycles[4] = { phase: 'third', firstDigits: [7, 2, 6], secondDigits: [6, 8, 7] };
+    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 5, recovery: true });
+    strategy.applySettlement(risk, { result: 'lost', profit: -2 }, value => value);
+    expect(risk).toMatchObject({ stopped: true, stopReason: 'Stop loss reached' });
+});
+
 it('rejects an incompatible Three Reference Over contract configuration', async () => {
     await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
         tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1)).rejects.toThrow('requires Digit Over');

@@ -41,6 +41,49 @@ it.each([[false, 2], [true, 3]])('trades the correct Over barrier in recovery mo
     }
 });
 
+it('uses each configured recovery barrier for both the analysis and the trade', () => {
+    for (let barrier = 0; barrier <= 8; barrier += 1) {
+        const strategy = createThreeReferenceOverStrategy({ symbol, recoveryBarrier: barrier });
+        for (let first = 0; first <= 9; first += 1) for (let second = 0; second <= 9; second += 1) {
+            const detector = strategy.createDetector();
+            detector.cycles[4] = { phase: 'third', firstDigits: [7, 2, first], secondDigits: [6, 8, second] };
+            const signal = strategy.evaluate(detector, 4, { recovery: true }, symbol, 1);
+            if (first > barrier && second > barrier) expect(signal).toMatchObject({ contractType: 'DIGITOVER', barrier, recovery: true });
+            else expect(signal).toMatchObject({ contractType: null, entryPassed: false, reason: `Both recorded third digits must be above ${barrier}` });
+        }
+    }
+});
+
+it.each([
+    ['recoveryBarrier', -1], ['recoveryBarrier', 9], ['recoveryBarrier', 1.5], ['recoveryBarrier', ''], ['recoveryBarrier', null],
+    ['payoutPercent', 0], ['payoutPercent', -1], ['payoutPercent', ''], ['payoutPercent', Infinity],
+    ['takeProfit', -1], ['takeProfit', null], ['stopLoss', -1], ['stopLoss', false],
+])('rejects invalid %s setting %s', (name, value) => {
+    expect(() => createThreeReferenceOverStrategy({ symbol, [name]: value })).toThrow();
+});
+
+it('uses the configured net payout to size recovery', () => {
+    const strategy = createThreeReferenceOverStrategy({ symbol, payoutPercent: 50 });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => value);
+    expect(risk).toMatchObject({ recovery: true, totalLoss: 1, stake: 3 });
+    const journal = strategy.formatJournal({ type: 'settlement', result: 'lost', signal: { contractType: 'DIGITOVER', barrier: 2 },
+        totalProfit: -1, totalLoss: 1, nextStake: 3 }, 'USD').message;
+    expect(journal).toContain('Estimated recovery net payout: 50%');
+});
+
+it.each([
+    [{ stopLoss: 2 }, [{ result: 'lost', profit: -1 }, { result: 'lost', profit: -1 }], 'Stop loss reached'],
+    [{ takeProfit: 0.5 }, [{ result: 'lost', profit: -1 }, { result: 'won', profit: 1.5 }], 'Take profit reached'],
+])('stops after the configured session limit is reached', (settings, outcomes, reason) => {
+    const strategy = createThreeReferenceOverStrategy({ symbol, ...settings });
+    const risk = strategy.createRisk({ stake: 1 });
+    strategy.applySettlement(risk, outcomes[0], value => value);
+    expect(risk.stopped).toBe(false);
+    strategy.applySettlement(risk, outcomes[1], value => value);
+    expect(risk).toMatchObject({ stopped: true, stopReason: reason });
+});
+
 it('ignores reference repeats during both recording windows, including the last recording tick', () => {
     const strategy = createThreeReferenceOverStrategy({ symbol });
     const detector = strategy.createDetector();
@@ -125,4 +168,25 @@ it('switches from a confirmed Over 2 loss to a threshold-qualified Over 3 recove
     await flush();
     runtime.settle({ contract_id: 2, status: 'won', profit: '1.63', sell_price: '4.22', exit_spot_time: 120 });
     expect(runtime.risk).toMatchObject({ recovery: false, totalLoss: 0, stake: 1 });
+});
+
+it('uses configured recovery and payout settings, then stops buying at the loss limit', async () => {
+    let contractId = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++contractId, buy_price: order.stake } }));
+    const onStop = jest.fn();
+    const runtime = createMirrorRuntime({ strategy: createThreeReferenceOverStrategy({ symbol, recoveryBarrier: 5, payoutPercent: 50, stopLoss: 2 }),
+        buy, onStop, journal: jest.fn(), refreshContract: async () => ({}), settings: { stake: 1 }, round: value => value });
+    [4, 7, 2, 8, 4, 6, 9, 5, 4].forEach((digit, index) => runtime.tick(digit, index + 100, true, symbol));
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0' });
+    expect(runtime.risk).toMatchObject({ recovery: true, stake: 3, stopped: false });
+    [4, 0, 1, 8, 4, 0, 1, 6, 4].forEach((digit, index) => runtime.tick(digit, index + 109, true, symbol));
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ barrier: 5, stake: 3, contractType: 'DIGITOVER', duration: 3 });
+    await flush();
+    runtime.settle({ contract_id: 2, status: 'lost', profit: '-3', sell_price: '0' });
+    expect(onStop).toHaveBeenCalledWith('Stop loss reached');
+    expect(runtime.isEnabled()).toBe(false);
+    [4, 0, 1, 8, 4, 0, 1, 6, 4].forEach((digit, index) => runtime.tick(digit, index + 118, true, symbol));
+    expect(buy).toHaveBeenCalledTimes(2);
 });

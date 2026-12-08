@@ -175,7 +175,24 @@ it.each([
         }
         if (runnerType === 'three_reference_over_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, recovery_barrier, payout, take_profit, stop_loss);\n');
+            generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0);\n');
+            const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
+            const oldPurchase = purchase.cloneNode(true);
+            ['RECOVERY_BARRIER', 'PAYOUT', 'TAKE_PROFIT', 'STOP_LOSS'].forEach(name =>
+                oldPurchase.querySelector(`block[type="three_reference_over_run"] > value[name="${name}"]`)?.remove());
+            legacy.appendChild(oldPurchase);
+            const legacyWorkspace = new Blockly.Workspace();
+            try {
+                Blockly.Xml.domToWorkspace(legacy, legacyWorkspace);
+                const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
+                expect(oldRunner.getInputTargetBlock('STAKE')).not.toBeNull();
+                generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
+                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0);\n');
+            } finally {
+                legacyWorkspace.dispose();
+            }
         }
         if (runnerType === 'last_two_high_under_eight_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

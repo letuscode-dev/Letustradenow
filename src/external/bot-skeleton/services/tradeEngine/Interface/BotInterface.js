@@ -689,7 +689,7 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
-        runThreeReferenceOver: async stake => {
+        runThreeReferenceOver: async (stake, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0) => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;
             if (contractTypes != null && (!Array.isArray(contractTypes) || !contractTypes.includes('DIGITOVER') ||
@@ -705,7 +705,7 @@ const getBotInterface = tradeEngine => {
             if (options.basis != null && options.basis !== 'stake') {
                 throw new Error('Three Reference Over requires stake as the trade basis.');
             }
-            const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol });
+            const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol, recoveryBarrier, payoutPercent, takeProfit, stopLoss });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
                 strategy, label: 'Three Reference Over', seedHistory: false });
         },

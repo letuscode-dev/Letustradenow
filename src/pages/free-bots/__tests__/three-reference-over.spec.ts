@@ -9,5 +9,14 @@ it('provides a configurable-market, initial-stake, three-tick Over workspace', (
     expect(doc.querySelector('field[name="DURATIONTYPE_LIST"]')?.textContent).toBe('t');
     expect(doc.querySelector('value[name="DURATION"] field')?.textContent).toBe('3');
     expect(doc.querySelector('block[type="three_reference_over_run"] value[name="STAKE"] field')?.getAttribute('id')).toBe('three_reference_over_stake');
+    for (const [id, expected] of [['three_reference_over_stake', '1'], ['three_reference_over_recovery_barrier', '3'],
+        ['three_reference_over_payout', '63'], ['three_reference_over_take_profit', '0'], ['three_reference_over_stop_loss', '0']]) {
+        const field = doc.querySelector(`block[type="variables_set"] > field[id="${id}"]`);
+        expect(field?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(expected);
+    }
+    for (const [input, id] of [['RECOVERY_BARRIER', 'three_reference_over_recovery_barrier'], ['PAYOUT', 'three_reference_over_payout'],
+        ['TAKE_PROFIT', 'three_reference_over_take_profit'], ['STOP_LOSS', 'three_reference_over_stop_loss']]) {
+        expect(doc.querySelector(`block[type="three_reference_over_run"] value[name="${input}"] field`)?.getAttribute('id')).toBe(id);
+    }
     expect(FREE_BOTS.find(bot => bot.id === 'three-reference-over')?.xml).toBe(THREE_REFERENCE_OVER_XML);
 });
