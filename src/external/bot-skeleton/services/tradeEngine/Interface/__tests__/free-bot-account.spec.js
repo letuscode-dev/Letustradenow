@@ -100,12 +100,12 @@ it('discovers all active 1-second Volatility markets for Virtual Loss Over and p
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
         tradeOptions: { symbol: 'R_25', amount: 2, duration: 2, duration_unit: 't', basis: 'stake' } })
-        .runVirtualLossOver(1, 0.35, 0.7, 0, 1, 1, 3, 2, 3, 1, 2, 'BOTH', 10, 5, 3, 20, 'VIRTUAL', 0);
+        .runVirtualLossOver(1, 0.35, 0.7, 0, 1, 1, 3, 7, 3, 1, 2, 'BOTH', 10, 5, 3, 20, 'VIRTUAL', 0);
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
     expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITOVER'] });
     expect(settings).toEqual({ symbols: ['1HZ10V', '1HZ100V'] });
     expect(strategy.config).toMatchObject({ symbols: ['1HZ10V', '1HZ100V'], sharedStake: 2, stake2: 0.7,
-        useSharedStake: false, threshold2: 2, virtualDuration: 3, actualDuration: 2,
+        useSharedStake: false, threshold2: 7, virtualDuration: 3, actualDuration: 2,
         maxContracts: 2, takeProfit: 10, stopLoss: 5, maxLosses: 3, maxTrades: 20,
         mode: 'VIRTUAL', autoReconnect: false });
 });

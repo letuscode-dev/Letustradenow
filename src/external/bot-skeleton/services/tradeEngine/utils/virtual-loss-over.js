@@ -10,7 +10,7 @@ const number = (value, label, min, max, integer = false) => {
 const flag = (value, label) => number(value, label, 0, 1, true) === 1;
 
 export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1, stake2 = 1, useSharedStake = 1,
-    enableOver2 = 1, threshold2 = 3, virtualDuration = 1, actualDuration = 1,
+    enableOver2 = 1, threshold2 = 4, virtualDuration = 1, actualDuration = 1,
     maxContracts = 1, takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0,
     mode = 'LIVE', autoReconnect = 1 }) => {
     const selected = symbols === undefined ? [symbol] : symbols;
@@ -25,7 +25,7 @@ export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1
         stake2: number(stake2, 'Over 2 stake', Number.MIN_VALUE, Number.MAX_VALUE),
         useSharedStake: flag(useSharedStake, 'Shared stake mode'),
         enableOver2: flag(enableOver2, 'Over 2 enabled'),
-        threshold2: number(threshold2, 'Over 2 virtual loss threshold (2–3)', 2, 3, true),
+        threshold2: number(threshold2, 'Over 2 virtual loss threshold', 1, Number.MAX_SAFE_INTEGER, true),
         virtualDuration: number(virtualDuration, 'Virtual duration in ticks (1–3)', 1, 3, true),
         actualDuration: number(actualDuration, 'Actual duration in ticks (1–3)', 1, 3, true),
         maxContracts: number(maxContracts, 'Maximum simultaneous contracts (1–2)', 1, 2, true),

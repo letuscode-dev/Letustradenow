@@ -142,11 +142,14 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8);\n');
         }
         if (runnerType === 'virtual_loss_over_run') {
+            expect(runner.getInputTargetBlock('THRESHOLD_2_VALUE')?.type).toBe('variables_get');
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 1, 2, 3, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 1, 2, threshold_2_value, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
             const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
             const oldRunnerXml = oldPurchase.querySelector('block[type="virtual_loss_over_run"]');
+            oldRunnerXml.querySelector('value[name="THRESHOLD_2_VALUE"]').remove();
+            oldRunnerXml.appendChild(Blockly.utils.xml.textToDom('<field name="THRESHOLD_2">2</field>'));
             oldRunnerXml.querySelector('field[name="ENABLE_OVER2"]').textContent = '0';
             for (const [name, value] of [['ENABLE_OVER1', '1'], ['THRESHOLD_1', '2'], ['PRIORITY', 'OVER1']]) {
                 const field = Blockly.utils.xml.textToDom(`<field name="${name}">${value}</field>`);
@@ -159,7 +162,9 @@ it.each([
             try {
                 Blockly.Xml.domToWorkspace(legacy, legacyWorkspace);
                 const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
-                expect(generator.forBlock[runnerType](oldRunner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 0, 2, 3, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+                expect(oldRunner.getFieldValue('THRESHOLD_2')).toBe(2);
+                generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
+                expect(generator.forBlock[runnerType](oldRunner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 0, 2, 2, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
             } finally {
                 warning.mockRestore();
                 legacyWorkspace.dispose();

@@ -2,6 +2,7 @@ import { blockHelpers } from './blocks';
 
 const VARIABLES: [string, string][] = [
     ['vlo_shared_stake', 'Shared stake'], ['vlo_stake_2', 'Over 2 stake'],
+    ['vlo_threshold_2', 'Over 2 consecutive virtual losses'],
     ['vlo_virtual_duration', 'Virtual duration in ticks'], ['vlo_actual_duration', 'Actual duration in ticks'],
     ['vlo_max_contracts', 'Maximum simultaneous contracts'], ['vlo_take_profit', 'Take profit (0 disables)'],
     ['vlo_stop_loss', 'Stop loss (0 disables)'], ['vlo_max_losses', 'Maximum consecutive actual losses (0 disables)'],
@@ -22,6 +23,7 @@ export const VIRTUAL_LOSS_OVER_XML = `<xml xmlns="https://developers.google.com/
       </block></next></block></next></block></next></block></next></block></statement>
     <statement name="INITIALIZATION">${chain([
         n => set('vlo_shared_stake', num(1), n), n => set('vlo_stake_2', num(1), n),
+        n => set('vlo_threshold_2', num(4), n),
         n => set('vlo_virtual_duration', num(1), n), n => set('vlo_actual_duration', num(1), n),
         n => set('vlo_max_contracts', num(1), n), n => set('vlo_take_profit', num(0), n), n => set('vlo_stop_loss', num(0), n),
         n => set('vlo_max_losses', num(0), n), n => set('vlo_max_trades', num(0), n),
@@ -32,9 +34,10 @@ export const VIRTUAL_LOSS_OVER_XML = `<xml xmlns="https://developers.google.com/
     </block></statement>
   </block>
   <block type="before_purchase" id="vlo_before" deletable="false" x="0" y="1000"><statement name="BEFOREPURCHASE_STACK"><block type="virtual_loss_over_run">
-    <field name="STAKE_MODE">1</field><field name="ENABLE_OVER2">1</field><field name="THRESHOLD_2">3</field>
+    <field name="STAKE_MODE">1</field><field name="ENABLE_OVER2">1</field>
     <field name="MODE">LIVE</field><field name="AUTO_RECONNECT">1</field>
     <value name="SHARED_STAKE">${v('vlo_shared_stake')}</value><value name="STAKE_2">${v('vlo_stake_2')}</value>
+    <value name="THRESHOLD_2_VALUE">${v('vlo_threshold_2')}</value>
     <value name="VIRTUAL_DURATION">${v('vlo_virtual_duration')}</value><value name="ACTUAL_DURATION">${v('vlo_actual_duration')}</value>
     <value name="MAX_CONTRACTS">${v('vlo_max_contracts')}</value><value name="TAKE_PROFIT">${v('vlo_take_profit')}</value>
     <value name="STOP_LOSS">${v('vlo_stop_loss')}</value><value name="MAX_LOSSES">${v('vlo_max_losses')}</value><value name="MAX_TRADES">${v('vlo_max_trades')}</value>

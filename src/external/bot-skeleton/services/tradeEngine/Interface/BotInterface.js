@@ -663,7 +663,7 @@ const getBotInterface = tradeEngine => {
                 strategy, label: 'Three Reference Over', seedHistory: false });
         },
         runVirtualLossOver: async (sharedStake, _stake1, stake2, useSharedStake = 1, _enableOver1, enableOver2 = 1,
-            _threshold1, threshold2 = 3, virtualDuration = 1, actualDuration = 1, maxContracts = 1, _priority,
+            _threshold1, threshold2 = 4, virtualDuration = 1, actualDuration = 1, maxContracts = 1, _priority,
             takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0, mode = 'LIVE', autoReconnect = 1) => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;

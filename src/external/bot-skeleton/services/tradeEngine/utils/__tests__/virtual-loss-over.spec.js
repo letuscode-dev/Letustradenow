@@ -14,17 +14,26 @@ const createRuntime = (config = {}, buyOverride = null) => {
 };
 const feed = (runtime, digits, start = 100) => digits.forEach((digit, index) => runtime.tick(digit, start + index, true, symbol));
 
-it('trades only Over 2 after the default three consecutive virtual losses', async () => {
+it('trades only Over 2 after the default four consecutive virtual losses', async () => {
     const { runtime, buy } = createRuntime();
-    feed(runtime, [9, 2, 0]);
+    feed(runtime, [9, 2, 0, 1]);
     expect(buy).not.toHaveBeenCalled();
-    runtime.tick(1, 103, true, symbol);
+    runtime.tick(2, 104, true, symbol);
     expect(buy).toHaveBeenCalledTimes(1);
     expect(buy).toHaveBeenCalledWith({ barrier: 2, stake: 1, symbol, contractType: 'DIGITOVER', duration: 1 });
     await flush();
     expect(runtime.risk.trackers).toHaveLength(1);
-    expect(runtime.risk.trackers[0]).toMatchObject({ barrier: 2, virtualContracts: 4, virtualWins: 1,
-        virtualLosses: 3, consecutiveVirtualLosses: 3, actualTrades: 1, state: 'CONTRACT_ACTIVE' });
+    expect(runtime.risk.trackers[0]).toMatchObject({ barrier: 2, virtualContracts: 5, virtualWins: 1,
+        virtualLosses: 4, consecutiveVirtualLosses: 4, actualTrades: 1, state: 'CONTRACT_ACTIVE' });
+});
+
+it.each([1, 5, 10])('executes only after the configured %i virtual losses', threshold2 => {
+    const { runtime, buy } = createRuntime({ threshold2 });
+    feed(runtime, Array(threshold2 - 1).fill(0));
+    expect(buy).not.toHaveBeenCalled();
+    runtime.tick(2, 100 + threshold2 - 1, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy.mock.calls[0][0]).toMatchObject({ barrier: 2, contractType: 'DIGITOVER' });
 });
 
 it('requires only two losses when the Over 2 threshold is configured to two', async () => {
@@ -37,7 +46,7 @@ it('requires only two losses when the Over 2 threshold is configured to two', as
 });
 
 it('ignores legacy Over 1 settings and never creates or buys an Over 1 tracker', async () => {
-    const { runtime, buy } = createRuntime({ enableOver1: 1, threshold1: 2, stake1: 9, priority: 'OVER1' });
+    const { runtime, buy } = createRuntime({ enableOver1: 1, threshold1: 2, threshold2: 3, stake1: 9, priority: 'OVER1' });
     feed(runtime, [0, 1]);
     expect(buy).not.toHaveBeenCalled();
     runtime.tick(2, 102, true, symbol);
@@ -283,7 +292,7 @@ it('continues tracking a submitted purchase if journal output fails', async () =
 });
 
 it.each([
-    ['threshold2', 1], ['threshold2', 4], ['virtualDuration', 0], ['actualDuration', 4],
+    ['threshold2', 0], ['threshold2', -1], ['threshold2', 2.5], ['threshold2', Number.MAX_SAFE_INTEGER + 1], ['virtualDuration', 0], ['actualDuration', 4],
     ['maxContracts', 3], ['mode', 'unknown'], ['stopLoss', -1], ['stake2', 0], ['enableOver2', 0],
 ])('rejects invalid %s configuration', (name, value) => {
     expect(() => createVirtualLossOverStrategy({ symbol, [name]: value })).toThrow();
