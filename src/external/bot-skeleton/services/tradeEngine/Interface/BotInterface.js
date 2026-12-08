@@ -643,7 +643,7 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
-        runThreeReferenceOver: async (stake, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0) => {
+        runThreeReferenceOver: async (stake, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3) => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;
             if (contractTypes != null && (!Array.isArray(contractTypes) || !contractTypes.includes('DIGITOVER') ||
@@ -653,13 +653,11 @@ const getBotInterface = tradeEngine => {
             if (options.duration_unit != null && options.duration_unit !== 't') {
                 throw new Error('Three Reference Over duration must be specified in ticks.');
             }
-            if (options.duration != null && Number(options.duration) !== 3) {
-                throw new Error('Three Reference Over requires a duration of 3 ticks.');
-            }
             if (options.basis != null && options.basis !== 'stake') {
                 throw new Error('Three Reference Over requires stake as the trade basis.');
             }
-            const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol, recoveryBarrier, payoutPercent, takeProfit, stopLoss });
+            const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol, recoveryBarrier, payoutPercent, takeProfit, stopLoss,
+                entryDuration: options.duration ?? entryDuration, recoveryDuration });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
                 strategy, label: 'Three Reference Over', seedHistory: false });
         },

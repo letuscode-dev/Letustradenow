@@ -22,8 +22,8 @@ export const FREE_BOTS: FreeBot[] = [
     {
         id: 'three-reference-over',
         title: 'Three Reference Over',
-        description: 'Trades Over 2 when both recorded third digits are above 2. Configure the recovery barrier, estimated payout, take profit and stop loss.',
-        tags: ['Demo & Real', 'Digit Over', '3 Ticks', 'Recovery'],
+        description: 'Trades Over 2 when both recorded third digits are above 2. Configure entry and recovery durations, recovery barrier, estimated payout and session limits.',
+        tags: ['Demo & Real', 'Digit Over', 'Configurable', 'Recovery'],
         xml: THREE_REFERENCE_OVER_XML,
     },
 ];

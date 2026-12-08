@@ -112,12 +112,12 @@ it.each([
         }
         if (runnerType === 'three_reference_over_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, recovery_barrier, payout, take_profit, stop_loss);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, recovery_barrier, payout, take_profit, stop_loss, entry_duration, recovery_duration);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0, 3, 3);\n');
             const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
-            ['RECOVERY_BARRIER', 'PAYOUT', 'TAKE_PROFIT', 'STOP_LOSS'].forEach(name =>
+            ['RECOVERY_BARRIER', 'PAYOUT', 'TAKE_PROFIT', 'STOP_LOSS', 'ENTRY_DURATION', 'RECOVERY_DURATION'].forEach(name =>
                 oldPurchase.querySelector(`block[type="three_reference_over_run"] > value[name="${name}"]`)?.remove());
             legacy.appendChild(oldPurchase);
             const legacyWorkspace = new Blockly.Workspace();
@@ -126,7 +126,7 @@ it.each([
                 const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
                 expect(oldRunner.getInputTargetBlock('STAKE')).not.toBeNull();
                 generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
-                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0);\n');
+                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0, 3, 3);\n');
             } finally {
                 legacyWorkspace.dispose();
             }

@@ -11,13 +11,15 @@ const numberInRange = (value, label, min, max, integer = false) => {
     return number;
 };
 
-export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0 }) => {
+export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3 }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Three Reference Over.');
     const recoveryDigit = numberInRange(recoveryBarrier, 'Recovery Over barrier (0–8)', 0, 8, true);
     const payout = numberInRange(payoutPercent, 'Estimated recovery net payout percent', Number.MIN_VALUE, Number.MAX_VALUE);
     const profitLimit = numberInRange(takeProfit, 'Take profit', 0, Number.MAX_VALUE);
     const lossLimit = numberInRange(stopLoss, 'Stop loss', 0, Number.MAX_VALUE);
+    const entryTicks = numberInRange(entryDuration, 'Entry duration in ticks (1–10)', 1, 10, true);
+    const recoveryTicks = numberInRange(recoveryDuration, 'Recovery duration in ticks (1–10)', 1, 10, true);
     const stopReasonFor = total => lossLimit > 0 && total <= -lossLimit ? 'Stop loss reached'
         : profitLimit > 0 && total >= profitLimit ? 'Take profit reached' : null;
     const tickInterval = current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null;
@@ -28,7 +30,7 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
         return { tickIndex: ++detector.signalId, reference: candidate.reference,
             firstDigits: candidate.firstDigits, secondDigits: candidate.secondDigits,
             barrier: over ? barrier : null, recovery,
-            contractType: over ? 'DIGITOVER' : null, duration: 3,
+            contractType: over ? 'DIGITOVER' : null, duration: recovery ? recoveryTicks : entryTicks,
             ...(over ? {} : { entryPassed: false, reason: `Both recorded third digits must be above ${barrier}` }) };
     };
     return {
@@ -126,7 +128,7 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
         formatPattern: signal => `Reference ${signal.reference} → ${contractLabel(signal)}`,
         formatJournal: (event, currency) => {
             if (event.type === 'signal') return {
-                message: `Three Reference Over | ${event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED'} | Market: ${event.symbol} | ${event.recovery ? 'Recovery' : 'Entry'} | Reference: ${event.reference} | First digits: ${event.firstDigits.join(', ')} | Second digits: ${event.secondDigits.join(', ')} | ${contractLabel(event)} | Duration: 3 ticks${event.reason ? ` | ${event.reason}` : ''}`,
+                message: `Three Reference Over | ${event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED'} | Market: ${event.symbol} | ${event.recovery ? 'Recovery' : 'Entry'} | Reference: ${event.reference} | First digits: ${event.firstDigits.join(', ')} | Second digits: ${event.secondDigits.join(', ')} | ${contractLabel(event)} | Duration: ${event.duration} ticks${event.reason ? ` | ${event.reason}` : ''}`,
                 className: event.status === 'submitted' ? 'journal__text' : 'journal__text--warn',
             };
             if (event.type === 'purchase') return {

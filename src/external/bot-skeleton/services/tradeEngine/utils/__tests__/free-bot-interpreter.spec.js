@@ -24,7 +24,7 @@ jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 it.each([
     ['runThirdTickAnchorDiffers', [1]],
     ['runLastTwoHighUnderEight', [1, 3, 8]],
-    ['runThreeReferenceOver', [1, 5, 50, 2, 3]],
+    ['runThreeReferenceOver', [1, 5, 50, 2, 3, 4, 6]],
 ])('awaits the %s runner and passes its arguments through the interpreter', async (name, args) => {
     let finish;
     mockRunners[name].mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));

@@ -113,6 +113,35 @@ it('submits a three-tick Over 3 recovery with the 63% recovery stake after an Ov
     expect(session.isCleaned()).toBe(true);
 });
 
+it('sends independently configured entry and recovery durations in market orders', async () => {
+    const symbol = '1HZ75V';
+    const live = createApi({ [symbol]: [100, 4] });
+    const strategy = createThreeReferenceOverStrategy({ symbol, entryDuration: 2, recoveryDuration: 5 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { stake: 1, symbols: [symbol] }, strategy,
+        journal: jest.fn(), onStop: jest.fn(), round: value => Math.round(value * 100) / 100 });
+    await session.attach();
+    [7, 2, 8, 4, 6, 9, 5, 4].forEach((digit, index) => live.emit(live.tick(symbol, 101 + index, digit)));
+    const buys = () => live.api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+    expect(buys()).toHaveLength(1);
+    expect(buys()[0].parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2', duration: 2, duration_unit: 't' });
+    await flush();
+    live.emit(live.tick(symbol, 109, 9));
+    live.emit(live.tick(symbol, 110, 8));
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 110,
+    } });
+    [4, 0, 1, 8, 4, 0, 1, 5, 4].forEach((digit, index) => live.emit(live.tick(symbol, 111 + index, digit)));
+    expect(buys()).toHaveLength(2);
+    expect(buys()[1].parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '3', duration: 5, duration_unit: 't' });
+    await flush();
+    live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: {
+        contract_id: 2, status: 'won', profit: '1.63', sell_price: '4.22', exit_spot_time: 124,
+    } });
+    session.stop();
+    expect(session.isCleaned()).toBe(true);
+});
+
 it('uses a current exit tick for a configured recovery after the loss is confirmed', async () => {
     const symbol = '1HZ75V';
     const live = createApi({ [symbol]: [100, 4] });

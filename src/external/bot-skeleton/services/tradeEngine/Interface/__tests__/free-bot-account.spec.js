@@ -115,7 +115,24 @@ it('rejects an incompatible Three Reference Over contract configuration', async 
     await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITUNDER'] },
         tradeOptions: { symbol: 'R_25' } }).runThreeReferenceOver(1)).rejects.toThrow('requires Digit Over');
     await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
-        tradeOptions: { symbol: 'R_25', duration: 1 } }).runThreeReferenceOver(1)).rejects.toThrow('requires a duration of 3 ticks');
+        tradeOptions: { symbol: 'R_25', duration: 11 } }).runThreeReferenceOver(1)).rejects.toThrow('Entry duration in ticks');
+    await expect(getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25', duration_unit: 'm' } }).runThreeReferenceOver(1)).rejects.toThrow('duration must be specified in ticks');
+});
+
+it('uses the visible entry duration and the configured recovery duration', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25', duration: 5, duration_unit: 't' } }).runThreeReferenceOver(1, 3, 63, 0, 0, 2, 7);
+    const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
+    const risk = strategy.createRisk(settings);
+    const detector = strategy.createDetector();
+    detector.cycles[4] = { phase: 'third', firstDigits: [7, 2, 6], secondDigits: [6, 8, 7] };
+    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 2, duration: 5 });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, value => value);
+    detector.cycles[4] = { phase: 'third', firstDigits: [7, 2, 6], secondDigits: [6, 8, 7] };
+    expect(strategy.evaluate(detector, 4, risk, 'R_25')).toMatchObject({ barrier: 3, duration: 7, recovery: true });
 });
 
 it.each([['VRTC123', 1], ['CR123', 0]])(

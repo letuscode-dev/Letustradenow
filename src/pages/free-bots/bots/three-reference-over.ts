@@ -6,6 +6,8 @@ const VARIABLES: [string, string][] = [
     ['three_reference_over_payout', 'Estimated recovery net payout percent'],
     ['three_reference_over_take_profit', 'Take profit (0 disables)'],
     ['three_reference_over_stop_loss', 'Stop loss (0 disables)'],
+    ['three_reference_over_entry_duration', 'Entry duration in ticks'],
+    ['three_reference_over_recovery_duration', 'Recovery duration in ticks'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 
@@ -26,9 +28,11 @@ export const THREE_REFERENCE_OVER_XML = `<xml xmlns="https://developers.google.c
         n => set('three_reference_over_payout', num(63), n),
         n => set('three_reference_over_take_profit', num(0), n),
         n => set('three_reference_over_stop_loss', num(0), n),
+        n => set('three_reference_over_entry_duration', num(3), n),
+        n => set('three_reference_over_recovery_duration', num(3), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
-      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${num(3)}</value>
+      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('three_reference_over_entry_duration')}</value>
       <value name="AMOUNT">${v('three_reference_over_stake')}</value><value name="PREDICTION">${num(2)}</value>
     </block></statement>
   </block>
@@ -38,6 +42,8 @@ export const THREE_REFERENCE_OVER_XML = `<xml xmlns="https://developers.google.c
     <value name="PAYOUT">${v('three_reference_over_payout')}</value>
     <value name="TAKE_PROFIT">${v('three_reference_over_take_profit')}</value>
     <value name="STOP_LOSS">${v('three_reference_over_stop_loss')}</value>
+    <value name="ENTRY_DURATION">${v('three_reference_over_entry_duration')}</value>
+    <value name="RECOVERY_DURATION">${v('three_reference_over_recovery_duration')}</value>
   </block></statement></block>
   <block type="after_purchase" id="three_reference_over_after" x="900" y="60"></block>
 </xml>`;

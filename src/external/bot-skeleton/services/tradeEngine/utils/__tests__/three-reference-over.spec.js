@@ -58,8 +58,22 @@ it.each([
     ['recoveryBarrier', -1], ['recoveryBarrier', 9], ['recoveryBarrier', 1.5], ['recoveryBarrier', ''], ['recoveryBarrier', null],
     ['payoutPercent', 0], ['payoutPercent', -1], ['payoutPercent', ''], ['payoutPercent', Infinity],
     ['takeProfit', -1], ['takeProfit', null], ['stopLoss', -1], ['stopLoss', false],
+    ['entryDuration', 0], ['entryDuration', 11], ['entryDuration', 1.5], ['entryDuration', null],
+    ['recoveryDuration', 0], ['recoveryDuration', 11], ['recoveryDuration', 1.5], ['recoveryDuration', ''],
 ])('rejects invalid %s setting %s', (name, value) => {
     expect(() => createThreeReferenceOverStrategy({ symbol, [name]: value })).toThrow();
+});
+
+it('reports and uses each configured duration in entry and recovery signals', () => {
+    const strategy = createThreeReferenceOverStrategy({ symbol, entryDuration: 2, recoveryDuration: 6 });
+    for (const [recovery, expectedDuration] of [[false, 2], [true, 6]]) {
+        const detector = strategy.createDetector();
+        detector.cycles[4] = { phase: 'third', firstDigits: [7, 2, 6], secondDigits: [6, 8, 7] };
+        const signal = strategy.evaluate(detector, 4, { recovery }, symbol, 1);
+        expect(signal).toMatchObject({ duration: expectedDuration, recovery });
+        expect(strategy.formatJournal({ type: 'signal', status: 'submitted', symbol, ...signal }, 'USD').message)
+            .toContain(`Duration: ${expectedDuration} ticks`);
+    }
 });
 
 it('uses the configured net payout to size recovery', () => {
@@ -194,7 +208,7 @@ it('uses configured recovery and payout settings, then stops buying at the loss 
 it('rechecks a fresh reference tick after the loss is confirmed using the configured recovery barrier and stake', async () => {
     let contractId = 0;
     const buy = jest.fn(async order => ({ buy: { contract_id: ++contractId, buy_price: order.stake } }));
-    const runtime = createMirrorRuntime({ strategy: createThreeReferenceOverStrategy({ symbol, recoveryBarrier: 3, payoutPercent: 50 }),
+    const runtime = createMirrorRuntime({ strategy: createThreeReferenceOverStrategy({ symbol, recoveryBarrier: 3, payoutPercent: 50, recoveryDuration: 6 }),
         buy, journal: jest.fn(), refreshContract: async () => ({}), settings: { stake: 1 }, round: value => value });
     [4, 5, 6, 8, 4, 5, 9, 6, 4].forEach((digit, index) => runtime.tick(digit, index + 100, true, symbol));
     expect(buy).toHaveBeenCalledTimes(1);
@@ -203,9 +217,9 @@ it('rechecks a fresh reference tick after the loss is confirmed using the config
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.settle({ contract_id: 1, status: 'lost', profit: '-1', sell_price: '0', exit_spot_time: 109 });
     expect(buy).toHaveBeenCalledTimes(2);
-    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, barrier: 3, stake: 3, duration: 3, contractType: 'DIGITOVER' });
+    expect(buy.mock.calls[1][0]).toMatchObject({ symbol, barrier: 3, stake: 3, duration: 6, contractType: 'DIGITOVER' });
     await flush();
-    runtime.settle({ contract_id: 2, status: 'won', profit: '1.5', sell_price: '4.5', exit_spot_time: 112 });
+    runtime.settle({ contract_id: 2, status: 'won', profit: '1.5', sell_price: '4.5', exit_spot_time: 115 });
 });
 
 it.each(['stale', 'historical', 'unverified exit', 'before exit', 'before entry', 'newer tick', 'gap', 'fails recovery threshold'])(
