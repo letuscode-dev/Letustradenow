@@ -93,6 +93,20 @@ it('starts Three Reference Over with its Over-only workspace', async () => {
     expect(createMirrorBotSession).toHaveBeenCalled();
 });
 
+it('passes Virtual Loss Over settings and the selected market into its runtime', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: 'R_25', amount: 2, duration: 2, duration_unit: 't', basis: 'stake' } })
+        .runVirtualLossOver(1, 0.35, 0.7, 0, 1, 1, 3, 2, 3, 1, 2, 'BOTH', 10, 5, 3, 20, 'VIRTUAL', 0);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ symbols: ['R_25'] });
+    expect(strategy.config).toMatchObject({ symbol: 'R_25', sharedStake: 2, stake1: 0.35, stake2: 0.7,
+        useSharedStake: false, threshold1: 3, threshold2: 2, virtualDuration: 3, actualDuration: 2,
+        maxContracts: 2, priority: 'BOTH', takeProfit: 10, stopLoss: 5, maxLosses: 3, maxTrades: 20,
+        mode: 'VIRTUAL', autoReconnect: false });
+});
+
 it('passes the configured recovery barrier, payout, take profit and stop loss to Three Reference Over', async () => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

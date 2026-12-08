@@ -4,6 +4,7 @@ const mockRunners = {
     runThirdTickAnchorDiffers: jest.fn(),
     runLastTwoHighUnderEight: jest.fn(),
     runThreeReferenceOver: jest.fn(),
+    runVirtualLossOver: jest.fn(),
 };
 
 jest.mock('../../Interface', () => ({ __esModule: true, default: () => ({
@@ -25,12 +26,13 @@ it.each([
     ['runThirdTickAnchorDiffers', [1]],
     ['runLastTwoHighUnderEight', [1, 3, 8]],
     ['runThreeReferenceOver', [1, 5, 50, 2, 3, 4, 6]],
+    ['runVirtualLossOver', [1, 0.5, 0.75, 0, 1, 1, 2, 3, 1, 2, 2, 'BOTH', 5, 4, 3, 10, 'VIRTUAL', 1]],
 ])('awaits the %s runner and passes its arguments through the interpreter', async (name, args) => {
     let finish;
     mockRunners[name].mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     const interpreter = createInterpreter();
     let completed = false;
-    const running = interpreter.run(`Bot.${name}(${args.join(', ')}); 42;`).then(result => { completed = true; return result; });
+    const running = interpreter.run(`Bot.${name}(${args.map(value => JSON.stringify(value)).join(', ')}); 42;`).then(result => { completed = true; return result; });
     expect(mockRunners[name]).toHaveBeenCalledWith(...args);
     await Promise.resolve();
     expect(completed).toBe(false);

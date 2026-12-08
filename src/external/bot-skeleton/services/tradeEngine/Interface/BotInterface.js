@@ -285,6 +285,7 @@ import {
 } from '../utils/strategy-voting-engine';
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
 import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
+import { createVirtualLossOverStrategy } from '../utils/virtual-loss-over';
 import {
     createTieDigitState,
     evaluateTieDigit,
@@ -660,6 +661,22 @@ const getBotInterface = tradeEngine => {
                 entryDuration: options.duration ?? entryDuration, recoveryDuration });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
                 strategy, label: 'Three Reference Over', seedHistory: false });
+        },
+        runVirtualLossOver: async (sharedStake, stake1, stake2, useSharedStake = 1, enableOver1 = 1, enableOver2 = 1,
+            threshold1 = 2, threshold2 = 3, virtualDuration = 1, actualDuration = 1, maxContracts = 1, priority = 'OVER1',
+            takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0, mode = 'LIVE', autoReconnect = 1) => {
+            const options = tradeEngine.tradeOptions || {};
+            const contractTypes = tradeEngine.options?.contractTypes;
+            if (contractTypes != null && (!Array.isArray(contractTypes) || !contractTypes.includes('DIGITOVER') ||
+                contractTypes.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) {
+                throw new Error('Virtual Loss Over requires Digit Over as a contract type.');
+            }
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Virtual Loss Over requires tick durations.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Virtual Loss Over requires stake as the trade basis.');
+            const strategy = createVirtualLossOverStrategy({ symbol: options.symbol, sharedStake: options.amount ?? sharedStake,
+                stake1, stake2, useSharedStake, enableOver1, enableOver2, threshold1, threshold2, virtualDuration,
+                actualDuration: options.duration ?? actualDuration, maxContracts, priority, takeProfit, stopLoss, maxLosses, maxTrades, mode, autoReconnect });
+            return runTickDigitBot({ settings: { symbols: [strategy.config.symbol] }, strategy, label: 'Virtual Loss Over', seedHistory: false });
         },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
             const settings = normalizeHighDigitsUnderSettings(count, barrier);

@@ -72,13 +72,16 @@ it.each([
     ['Third Tick Anchor Differs', 'third_tick_anchor_differs_run'],
     ['Three Reference Over', 'three_reference_over_run'],
     ['High Digits Under', 'last_two_high_under_eight_run'],
+    ['Virtual Loss Over', 'virtual_loss_over_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'third_tick_anchor_differs_run'
         ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
         : runnerType === 'three_reference_over_run'
             ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
-            : require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML;
+            : runnerType === 'last_two_high_under_eight_run'
+                ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
+                : require('../../../../../pages/free-bots/bots/virtual-loss-over').VIRTUAL_LOSS_OVER_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
@@ -97,7 +100,8 @@ it.each([
         jest.isolateModules(() => {
             if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
-            else require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else require('../../blocks/Binary/Tick Analysis/virtual_loss_over');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
         const purchase = template.querySelector('block[type="before_purchase"]');
@@ -136,6 +140,10 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, count, barrier);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8);\n');
+        }
+        if (runnerType === 'virtual_loss_over_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, stake_1, stake_2, 1, 1, 1, 2, 3, virtual_duration, actual_duration, max_contracts, 'OVER1', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
         }
         workspace.newBlock('trade_definition');
         workspace.newBlock('trade_definition_tradeoptions');

@@ -127,7 +127,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
         settlementMonitors.set(id, monitor);
         return monitor.promise;
     };
-    const runtime = createMirrorRuntime({ settings, journal, round, strategy, onChange: checkCleanup,
+    const runtime = (strategy?.createRuntime || createMirrorRuntime)({ settings, journal, round, strategy, onChange: checkCleanup,
         onPurchase: (buy, signal) => {
             confirmedBuys.set(String(buy.contract_id), buy);
             onContract(mirrorContractForDisplay({ account, currency, buy, signal }));
@@ -191,6 +191,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             monitor.finish(interrupted);
         });
         if (runtime.pendingBuys()) runtime.stop('Connection lost while a purchase was unconfirmed');
+        else if (strategy?.autoReconnect === false) runtime.stop('Connection interrupted; automatic reconnection disabled');
     };
     streams = symbols.map((symbol, index) => {
         const marketRuntime = strategy?.multiMarket ? {
