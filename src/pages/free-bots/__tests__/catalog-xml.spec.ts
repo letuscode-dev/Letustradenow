@@ -1,5 +1,20 @@
 import { FREE_BOTS } from '../catalog';
 
+it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-transition-matrix-over2'])(
+    'exposes disabled-by-default risk settings for %s', id => {
+        const bot = FREE_BOTS.find(entry => entry.id === id)!;
+        const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+        for (const [label, expected] of [['Take profit (0 disables)', '0'], ['Stop loss (0 disables)', '0'], ['Martingale multiplier (1 disables)', '1']]) {
+            const variable = [...doc.querySelectorAll('variable')].find(item => item.textContent === label);
+            expect(variable).toBeDefined();
+            const identifier = variable!.getAttribute('id');
+            const setting = doc.querySelector(`statement[name="INITIALIZATION"] field[id="${identifier}"]`);
+            expect(setting?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(expected);
+            expect(doc.querySelector(`block[type$="_run"] value field[id="${identifier}"]`)).not.toBeNull();
+        }
+    }
+);
+
 it('publishes the anchor transition matrix with a one-tick Differs workspace', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'anchor-transition-matrix');
     expect(bot).toBeDefined();

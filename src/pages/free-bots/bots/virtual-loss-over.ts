@@ -7,6 +7,7 @@ const VARIABLES: [string, string][] = [
     ['vlo_max_contracts', 'Maximum simultaneous contracts'], ['vlo_take_profit', 'Take profit (0 disables)'],
     ['vlo_stop_loss', 'Stop loss (0 disables)'], ['vlo_max_losses', 'Maximum consecutive actual losses (0 disables)'],
     ['vlo_max_trades', 'Maximum actual trades (0 disables)'],
+    ['vlo_martingale', 'Martingale multiplier (1 disables)'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 
@@ -27,6 +28,7 @@ export const VIRTUAL_LOSS_OVER_XML = `<xml xmlns="https://developers.google.com/
         n => set('vlo_virtual_duration', num(1), n), n => set('vlo_actual_duration', num(1), n),
         n => set('vlo_max_contracts', num(1), n), n => set('vlo_take_profit', num(0), n), n => set('vlo_stop_loss', num(0), n),
         n => set('vlo_max_losses', num(0), n), n => set('vlo_max_trades', num(0), n),
+        n => set('vlo_martingale', num(1), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
       <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('vlo_actual_duration')}</value>
@@ -41,6 +43,7 @@ export const VIRTUAL_LOSS_OVER_XML = `<xml xmlns="https://developers.google.com/
     <value name="VIRTUAL_DURATION">${v('vlo_virtual_duration')}</value><value name="ACTUAL_DURATION">${v('vlo_actual_duration')}</value>
     <value name="MAX_CONTRACTS">${v('vlo_max_contracts')}</value><value name="TAKE_PROFIT">${v('vlo_take_profit')}</value>
     <value name="STOP_LOSS">${v('vlo_stop_loss')}</value><value name="MAX_LOSSES">${v('vlo_max_losses')}</value><value name="MAX_TRADES">${v('vlo_max_trades')}</value>
+    <value name="MARTINGALE">${v('vlo_martingale')}</value>
   </block></statement></block>
   <block type="after_purchase" id="vlo_after" x="900" y="60"></block>
 </xml>`;

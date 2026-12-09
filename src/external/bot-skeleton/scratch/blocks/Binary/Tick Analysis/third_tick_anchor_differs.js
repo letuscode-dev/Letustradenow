@@ -5,8 +5,10 @@ window.Blockly.Blocks.third_tick_anchor_differs_run = {
     init() { this.jsonInit(this.definition()); this.setNextStatement(false); },
     definition() {
         return {
-            message0: localize('run Third Tick Anchor Differs fixed stake %1'),
-            args0: [{ type: 'input_value', name: 'STAKE', check: 'Number' }],
+            message0: localize('run Third Tick Anchor Differs stake %1 take profit %2 stop loss %3 martingale multiplier %4'),
+            args0: [{ type: 'input_value', name: 'STAKE', check: 'Number' },
+                { type: 'input_value', name: 'TAKE_PROFIT', check: 'Number' }, { type: 'input_value', name: 'STOP_LOSS', check: 'Number' },
+                { type: 'input_value', name: 'MARTINGALE', check: 'Number' }],
             previousStatement: null,
             colour: window.Blockly.Colours.Special1.colour,
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
@@ -21,6 +23,6 @@ window.Blockly.Blocks.third_tick_anchor_differs_run = {
 
 window.Blockly.JavaScript.javascriptGenerator.forBlock.third_tick_anchor_differs_run = block => {
     const generator = window.Blockly.JavaScript.javascriptGenerator;
-    const stake = generator.valueToCode(block, 'STAKE', generator.ORDER_NONE) || 'null';
-    return `Bot.runThirdTickAnchorDiffers(${stake});\n`;
+    const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
+    return `Bot.runThirdTickAnchorDiffers(${read('STAKE', 'null')}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '1')});\n`;
 };

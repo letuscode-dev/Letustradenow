@@ -15,6 +15,18 @@ afterEach(() => {
     for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
 });
 
+it.each(['runAnchorTransitionMatrix', 'runAnchorTransitionMatrixLeast', 'runAnchorTransitionMatrixOver2'])(
+    'passes configured trading controls to %s', async runner => {
+        api_base.api = { send: jest.fn() };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+        const over = runner === 'runAnchorTransitionMatrixOver2';
+        const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: [over ? 'DIGITOVER' : 'DIGITDIFF'] },
+            tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
+        await bot[runner](2, 4, 15, 7, 2.5);
+        expect(createMirrorBotSession.mock.calls[0][0].settings).toMatchObject({ stake: 2, takeProfit: 15, stopLoss: 7, martingale: 2.5 });
+    }
+);
+
 it.each([100, 250, 500, 750, 1000])('starts the Over 2 strategy with the configured %i-tick window and stake', async windowSize => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
@@ -22,7 +34,7 @@ it.each([100, 250, 500, 750, 1000])('starts the Over 2 strategy with the configu
         tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
     await bot.runAnchorTransitionMatrixOver2(1, windowSize);
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
-    expect(settings).toEqual({ stake: 2, symbols: ['1HZ75V'] });
+    expect(settings).toEqual({ stake: 2, symbols: ['1HZ75V'], takeProfit: 0, stopLoss: 0, martingale: 1 });
     expect(strategy.initialHistoryTicks).toBe(windowSize);
     const detector = strategy.createDetector();
     for (let i = 0; i < windowSize; i++) strategy.evaluate(detector, i % 2 ? 8 : 4, {}, '1HZ75V', i + 1, false, true);
@@ -83,7 +95,7 @@ it.each([100, 250, 500, 750, 1000])('passes the configured %i-tick window into t
     const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
     await bot.runAnchorTransitionMatrix(1, windowSize);
     const options = createMirrorBotSession.mock.calls[0][0];
-    expect(options.settings).toEqual({ stake: 2, symbols: ['1HZ75V'] });
+    expect(options.settings).toEqual({ stake: 2, symbols: ['1HZ75V'], takeProfit: 0, stopLoss: 0, martingale: 1 });
     expect(options.strategy.initialHistoryTicks).toBe(windowSize);
     const detector = options.strategy.createDetector();
     for (let index = 0; index < windowSize + 1; index++) {
@@ -98,7 +110,7 @@ it.each([100, 250, 500, 750, 1000])('starts the least-successor strategy with a 
     const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
     await bot.runAnchorTransitionMatrixLeast(1, windowSize);
     const options = createMirrorBotSession.mock.calls[0][0];
-    expect(options.settings).toEqual({ stake: 2, symbols: ['1HZ75V'] });
+    expect(options.settings).toEqual({ stake: 2, symbols: ['1HZ75V'], takeProfit: 0, stopLoss: 0, martingale: 1 });
     expect(options.strategy.initialHistoryTicks).toBe(windowSize);
     const detector = options.strategy.createDetector();
     for (let index = 0; index < windowSize; index++) options.strategy.evaluate(detector, index % 2, {}, '1HZ75V', index + 1, false, true);
@@ -162,7 +174,7 @@ it.each(['VRTC123', 'CR123'])('starts Third Tick Anchor Differs on the selected 
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: 'R_25' } }).runThirdTickAnchorDiffers(2);
     expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
-        settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+        settings: expect.objectContaining({ stake: 2, symbols: ['R_25'] }), strategy: expect.objectContaining({ multiMarket: true }) }));
     expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);
 });
 
@@ -174,7 +186,7 @@ it.each(['VRTC123', 'CR123'])('starts Three Reference Over on the selected marke
     await getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER', 'DIGITUNDER'] },
         tradeOptions: { symbol: 'R_25', amount: 2, duration_unit: 't', basis: 'stake' } }).runThreeReferenceOver(1);
     expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({ account,
-        settings: { stake: 2, symbols: ['R_25'] }, strategy: expect.objectContaining({ multiMarket: true }) }));
+        settings: expect.objectContaining({ stake: 2, symbols: ['R_25'] }), strategy: expect.objectContaining({ multiMarket: true }) }));
 });
 
 it('starts Three Reference Over with its Over-only workspace', async () => {
@@ -292,7 +304,7 @@ it.each([['VRTC123', 1], ['CR123', 0]])(
         expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITUNDER'] });
         expect(createMirrorBotSession).toHaveBeenCalledWith(expect.objectContaining({
             account,
-            settings: { stake: 2, symbols: ['1HZ10V', 'R_100'] },
+            settings: expect.objectContaining({ stake: 2, symbols: ['1HZ10V', 'R_100'] }),
             strategy: expect.objectContaining({ multiMarket: true }),
         }));
         expect(createMirrorBotSession.mock.calls[0][0].strategy.demoOnly).not.toBe(true);

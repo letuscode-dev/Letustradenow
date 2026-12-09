@@ -123,30 +123,44 @@ it.each([
         Blockly.Xml.domToWorkspace(xml, workspace);
         const runner = workspace.getAllBlocks().find(block => block.type === runnerType);
         expect(runner.getParent()?.type).toBe('before_purchase');
+        if (['anchor_transition_matrix_run', 'anchor_transition_matrix_least_run', 'anchor_transition_matrix_over2_run',
+            'third_tick_anchor_differs_run', 'last_two_high_under_eight_run'].includes(runnerType)) {
+            const oldXml = Blockly.utils.xml.textToDom('<xml></xml>');
+            const oldPurchase = purchase.cloneNode(true);
+            ['TAKE_PROFIT', 'STOP_LOSS', 'MARTINGALE'].forEach(name => oldPurchase.querySelector(`block[type="${runnerType}"] > value[name="${name}"]`)?.remove());
+            oldXml.appendChild(oldPurchase);
+            const oldWorkspace = new Blockly.Workspace();
+            try {
+                Blockly.Xml.domToWorkspace(oldXml, oldWorkspace);
+                const oldRunner = oldWorkspace.getAllBlocks().find(block => block.type === runnerType);
+                generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
+                expect(generator.forBlock[runnerType](oldRunner)).toMatch(/, 0, 0, 1\);\n$/);
+            } finally { oldWorkspace.dispose(); }
+        }
         if (runnerType === 'anchor_transition_matrix_over2_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixOver2(stake, window);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixOver2(stake, window, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'anchor_transition_matrix_least_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixLeast(stake, window);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixLeast(stake, window, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'anchor_transition_matrix_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrix(stake, window);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrix(stake, window, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'third_tick_anchor_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThirdTickAnchorDiffers(stake);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThirdTickAnchorDiffers(stake, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'three_reference_over_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, recovery_barrier, payout, take_profit, stop_loss, entry_duration, recovery_duration);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, recovery_barrier, payout, take_profit, stop_loss, entry_duration, recovery_duration, martingale);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0, 3, 3);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0, 3, 3, 1);\n');
             const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
-            ['RECOVERY_BARRIER', 'PAYOUT', 'TAKE_PROFIT', 'STOP_LOSS', 'ENTRY_DURATION', 'RECOVERY_DURATION'].forEach(name =>
+            ['RECOVERY_BARRIER', 'PAYOUT', 'TAKE_PROFIT', 'STOP_LOSS', 'ENTRY_DURATION', 'RECOVERY_DURATION', 'MARTINGALE'].forEach(name =>
                 oldPurchase.querySelector(`block[type="three_reference_over_run"] > value[name="${name}"]`)?.remove());
             legacy.appendChild(oldPurchase);
             const legacyWorkspace = new Blockly.Workspace();
@@ -155,25 +169,26 @@ it.each([
                 const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
                 expect(oldRunner.getInputTargetBlock('STAKE')).not.toBeNull();
                 generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
-                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0, 3, 3);\n');
+                expect(generator.forBlock[runnerType](oldRunner)).toBe('Bot.runThreeReferenceOver(stake, 3, 63, 0, 0, 3, 3, 1);\n');
             } finally {
                 legacyWorkspace.dispose();
             }
         }
         if (runnerType === 'last_two_high_under_eight_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, count, barrier);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, count, barrier, take_profit, stop_loss, martingale);\n');
             generator.valueToCode = (_block, name) => name === 'STAKE' ? 'stake' : '';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runLastTwoHighUnderEight(stake, 2, 8, 0, 0, 1);\n');
         }
         if (runnerType === 'virtual_loss_over_run') {
             expect(runner.getInputTargetBlock('THRESHOLD_2_VALUE')?.type).toBe('variables_get');
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 1, 2, threshold_2_value, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+            expect(generator.forBlock[runnerType](runner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 1, 2, threshold_2_value, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1, martingale);\n");
             const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
             const oldRunnerXml = oldPurchase.querySelector('block[type="virtual_loss_over_run"]');
             oldRunnerXml.querySelector('value[name="THRESHOLD_2_VALUE"]').remove();
+            oldRunnerXml.querySelector('value[name="MARTINGALE"]').remove();
             oldRunnerXml.appendChild(Blockly.utils.xml.textToDom('<field name="THRESHOLD_2">2</field>'));
             oldRunnerXml.querySelector('field[name="ENABLE_OVER2"]').textContent = '0';
             for (const [name, value] of [['ENABLE_OVER1', '1'], ['THRESHOLD_1', '2'], ['PRIORITY', 'OVER1']]) {
@@ -189,7 +204,7 @@ it.each([
                 const oldRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
                 expect(oldRunner.getFieldValue('THRESHOLD_2')).toBe(2);
                 generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
-                expect(generator.forBlock[runnerType](oldRunner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 0, 2, 2, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1);\n");
+                expect(generator.forBlock[runnerType](oldRunner)).toBe("Bot.runVirtualLossOver(shared_stake, 1, stake_2, 1, 0, 0, 2, 2, virtual_duration, actual_duration, max_contracts, 'OVER2', take_profit, stop_loss, max_losses, max_trades, 'LIVE', 1, 1);\n");
             } finally {
                 warning.mockRestore();
                 legacyWorkspace.dispose();

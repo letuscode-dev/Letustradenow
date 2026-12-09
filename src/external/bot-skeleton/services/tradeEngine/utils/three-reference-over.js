@@ -11,7 +11,7 @@ const numberInRange = (value, label, min, max, integer = false) => {
     return number;
 };
 
-export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3 }) => {
+export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3, useMartingale = false }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Three Reference Over.');
     const recoveryDigit = numberInRange(recoveryBarrier, 'Recovery Over barrier (0–8)', 0, 8, true);
@@ -90,7 +90,7 @@ export const createThreeReferenceOverStrategy = ({ symbol, recoveryBarrier = 3, 
             const total = round(risk.totalProfit + outcome.profit);
             const totalLoss = Math.max(0, round(risk.totalLoss - outcome.profit));
             const stopReason = stopReasonFor(total);
-            const stake = !stopReason && totalLoss > 0 ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake;
+            const stake = useMartingale ? risk.stake : (!stopReason && totalLoss > 0 ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake);
             if (!Number.isFinite(total) || !Number.isFinite(totalLoss) || !Number.isFinite(stake) || stake <= 0) {
                 throw new Error('Invalid calculated profit or recovery stake.');
             }

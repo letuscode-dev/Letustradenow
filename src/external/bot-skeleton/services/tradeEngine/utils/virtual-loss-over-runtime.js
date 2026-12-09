@@ -19,6 +19,8 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
     const trackers = [...markets.values()].flatMap(market => market.trackers);
     const risk = { trackers, totalProfit: 0, actualTrades: 0, actualWins: 0, actualLosses: 0, consecutiveActualLosses: 0,
         stopped: false, stopReason: null };
+    const initialStake = config.useSharedStake ? config.sharedStake : config.stake2;
+    let nextStake = initialStake;
     const signals = [];
     const earlySettlements = new Map();
     let pending = 0;
@@ -109,10 +111,14 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         else { item.actualLosses += 1; risk.actualLosses += 1; risk.consecutiveActualLosses += 1; }
         const exit = outcome.exitTime == null || outcome.exitTime === '' ? null : Number(outcome.exitTime);
         resetTracker(item, Number.isInteger(exit) ? exit : market.lastEpoch);
-        const reason = config.stopLoss > 0 && total <= -config.stopLoss ? 'Stop loss reached'
+        let reason = config.stopLoss > 0 && total <= -config.stopLoss ? 'Stop loss reached'
             : config.takeProfit > 0 && total >= config.takeProfit ? 'Take profit reached'
                 : config.maxLosses > 0 && risk.consecutiveActualLosses >= config.maxLosses ? 'Maximum consecutive actual losses reached'
                     : config.maxTrades > 0 && submitted >= config.maxTrades && !pending && !tracker.active.size ? 'Maximum trades reached' : null;
+        if (!reason && config.martingale > 1) {
+            nextStake = outcome.result === 'won' ? initialStake : round(outcome.stake * config.martingale);
+            if (!Number.isFinite(nextStake) || nextStake <= 0) reason = 'Invalid calculated martingale stake';
+        }
         const notifyStop = reason ? markStopped(reason) : false;
         display();
         writeJournal({ type: 'settlement', ...outcome, totalProfit: total, marketTracker: item, statistics: risk });
@@ -120,7 +126,7 @@ export const createVirtualLossOverRuntime = ({ buy, refreshContract, journal, ro
         onChange();
     };
     const submit = (item, epoch, pipSize) => {
-        const stake = config.useSharedStake ? config.sharedStake : config.stake2;
+        const stake = config.martingale > 1 ? nextStake : initialStake;
         const signal = { tickIndex: ++signalId, barrier: item.barrier, symbol: item.symbol, contractType: 'DIGITOVER',
             duration: config.actualDuration, stake, timestamp: epoch, pipSize, status: 'submitted' };
         item.state = 'PURCHASING_CONTRACT';

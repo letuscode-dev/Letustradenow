@@ -5,6 +5,8 @@ const VARIABLES: [string, string][] = [
     ['high_digit_count', 'Consecutive digits over 7'],
     ['high_digit_barrier', 'Under barrier'],
     ['high_digit_duration', 'Duration in ticks'],
+    ['high_digit_take_profit', 'Take profit (0 disables)'], ['high_digit_stop_loss', 'Stop loss (0 disables)'],
+    ['high_digit_martingale', 'Martingale multiplier (1 disables)'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 
@@ -24,6 +26,7 @@ export const TWO_HIGH_DIGITS_UNDER_EIGHT_XML = `<xml xmlns="https://developers.g
         n => set('high_digit_count', num(2), n),
         n => set('high_digit_barrier', num(8), n),
         n => set('high_digit_duration', num(1), n),
+        n => set('high_digit_take_profit', num(0), n), n => set('high_digit_stop_loss', num(0), n), n => set('high_digit_martingale', num(1), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
       <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('high_digit_duration')}</value>
@@ -34,6 +37,8 @@ export const TWO_HIGH_DIGITS_UNDER_EIGHT_XML = `<xml xmlns="https://developers.g
     <value name="STAKE">${v('two_high_under_eight_stake')}</value>
     <value name="COUNT">${v('high_digit_count')}</value>
     <value name="BARRIER">${v('high_digit_barrier')}</value>
+    <value name="TAKE_PROFIT">${v('high_digit_take_profit')}</value><value name="STOP_LOSS">${v('high_digit_stop_loss')}</value>
+    <value name="MARTINGALE">${v('high_digit_martingale')}</value>
   </block></statement></block>
   <block type="after_purchase" id="two_high_under_eight_after" x="900" y="60"></block>
 </xml>`;

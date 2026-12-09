@@ -1,9 +1,11 @@
 import { createMirrorContractTracker, recordMirrorSettlement, registerMirrorPurchase } from './mirror-contract-tracker';
+import { applyTradingControls, normalizeTradingControls } from './trading-controls';
 
 /** Core runtime: transport supplies ordered live ticks, a direct buy, and settlement messages. */
 export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: writeJournal, round = value => value, onStop = () => {}, onChange = () => {}, onPurchase = () => {}, onContractUpdate = () => {}, strategy = null }) => {
     if (!strategy) throw new Error('A trading strategy is required.');
     const risk = strategy.createRisk(settings);
+    const controls = normalizeTradingControls(settings);
     const journal = event => writeJournal(strategy?.statistics ? { ...event, statistics: event.statistics ?? strategy.statistics(risk) } : event);
     const detector = strategy.createDetector();
     const tracker = createMirrorContractTracker();
@@ -53,7 +55,9 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             const outcome = settledOutcomes.get(key);
             settledOutcomes.delete(key);
             try {
+                const previousStake = Number(outcome.stake ?? outcome.signal?.stake ?? risk.stake);
                 strategy.applySettlement(risk, outcome, round);
+                applyTradingControls(risk, outcome, round, controls, previousStake);
                 strategy?.onSettlement?.(detector, risk, outcome);
                 emit({ type: 'settlement', ...outcome, inARow: risk.inARow, lossCount: risk.lossCount,
                     totalLoss: risk.totalLoss, totalProfit: risk.totalProfit, nextStake: risk.stake });

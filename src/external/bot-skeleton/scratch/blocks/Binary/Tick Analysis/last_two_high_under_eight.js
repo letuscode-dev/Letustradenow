@@ -8,11 +8,13 @@ window.Blockly.Blocks.last_two_high_under_eight_run = {
     },
     definition() {
         return {
-            message0: localize('run High Digits Under on all Volatility markets, fixed stake %1 consecutive digits over 7 %2 Under barrier %3'),
+            message0: localize('run High Digits Under on all Volatility markets, stake %1 consecutive digits over 7 %2 Under barrier %3 take profit %4 stop loss %5 martingale multiplier %6'),
             args0: [
                 { type: 'input_value', name: 'STAKE', check: 'Number' },
                 { type: 'input_value', name: 'COUNT', check: 'Number' },
                 { type: 'input_value', name: 'BARRIER', check: 'Number' },
+                { type: 'input_value', name: 'TAKE_PROFIT', check: 'Number' }, { type: 'input_value', name: 'STOP_LOSS', check: 'Number' },
+                { type: 'input_value', name: 'MARTINGALE', check: 'Number' },
             ],
             previousStatement: null,
             colour: window.Blockly.Colours.Special1.colour,
@@ -33,5 +35,6 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.last_two_high_under_eight
     const stake = generator.valueToCode(block, 'STAKE', generator.ORDER_NONE) || 'null';
     const count = generator.valueToCode(block, 'COUNT', generator.ORDER_NONE) || '2';
     const barrier = generator.valueToCode(block, 'BARRIER', generator.ORDER_NONE) || '8';
-    return `Bot.runLastTwoHighUnderEight(${stake}, ${count}, ${barrier});\n`;
+    const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
+    return `Bot.runLastTwoHighUnderEight(${stake}, ${count}, ${barrier}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '1')});\n`;
 };

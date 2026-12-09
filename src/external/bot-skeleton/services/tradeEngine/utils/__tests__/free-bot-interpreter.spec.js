@@ -26,13 +26,13 @@ jest.mock('../cliTools', () => ({ createScope: () => ({ stopped: false, observer
 jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 
 it.each([
-    ['runThirdTickAnchorDiffers', [1]],
-    ['runAnchorTransitionMatrix', [2, 1000]],
-    ['runAnchorTransitionMatrixLeast', [2, 250]],
-    ['runAnchorTransitionMatrixOver2', [2, 500]],
-    ['runLastTwoHighUnderEight', [1, 3, 8]],
-    ['runThreeReferenceOver', [1, 5, 50, 2, 3, 4, 6]],
-    ['runVirtualLossOver', [1, 0.5, 0.75, 0, 1, 1, 2, 3, 1, 2, 2, 'BOTH', 5, 4, 3, 10, 'VIRTUAL', 1]],
+    ['runThirdTickAnchorDiffers', [1, 10, 5, 2]],
+    ['runAnchorTransitionMatrix', [2, 1000, 10, 5, 2]],
+    ['runAnchorTransitionMatrixLeast', [2, 250, 10, 5, 2]],
+    ['runAnchorTransitionMatrixOver2', [2, 500, 10, 5, 2]],
+    ['runLastTwoHighUnderEight', [1, 3, 8, 10, 5, 2]],
+    ['runThreeReferenceOver', [1, 5, 50, 2, 3, 4, 6, 2]],
+    ['runVirtualLossOver', [1, 0.5, 0.75, 0, 1, 1, 2, 3, 1, 2, 2, 'BOTH', 5, 4, 3, 10, 'VIRTUAL', 1, 2]],
 ])('awaits the %s runner and passes its arguments through the interpreter', async (name, args) => {
     let finish;
     mockRunners[name].mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));

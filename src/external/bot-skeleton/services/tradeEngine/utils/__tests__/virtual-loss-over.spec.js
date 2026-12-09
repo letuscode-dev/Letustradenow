@@ -14,6 +14,37 @@ const createRuntime = (config = {}, buyOverride = null) => {
 };
 const feed = (runtime, digits, start = 100) => digits.forEach((digit, index) => runtime.tick(digit, start + index, true, symbol));
 
+it('applies configurable martingale to confirmed virtual-loss strategy contracts and resets after a win', async () => {
+    const { runtime, buy } = createRuntime({ threshold2: 1, martingale: 2 });
+    runtime.tick(0, 100, true, symbol);
+    await flush();
+    runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 101 });
+    runtime.tick(0, 102, true, symbol);
+    await flush();
+    runtime.settle({ contract_id: 2, status: 'won', profit: 0.2, sell_price: 2.2, exit_spot_time: 103 });
+    runtime.tick(0, 104, true, symbol);
+    expect(buy.mock.calls.map(([order]) => order.stake)).toEqual([1, 2, 1]);
+    await flush();
+    runtime.settle({ contract_id: 3, status: 'won', profit: 0.1, sell_price: 1.1, exit_spot_time: 105 });
+});
+
+it('stops new trades at the loss limit while tracking an already open contract', async () => {
+    const other = '1HZ10V';
+    const { runtime, buy, onStop } = createRuntime({ symbols: [symbol, other], threshold2: 1, maxContracts: 2, stopLoss: 1, martingale: 2 });
+    runtime.tick(0, 100, true, symbol);
+    runtime.tick(0, 100, true, other);
+    await flush();
+    expect(buy).toHaveBeenCalledTimes(2);
+    runtime.settle({ contract_id: 1, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 101 });
+    expect(onStop).toHaveBeenCalledWith('Stop loss reached');
+    runtime.tick(0, 102, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(runtime.tracker.active.size).toBe(1);
+    runtime.settle({ contract_id: 2, status: 'lost', profit: -1, sell_price: 0, exit_spot_time: 101 });
+    expect(runtime.tracker.active.size).toBe(0);
+    expect(runtime.risk.totalProfit).toBe(-2);
+});
+
 it('trades only Over 2 after the default four consecutive virtual losses', async () => {
     const { runtime, buy } = createRuntime();
     feed(runtime, [9, 2, 0, 1]);

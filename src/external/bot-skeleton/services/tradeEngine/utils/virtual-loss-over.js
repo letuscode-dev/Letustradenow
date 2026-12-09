@@ -1,5 +1,6 @@
 import { createVirtualLossOverRuntime } from './virtual-loss-over-runtime';
 import { formatTradeEventJournal } from './trade-event-journal';
+import { normalizeTradingControls } from './trading-controls';
 
 const number = (value, label, min, max, integer = false) => {
     if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) throw new Error(`${label} is invalid.`);
@@ -12,7 +13,7 @@ const flag = (value, label) => number(value, label, 0, 1, true) === 1;
 export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1, stake2 = 1, useSharedStake = 1,
     enableOver2 = 1, threshold2 = 4, virtualDuration = 1, actualDuration = 1,
     maxContracts = 1, takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0,
-    mode = 'LIVE', autoReconnect = 1 }) => {
+    mode = 'LIVE', autoReconnect = 1, martingale = 1 }) => {
     const selected = symbols === undefined ? [symbol] : symbols;
     if (!Array.isArray(selected) || !selected.length || selected.some(market => typeof market !== 'string' || !/^1HZ\d+V$/.test(market.trim()))) {
         throw new Error('Virtual Loss Over requires at least one 1-second Volatility market.');
@@ -34,6 +35,7 @@ export const createVirtualLossOverStrategy = ({ symbol, symbols, sharedStake = 1
         stopLoss: number(stopLoss, 'Stop loss', 0, Number.MAX_VALUE),
         maxLosses: number(maxLosses, 'Maximum consecutive actual losses', 0, Number.MAX_SAFE_INTEGER, true),
         maxTrades: number(maxTrades, 'Maximum trades per session', 0, Number.MAX_SAFE_INTEGER, true),
+        martingale: normalizeTradingControls({ martingale }).martingale,
     };
     if (!config.enableOver2) throw new Error('The Over 2 tracker must be enabled.');
     const counts = (stats, symbol, tracker) => (tracker ? [tracker] : stats?.trackers?.filter(item => item.symbol === symbol) || [])

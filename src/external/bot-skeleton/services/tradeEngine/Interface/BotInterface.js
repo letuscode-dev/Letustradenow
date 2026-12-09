@@ -287,6 +287,7 @@ import {
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
 import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
 import { requireTickDuration } from '../utils/tick-duration';
+import { normalizeTradingControls } from '../utils/trading-controls';
 import {
     createTieDigitState,
     evaluateTieDigit,
@@ -477,7 +478,7 @@ const getBotInterface = tradeEngine => {
         await session.finished;
     };
 
-    const runAnchorTransitionMatrix = async (stake, windowSize = 1000, successorMode = 'most') => {
+    const runAnchorTransitionMatrix = async (stake, windowSize = 1000, successorMode = 'most', takeProfit = 0, stopLoss = 0, martingale = 1) => {
         const options = tradeEngine.tradeOptions || {};
         const types = tradeEngine.options?.contractTypes;
         const over2 = successorMode === 'over2';
@@ -492,7 +493,8 @@ const getBotInterface = tradeEngine => {
         if (options.basis != null && options.basis !== 'stake') throw new Error('Anchor Transition Matrix requires stake as the trade basis.');
         const strategy = createAnchorTransitionMatrixStrategy({ symbol: options.symbol, windowSize, successorMode,
             duration: options.duration ?? 1, overBarrier: over2 ? (options.prediction ?? 2) : 2 });
-        return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] }, strategy,
+        const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
+        return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol], ...controls }, strategy,
             label: successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
                 : over2 ? 'Anchor Transition Matrix — Most Frequent Successor Over 2' : 'Anchor Transition Matrix', seedHistory: false });
     };
@@ -660,19 +662,20 @@ const getBotInterface = tradeEngine => {
             return tradeEngine.stop(...args);
         },
         purchase: contract_type => tradeEngine.purchase(contract_type),
-        runAnchorTransitionMatrix: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize),
-        runAnchorTransitionMatrixLeast: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize, 'least'),
-        runAnchorTransitionMatrixOver2: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize, 'over2'),
-        runThirdTickAnchorDiffers: async stake => {
+        runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
+        runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
+        runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale),
+        runThirdTickAnchorDiffers: async (stake, takeProfit = 0, stopLoss = 0, martingale = 1) => {
             const options = tradeEngine.tradeOptions || {};
             const symbol = options.symbol;
             if (!symbol) throw new Error('Select a market before starting Third Tick Anchor Differs.');
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Third Tick Anchor Differs requires a duration in ticks.');
             const strategy = createThirdTickAnchorDiffersStrategy({ symbol, duration: options.duration ?? 3 });
-            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [symbol] },
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [symbol], ...controls },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
-        runThreeReferenceOver: async (stake, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3) => {
+        runThreeReferenceOver: async (stake, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3, martingale = 1) => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;
             if (contractTypes != null && (!Array.isArray(contractTypes) || !contractTypes.includes('DIGITOVER') ||
@@ -685,14 +688,15 @@ const getBotInterface = tradeEngine => {
             if (options.basis != null && options.basis !== 'stake') {
                 throw new Error('Three Reference Over requires stake as the trade basis.');
             }
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             const strategy = createThreeReferenceOverStrategy({ symbol: options.symbol, recoveryBarrier, payoutPercent, takeProfit, stopLoss,
-                entryDuration: options.duration ?? entryDuration, recoveryDuration });
-            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] },
+                entryDuration: options.duration ?? entryDuration, recoveryDuration, useMartingale: controls.martingale > 1 });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol], ...controls },
                 strategy, label: 'Three Reference Over', seedHistory: false });
         },
         runVirtualLossOver: async (sharedStake, _stake1, stake2, useSharedStake = 1, _enableOver1, enableOver2 = 1,
             _threshold1, threshold2 = 4, virtualDuration = 1, actualDuration = 1, maxContracts = 1, _priority,
-            takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0, mode = 'LIVE', autoReconnect = 1) => {
+            takeProfit = 0, stopLoss = 0, maxLosses = 0, maxTrades = 0, mode = 'LIVE', autoReconnect = 1, martingale = 1) => {
             const options = tradeEngine.tradeOptions || {};
             const contractTypes = tradeEngine.options?.contractTypes;
             if (contractTypes != null && (!Array.isArray(contractTypes) || !contractTypes.includes('DIGITOVER') ||
@@ -719,11 +723,12 @@ const getBotInterface = tradeEngine => {
             if (!symbols.length) throw new Error('No active 1-second Volatility markets offering Digit Over were found.');
             const strategy = createVirtualLossOverStrategy({ symbols, sharedStake: options.amount ?? sharedStake,
                 stake2, useSharedStake, enableOver2, threshold2, virtualDuration,
-                actualDuration: options.duration ?? actualDuration, maxContracts, takeProfit, stopLoss, maxLosses, maxTrades, mode, autoReconnect });
+                actualDuration: options.duration ?? actualDuration, maxContracts, takeProfit, stopLoss, maxLosses, maxTrades, mode, autoReconnect, martingale });
             return runTickDigitBot({ settings: { symbols }, strategy, label: 'Virtual Loss Over', seedHistory: false });
         },
-        runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
+        runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8, takeProfit = 0, stopLoss = 0, martingale = 1) => {
             const settings = normalizeHighDigitsUnderSettings(count, barrier);
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             const options = tradeEngine.tradeOptions || {};
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('High Digits Under requires a duration in ticks.');
             const duration = requireTickDuration(options.duration ?? 1);
@@ -747,7 +752,7 @@ const getBotInterface = tradeEngine => {
                 throw new Error('The active account or connection changed while loading Volatility markets.');
             }
             const strategy = createLastTwoHighUnderEightStrategy({ symbols, ...settings, duration });
-            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols },
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols, ...controls },
                 strategy, label: 'High Digits Under', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {

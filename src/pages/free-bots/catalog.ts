@@ -7,19 +7,19 @@ import type { FreeBot } from './types';
 export const FREE_BOTS: FreeBot[] = [{
     id: 'anchor-transition-matrix',
     title: 'Anchor Transition Matrix — Most Frequent Successor Reversal',
-    description: 'When a digit is an anchor’s most frequent successor, trades Digit Differs on that anchor. Configure the market, stake, duration and Tick window before running.',
+    description: 'When a digit is an anchor’s most frequent successor, trades Digit Differs on that anchor. Configure market, stake, duration, tick window, take profit, stop loss and martingale before running.',
     tags: ['Digit Differs', 'Configurable duration', 'Configurable tick window'],
     xml: ANCHOR_TRANSITION_MATRIX_XML,
 }, {
     id: 'anchor-transition-matrix-least',
     title: 'Anchor Transition Matrix — Least Frequent Successor',
-    description: 'When a digit is an anchor’s least frequent successor, trades Digit Differs on that anchor. Configure the market, stake, duration and Tick window before running.',
+    description: 'When a digit is an anchor’s least frequent successor, trades Digit Differs on that anchor. Configure market, stake, duration, tick window, take profit, stop loss and martingale before running.',
     tags: ['Digit Differs', 'Configurable duration', 'Configurable tick window'],
     xml: ANCHOR_TRANSITION_MATRIX_LEAST_XML,
 }, {
     id: 'anchor-transition-matrix-over2',
     title: 'Anchor Transition Matrix — Most Frequent Successor Over 2',
-    description: 'Trades Digit Over when the current digit’s most frequent successor exceeds the configured prediction. Configure the market, stake, prediction, duration and Tick window before running.',
+    description: 'Trades Digit Over when the current digit’s most frequent successor exceeds the configured prediction. Configure market, stake, prediction, duration, tick window, take profit, stop loss and martingale before running.',
     tags: ['Digit Over', 'Configurable duration', 'Configurable tick window'],
     xml: ANCHOR_TRANSITION_MATRIX_OVER2_XML,
 }];
