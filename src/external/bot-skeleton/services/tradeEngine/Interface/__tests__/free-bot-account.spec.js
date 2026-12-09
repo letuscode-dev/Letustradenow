@@ -15,6 +15,21 @@ afterEach(() => {
     for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
 });
 
+it.each([100, 250, 500, 750, 1000])('passes the configured %i-tick window into the session', async windowSize => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
+    await bot.runAnchorTransitionMatrix(1, windowSize);
+    const options = createMirrorBotSession.mock.calls[0][0];
+    expect(options.settings).toEqual({ stake: 2, symbols: ['1HZ75V'] });
+    expect(options.strategy.initialHistoryTicks).toBe(windowSize);
+    const detector = options.strategy.createDetector();
+    for (let index = 0; index < windowSize + 1; index++) {
+        options.strategy.evaluate(detector, index % 10, {}, '1HZ75V', index + 1, false, true);
+    }
+    expect(detector.digits).toHaveLength(windowSize);
+});
+
 it('does not start another bot on an account while a stopped session still monitors its contract', async () => {
     api_base.api = { send: jest.fn() };
     let finish;

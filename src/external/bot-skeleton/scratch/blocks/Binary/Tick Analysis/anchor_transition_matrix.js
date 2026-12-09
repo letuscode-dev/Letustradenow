@@ -5,14 +5,14 @@ window.Blockly.Blocks.anchor_transition_matrix_run = {
     init() { this.jsonInit(this.definition()); this.setNextStatement(false); },
     definition() {
         return {
-            message0: localize('run Anchor Transition Matrix stake %1 history ticks %2'),
+            message0: localize('run Anchor Transition Matrix stake %1 tick window %2'),
             args0: [{ type: 'input_value', name: 'STAKE', check: 'Number' }, { type: 'input_value', name: 'WINDOW', check: 'Number' }],
             previousStatement: null,
             colour: window.Blockly.Colours.Special1.colour,
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades one-tick Differs against the most frequent successor in a rolling history window.'),
+            tooltip: localize('Trades one-tick Differs against the most frequent successor in a rolling window of 2 to 1,000 ticks. Set the window before starting the bot.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

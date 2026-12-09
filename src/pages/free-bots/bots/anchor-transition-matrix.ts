@@ -1,10 +1,10 @@
 import { blockHelpers } from './blocks';
 
-const variables: [string, string][] = [['anchor_matrix_stake', 'Stake'], ['anchor_matrix_window', 'History ticks']];
+const variables: [string, string][] = [['anchor_matrix_stake', 'Stake'], ['anchor_matrix_window', 'Tick window']];
 const { v, num, set } = blockHelpers(variables, 'unused');
 
 export const ANCHOR_TRANSITION_MATRIX_XML = `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
-  <variables><variable id="anchor_matrix_stake">Stake</variable><variable id="anchor_matrix_window">History ticks</variable></variables>
+  <variables><variable id="anchor_matrix_stake">Stake</variable><variable id="anchor_matrix_window">Tick window</variable></variables>
   <block type="trade_definition" id="anchor_matrix_trade" deletable="false" x="0" y="60">
     <statement name="TRADE_OPTIONS"><block type="trade_definition_market" deletable="false" movable="false">
       <field name="MARKET_LIST">synthetic_index</field><field name="SUBMARKET_LIST">random_index</field><field name="SYMBOL_LIST">1HZ75V</field>
