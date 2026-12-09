@@ -22,3 +22,18 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.anchor_transition_matrix_
     const generator = window.Blockly.JavaScript.javascriptGenerator;
     return `Bot.runAnchorTransitionMatrix(${generator.valueToCode(block, 'STAKE', generator.ORDER_NONE) || 'null'}, ${generator.valueToCode(block, 'WINDOW', generator.ORDER_NONE) || '1000'});\n`;
 };
+
+window.Blockly.Blocks.anchor_transition_matrix_least_run = {
+    ...window.Blockly.Blocks.anchor_transition_matrix_run,
+    definition() {
+        return {
+            ...window.Blockly.Blocks.anchor_transition_matrix_run.definition(),
+            message0: localize('run Anchor Transition Matrix least frequent successor stake %1 tick window %2'),
+            tooltip: localize('Trades one-tick Differs against the least frequent successor, including digits with zero occurrences, in a rolling window of 2 to 1,000 ticks.'),
+        };
+    },
+};
+window.Blockly.JavaScript.javascriptGenerator.forBlock.anchor_transition_matrix_least_run = block => {
+    const generator = window.Blockly.JavaScript.javascriptGenerator;
+    return `Bot.runAnchorTransitionMatrixLeast(${generator.valueToCode(block, 'STAKE', generator.ORDER_NONE) || 'null'}, ${generator.valueToCode(block, 'WINDOW', generator.ORDER_NONE) || '1000'});\n`;
+};

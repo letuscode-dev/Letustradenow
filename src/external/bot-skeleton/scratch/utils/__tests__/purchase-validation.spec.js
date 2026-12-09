@@ -73,6 +73,7 @@ it.each([
     ['Three Reference Over', 'three_reference_over_run'],
     ['High Digits Under', 'last_two_high_under_eight_run'],
     ['Virtual Loss Over', 'virtual_loss_over_run'],
+    ['Anchor Transition Matrix Least', 'anchor_transition_matrix_least_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'third_tick_anchor_differs_run'
@@ -81,10 +82,13 @@ it.each([
             ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
             : runnerType === 'last_two_high_under_eight_run'
                 ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
-                : require('../../../../../pages/free-bots/bots/virtual-loss-over').VIRTUAL_LOSS_OVER_XML;
+                : runnerType === 'anchor_transition_matrix_least_run'
+                    ? require('../../../../../pages/free-bots/bots/anchor-transition-matrix-least').ANCHOR_TRANSITION_MATRIX_LEAST_XML
+                    : require('../../../../../pages/free-bots/bots/virtual-loss-over').VIRTUAL_LOSS_OVER_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
+    const previousAnchorRunner = Blockly.Blocks.anchor_transition_matrix_run;
     const previousTrade = Blockly.Blocks.trade_definition;
     const previousOptions = Blockly.Blocks.trade_definition_tradeoptions;
     const workspace = new Blockly.Workspace();
@@ -101,6 +105,7 @@ it.each([
             if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else if (runnerType === 'anchor_transition_matrix_least_run') require('../../blocks/Binary/Tick Analysis/anchor_transition_matrix');
             else require('../../blocks/Binary/Tick Analysis/virtual_loss_over');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
@@ -110,6 +115,10 @@ it.each([
         Blockly.Xml.domToWorkspace(xml, workspace);
         const runner = workspace.getAllBlocks().find(block => block.type === runnerType);
         expect(runner.getParent()?.type).toBe('before_purchase');
+        if (runnerType === 'anchor_transition_matrix_least_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixLeast(stake, window);\n');
+        }
         if (runnerType === 'third_tick_anchor_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runThirdTickAnchorDiffers(stake);\n');
@@ -179,6 +188,10 @@ it.each([
         else delete Blockly.Blocks.before_purchase;
         if (previousRunner) Blockly.Blocks[runnerType] = previousRunner;
         else delete Blockly.Blocks[runnerType];
+        if (runnerType === 'anchor_transition_matrix_least_run') {
+            if (previousAnchorRunner) Blockly.Blocks.anchor_transition_matrix_run = previousAnchorRunner;
+            else delete Blockly.Blocks.anchor_transition_matrix_run;
+        }
         if (previousTrade) Blockly.Blocks.trade_definition = previousTrade;
         else delete Blockly.Blocks.trade_definition;
         if (previousOptions) Blockly.Blocks.trade_definition_tradeoptions = previousOptions;

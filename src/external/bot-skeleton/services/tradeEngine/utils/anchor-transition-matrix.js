@@ -1,11 +1,12 @@
 import { createMirrorRiskState } from './mirror-risk';
 import { formatTradeEventJournal } from './trade-event-journal';
 
-export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000, random = Math.random }) => {
+export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000, random = Math.random, successorMode = 'most' }) => {
     const size = Number(windowSize);
     if (!symbol || !Number.isInteger(size) || size < 2 || size > 1000) {
         throw new Error('Select a market and a history window between 2 and 1000 ticks.');
     }
+    if (!['most', 'least'].includes(successorMode)) throw new Error('Invalid successor selection mode.');
     const clear = state => {
         state.digits = [];
         state.matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
@@ -33,7 +34,8 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
             const row = state.matrix[digit];
             const max = Math.max(...row);
             if (!max) return null;
-            const tied = row.map((count, index) => count === max ? index : -1).filter(index => index >= 0);
+            const target = successorMode === 'least' ? Math.min(...row) : max;
+            const tied = row.map((count, index) => count === target ? index : -1).filter(index => index >= 0);
             return { tickIndex: ++state.signalId, anchor: digit, barrier: tied[Math.floor(random() * tied.length)], contractType: 'DIGITDIFF', duration: 1 };
         },
         reset: clear,
@@ -47,6 +49,7 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit }),
         formatPattern: signal => `Anchor ${signal.anchor} → Differs ${signal.barrier}`,
-        formatJournal: (event, currency) => formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Anchor Transition Matrix'),
+        formatJournal: (event, currency) => formatTradeEventJournal({ ...event, statistics: undefined }, currency,
+            successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor' : 'Anchor Transition Matrix'),
     };
 };
