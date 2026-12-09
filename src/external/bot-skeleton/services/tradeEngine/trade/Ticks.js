@@ -12,6 +12,22 @@ import * as constants from './state/constants';
 
 let tickListenerKey;
 
+// Cached tick objects are reused as the rolling history advances. Remember the
+// digit for each quote and precision so repeated analyses do not reformat it.
+const digitCache = new WeakMap();
+const cachedTickDigit = (tick, pipSize) => {
+    const isObject = typeof tick === 'object' && tick !== null;
+    const quote = Number(isObject ? tick.quote : tick);
+    if (!Number.isFinite(quote)) return NaN;
+    if (isObject) {
+        const cached = digitCache.get(tick);
+        if (cached && cached.quote === quote && cached.pipSize === pipSize) return cached.digit;
+    }
+    const digit = getLastDigit(quote.toFixed(pipSize));
+    if (isObject) digitCache.set(tick, { quote, pipSize, digit });
+    return digit;
+};
+
 export default Engine =>
     class Ticks extends Engine {
         async watchTicks(symbol) {
@@ -257,30 +273,17 @@ export default Engine =>
 
             const pip_size = this.getPipSize();
             return cached_ticks.map(tick => {
-                const quote = typeof tick === 'object' && tick !== null ? tick.quote : tick;
-                const numeric_quote = Number(quote);
                 const epoch = typeof tick === 'object' && tick !== null ? Number(tick.epoch) : NaN;
 
                 return {
                     epoch,
-                    digit: Number.isFinite(numeric_quote)
-                        ? getLastDigit(numeric_quote.toFixed(pip_size))
-                        : NaN,
+                    digit: cachedTickDigit(tick, pip_size),
                 };
             });
         }
         getLastDigitsFromList(ticks) {
-            const digits = ticks.map(tick => {
-                const quote = typeof tick === 'object' && tick !== null ? tick.quote : tick;
-                const numeric_quote = Number(quote);
-
-                if (!Number.isFinite(numeric_quote)) {
-                    return NaN;
-                }
-
-                return getLastDigit(numeric_quote.toFixed(this.getPipSize()));
-            });
-            return digits;
+            const pip_size = this.getPipSize();
+            return ticks.map(tick => cachedTickDigit(tick, pip_size));
         }
 
         /**

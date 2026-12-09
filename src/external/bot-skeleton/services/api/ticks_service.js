@@ -1,5 +1,5 @@
 /* eslint-disable no-confusing-arrow */
-import { Map } from 'immutable';
+import { Map as ImmutableMap } from 'immutable';
 import { getLast, historyToTicks } from '../../utils/binary-utils';
 import { observer as globalObserver } from '../../utils/observer';
 import { doUntilDone, getUUID } from '../tradeEngine/utils/helpers';
@@ -28,10 +28,9 @@ const updateTicks = (ticks, newTick) => {
         return ticks;
     }
     // Grow until the Deriv history cap so a short AlreadySubscribed buffer can recover.
-    if (ticks.length < 1000) {
-        return [...ticks, newTick];
-    }
-    return [...ticks.slice(1), newTick];
+    const updated = ticks.length < 1000 ? ticks.slice() : ticks.slice(1);
+    updated.push(newTick);
+    return updated;
 };
 
 /**
@@ -74,11 +73,11 @@ const getType = isCandle => (isCandle ? 'candles' : 'ticks');
 
 export default class TicksService {
     constructor() {
-        this.ticks = new Map();
-        this.candles = new Map();
-        this.tickListeners = new Map();
-        this.ohlcListeners = new Map();
-        this.subscriptions = new Map();
+        this.ticks = new ImmutableMap();
+        this.candles = new ImmutableMap();
+        this.tickListeners = new ImmutableMap();
+        this.ohlcListeners = new ImmutableMap();
+        this.subscriptions = new ImmutableMap();
         this.ticks_history_promise = null;
         this.active_symbols_promise = null;
         this.candles_promise = null;
@@ -210,7 +209,7 @@ export default class TicksService {
 
         Promise.all(subscription.map(id => doUntilDone(() => api_base.api.forget(id))));
 
-        this.subscriptions = new Map();
+        this.subscriptions = new ImmutableMap();
     }
 
     updateTicksAndCallListeners(symbol, ticks) {
