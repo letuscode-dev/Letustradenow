@@ -154,6 +154,17 @@ it.each([
         if (runnerType === 'frequency_group_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runFrequencyGroupDiffers(stake, window, take_profit, stop_loss, martingale, "1HZ75V");\n');
+            const legacyXml = Blockly.utils.xml.textToDom('<xml></xml>');
+            const legacyPurchase = purchase.cloneNode(true);
+            const legacyRunner = legacyPurchase.querySelector('block[type="frequency_group_differs_run"]');
+            legacyRunner.insertBefore(Blockly.utils.xml.textToDom('<value name="WINDOW"><block type="math_number"><field name="NUM">250</field></block></value>'), legacyRunner.querySelector('value[name="TAKE_PROFIT"]'));
+            legacyXml.appendChild(legacyPurchase);
+            const legacyWorkspace = new Blockly.Workspace();
+            try {
+                Blockly.Xml.domToWorkspace(legacyXml, legacyWorkspace);
+                const restoredRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
+                for (const name of ['WINDOW', 'TAKE_PROFIT', 'STOP_LOSS', 'MARTINGALE']) expect(restoredRunner.getInputTargetBlock(name)).not.toBeNull();
+            } finally { legacyWorkspace.dispose(); }
             const apiBase = isolatedApiBase;
             const previousSymbols = apiBase.active_symbols;
             try {

@@ -5,6 +5,7 @@ import { modifyContextMenu } from '../../../utils';
 const marketOptions = (...selected) => {
     const choices = new Map([
         ['1HZ75V', 'Volatility 75 (1s) Index'],
+        ['1HZ25V', 'Volatility 25 (1s) Index'],
         ['1HZ50V', 'Volatility 50 (1s) Index'],
     ]);
     if (Array.isArray(api_base.active_symbols)) api_base.active_symbols.forEach(item => {
@@ -18,13 +19,15 @@ const marketOptions = (...selected) => {
 window.Blockly.Blocks.frequency_group_differs_run = {
     init() {
         this.jsonInit(this.definition());
+        // Keep the old input for saved workspaces, but the new rule uses no history window.
+        if (this.workspace.rendered) this.getInput('WINDOW').setVisible(false);
         const market = this.getField('SIGNAL_MARKET');
         market.menuGenerator_ = () => marketOptions(this.savedSignalMarket, market.getValue());
         this.setNextStatement(false);
     },
     definition() {
         return {
-            message0: localize('run Digit Frequency Paired Index Differs stake %1 tick window %2 take profit %3 stop loss %4 martingale multiplier %5 Market A (signal) %6'),
+            message0: localize('run Cross-Market Same Digit Differs stake %1 legacy window %2 take profit %3 stop loss %4 martingale multiplier %5 Market A (signal) %6'),
             message1: localize('Market B (execution): select in Trade parameters'),
             args0: [{ type: 'input_value', name: 'STAKE', check: 'Number' }, { type: 'input_value', name: 'WINDOW', check: 'Number' },
                 { type: 'input_value', name: 'TAKE_PROFIT', check: 'Number' }, { type: 'input_value', name: 'STOP_LOSS', check: 'Number' },
@@ -35,7 +38,7 @@ window.Blockly.Blocks.frequency_group_differs_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Market A supplies the signal. Choose Market B for execution in Trade parameters. Pairs Market A’s five least frequent digits with Market B’s five most frequent digits by position. Ties use ascending digit order. Take profit and stop loss use session net profit; 0 disables a limit. A martingale multiplier of 1 disables martingale.'),
+            tooltip: localize('Each fresh digit on Market A triggers a Digit Differs trade on Market B using that same digit. Choose Market B in Trade parameters. Take profit and stop loss use session net profit; 0 disables a limit. A martingale multiplier of 1 disables martingale.'),
         };
     },
     mutationToDom() {

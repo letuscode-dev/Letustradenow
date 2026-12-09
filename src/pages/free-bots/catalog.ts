@@ -25,8 +25,8 @@ export const FREE_BOTS: FreeBot[] = [{
     xml: ANCHOR_TRANSITION_MATRIX_OVER2_XML,
 }, {
     id: 'frequency-group-differs',
-    title: 'Digit Frequency — Paired Index Differs',
-    description: 'Uses Market A’s five least frequent digits as signals and trades Differs on the paired digit from Market B’s five most frequent digits. Select Market A in the bot block and Market B in Trade parameters; ties are ordered by digit.',
-    tags: ['Digit Differs', 'Configurable duration', 'Configurable tick window'],
+    title: 'Cross-Market Same Digit Differs',
+    description: 'Each fresh digit on Market A triggers a Digit Differs trade on Market B against that same digit. Select Market A in the bot block and Market B in Trade parameters.',
+    tags: ['Digit Differs', 'Two configurable markets', 'Configurable duration'],
     xml: FREQUENCY_GROUP_DIFFERS_XML,
 }];

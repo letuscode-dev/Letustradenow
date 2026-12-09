@@ -23,7 +23,7 @@ it('starts the frequency-group bot with the selected market, duration, window, s
     await bot.runFrequencyGroupDiffers(1, 10, 15, 7, 2);
     const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
     expect(settings).toEqual({ stake: 2, symbols: ['1HZ75V', '1HZ25V'], takeProfit: 15, stopLoss: 7, martingale: 2 });
-    expect(strategy.initialHistoryTicks).toBe(10);
+    expect(strategy.initialHistoryTicks).toBeUndefined();
     const detector = strategy.createDetector();
     for (let digit = 0; digit < 10; digit++) {
         strategy.evaluate(detector, digit, {}, '1HZ75V', digit + 1, false, true);
@@ -31,7 +31,7 @@ it('starts the frequency-group bot with the selected market, duration, window, s
     }
     expect(strategy.evaluate(detector, 0, {}, '1HZ25V', 11, true, true)).toBeNull();
     expect(strategy.evaluate(detector, 0, {}, '1HZ75V', 11, true, true))
-        .toMatchObject({ trigger: 0, position: 1, barrier: 5, symbol: '1HZ25V', contractType: 'DIGITDIFF', duration: 3 });
+        .toMatchObject({ trigger: 0, barrier: 0, symbol: '1HZ25V', contractType: 'DIGITDIFF', duration: 3 });
 });
 
 it('rejects incompatible contract settings before starting the frequency-group bot', async () => {

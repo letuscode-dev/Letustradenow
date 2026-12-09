@@ -1,7 +1,7 @@
 import { blockHelpers } from './blocks';
 
-export const buildAnchorTransitionMatrixXml = (includeProbability = false) => {
-    const variables: [string, string][] = [['anchor_matrix_stake', 'Stake'], ['anchor_matrix_window', 'Tick window'], ['anchor_matrix_duration', 'Duration in ticks'],
+export const buildAnchorTransitionMatrixXml = (includeProbability = false, includeWindow = true) => {
+    const variables: [string, string][] = [['anchor_matrix_stake', 'Stake'], ...(includeWindow ? [['anchor_matrix_window', 'Tick window'] as [string, string]] : []), ['anchor_matrix_duration', 'Duration in ticks'],
         ['anchor_matrix_take_profit', 'Take profit (0 disables)'], ['anchor_matrix_stop_loss', 'Stop loss (0 disables)'],
         ['anchor_matrix_martingale', 'Martingale multiplier (1 disables)']];
     if (includeProbability) variables.push(['anchor_matrix_min_probability', 'Minimum Probability (%)']);
@@ -19,7 +19,7 @@ export const buildAnchorTransitionMatrixXml = (includeProbability = false) => {
       <next><block type="trade_definition_restartonerror" deletable="false" movable="false"><field name="RESTARTONERROR">FALSE</field></block></next>
       </block></next></block></next></block></next></block></next></block></statement>
     <statement name="INITIALIZATION">${chain([
-        n => set('anchor_matrix_stake', num(1), n), n => set('anchor_matrix_window', num(1000), n),
+        n => set('anchor_matrix_stake', num(1), n), n => includeWindow ? set('anchor_matrix_window', num(1000), n) : n,
         n => set('anchor_matrix_duration', num(1), n), n => set('anchor_matrix_take_profit', num(0), n),
         n => set('anchor_matrix_stop_loss', num(0), n), n => set('anchor_matrix_martingale', num(1), n),
         n => includeProbability ? set('anchor_matrix_min_probability', num(75), n) : n,
@@ -30,7 +30,7 @@ export const buildAnchorTransitionMatrixXml = (includeProbability = false) => {
     </block></statement>
   </block>
   <block type="before_purchase" id="anchor_matrix_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="anchor_transition_matrix_run">
-    <value name="STAKE">${v('anchor_matrix_stake')}</value><value name="WINDOW">${v('anchor_matrix_window')}</value>
+    <value name="STAKE">${v('anchor_matrix_stake')}</value>${includeWindow ? `<value name="WINDOW">${v('anchor_matrix_window')}</value>` : ''}
     <value name="TAKE_PROFIT">${v('anchor_matrix_take_profit')}</value><value name="STOP_LOSS">${v('anchor_matrix_stop_loss')}</value>
     <value name="MARTINGALE">${v('anchor_matrix_martingale')}</value>
     ${includeProbability ? `<value name="MIN_PROBABILITY">${v('anchor_matrix_min_probability')}</value>` : ''}

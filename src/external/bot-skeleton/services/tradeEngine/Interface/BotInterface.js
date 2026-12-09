@@ -670,15 +670,15 @@ const getBotInterface = tradeEngine => {
             const options = tradeEngine.tradeOptions || {};
             const types = tradeEngine.options?.contractTypes;
             if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) {
-                throw new Error('Digit Frequency Group Pairs requires Digit Differs.');
+                throw new Error('Cross-Market Same Digit Differs requires Digit Differs.');
             }
-            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Digit Frequency Group Pairs requires a duration in ticks.');
-            if (options.basis != null && options.basis !== 'stake') throw new Error('Digit Frequency Group Pairs requires stake as the trade basis.');
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Cross-Market Same Digit Differs requires a duration in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Cross-Market Same Digit Differs requires stake as the trade basis.');
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             const executionMarket = options.symbol;
-            const strategy = createFrequencyGroupDiffersStrategy({ signalMarket, executionMarket, windowSize, duration: options.duration ?? 1 });
+            const strategy = createFrequencyGroupDiffersStrategy({ signalMarket, executionMarket, duration: options.duration ?? 1 });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [...new Set([signalMarket.trim(), executionMarket.trim()])], ...controls }, strategy,
-                label: 'Digit Frequency — Paired Index Differs', seedHistory: false });
+                label: 'Cross-Market Same Digit Differs', seedHistory: false });
         },
         runThirdTickAnchorDiffers: async (stake, takeProfit = 0, stopLoss = 0, martingale = 1) => {
             const options = tradeEngine.tradeOptions || {};
