@@ -37,3 +37,18 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.anchor_transition_matrix_
     const generator = window.Blockly.JavaScript.javascriptGenerator;
     return `Bot.runAnchorTransitionMatrixLeast(${generator.valueToCode(block, 'STAKE', generator.ORDER_NONE) || 'null'}, ${generator.valueToCode(block, 'WINDOW', generator.ORDER_NONE) || '1000'});\n`;
 };
+
+window.Blockly.Blocks.anchor_transition_matrix_over2_run = {
+    ...window.Blockly.Blocks.anchor_transition_matrix_run,
+    definition() {
+        return {
+            ...window.Blockly.Blocks.anchor_transition_matrix_run.definition(),
+            message0: localize('run Anchor Transition Matrix most frequent successor Over 2 stake %1 tick window %2'),
+            tooltip: localize('When the current digit’s most frequent successor is 3 to 9, trade one-tick Over 2.'),
+        };
+    },
+};
+window.Blockly.JavaScript.javascriptGenerator.forBlock.anchor_transition_matrix_over2_run = block => {
+    const generator = window.Blockly.JavaScript.javascriptGenerator;
+    return `Bot.runAnchorTransitionMatrixOver2(${generator.valueToCode(block, 'STAKE', generator.ORDER_NONE) || 'null'}, ${generator.valueToCode(block, 'WINDOW', generator.ORDER_NONE) || '1000'});\n`;
+};

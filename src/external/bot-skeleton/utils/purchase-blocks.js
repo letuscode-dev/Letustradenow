@@ -7,6 +7,7 @@ export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'third_tick_anchor_differs_run',
     'anchor_transition_matrix_run',
     'anchor_transition_matrix_least_run',
+    'anchor_transition_matrix_over2_run',
     'three_reference_over_run',
     'virtual_loss_over_run',
     'last_two_high_under_eight_run',

@@ -170,7 +170,8 @@ const delayExecution = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ensureFreeBotBlocksRegistered = async block_string => {
     const imports = [];
 
-    if (block_string.includes('anchor_transition_matrix_run') || block_string.includes('anchor_transition_matrix_least_run')) {
+    if (block_string.includes('anchor_transition_matrix_run') || block_string.includes('anchor_transition_matrix_least_run') ||
+        block_string.includes('anchor_transition_matrix_over2_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/anchor_transition_matrix'));
     }
 

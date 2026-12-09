@@ -6,7 +6,7 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
     if (!symbol || !Number.isInteger(size) || size < 2 || size > 1000) {
         throw new Error('Select a market and a history window between 2 and 1000 ticks.');
     }
-    if (!['most', 'least'].includes(successorMode)) throw new Error('Invalid successor selection mode.');
+    if (!['most', 'least', 'over2'].includes(successorMode)) throw new Error('Invalid successor selection mode.');
     const clear = state => {
         state.digits = [];
         state.matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
@@ -31,6 +31,16 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
                 digits.shift();
             }
             if (digits.length < size) return null;
+            if (successorMode === 'over2') {
+                if (!executable || !available) return null;
+                const row = state.matrix[digit];
+                const maximum = Math.max(...row);
+                if (!maximum) return null;
+                const successors = row.flatMap((count, successor) => count === maximum ? [successor] : []);
+                const successor = successors[Math.floor(random() * successors.length)];
+                if (successor <= 2) return null;
+                return { tickIndex: ++state.signalId, anchor: digit, successor, barrier: 2, contractType: 'DIGITOVER', duration: 1 };
+            }
             if (successorMode === 'least') {
                 if (!executable || !available) return null;
                 let bestCount = null;
@@ -84,8 +94,11 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
             if (outcome.result === 'won') risk.wins += 1; else risk.losses += 1;
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit }),
-        formatPattern: signal => `Anchor ${signal.anchor} → Differs ${signal.barrier}`,
+        formatPattern: signal => successorMode === 'over2'
+            ? `Anchor ${signal.anchor} → successor ${signal.successor} → Over 2`
+            : `Anchor ${signal.anchor} → Differs ${signal.barrier}`,
         formatJournal: (event, currency) => formatTradeEventJournal({ ...event, statistics: undefined }, currency,
-            successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor' : 'Anchor Transition Matrix'),
+            successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
+                : successorMode === 'over2' ? 'Anchor Transition Matrix — Most Frequent Successor Over 2' : 'Anchor Transition Matrix'),
     };
 };

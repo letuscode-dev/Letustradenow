@@ -134,6 +134,7 @@ const Interpreter = () => {
         js_interpreter.setProperty(pseudo_bot_interface, 'runThirdTickAnchorDiffers', createAsync(js_interpreter, bot_interface.runThirdTickAnchorDiffers));
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrix', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrix));
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrixLeast', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrixLeast));
+        js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrixOver2', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrixOver2));
         js_interpreter.setProperty(pseudo_bot_interface, 'runThreeReferenceOver', createAsync(js_interpreter, bot_interface.runThreeReferenceOver));
         js_interpreter.setProperty(pseudo_bot_interface, 'runVirtualLossOver', createAsync(js_interpreter, bot_interface.runVirtualLossOver));
         js_interpreter.setProperty(pseudo_bot_interface, 'runLastTwoHighUnderEight', createAsync(js_interpreter, bot_interface.runLastTwoHighUnderEight));

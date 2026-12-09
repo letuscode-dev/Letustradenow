@@ -479,8 +479,11 @@ const getBotInterface = tradeEngine => {
     const runAnchorTransitionMatrix = async (stake, windowSize = 1000, successorMode = 'most') => {
         const options = tradeEngine.tradeOptions || {};
         const types = tradeEngine.options?.contractTypes;
-        if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) {
-            throw new Error('Anchor Transition Matrix requires Digit Differs.');
+        const over2 = successorMode === 'over2';
+        const requiredType = over2 ? 'DIGITOVER' : 'DIGITDIFF';
+        const allowedTypes = over2 ? ['DIGITOVER', 'DIGITUNDER'] : ['DIGITDIFF', 'DIGITMATCH'];
+        if (types != null && (!Array.isArray(types) || !types.includes(requiredType) || types.some(type => !allowedTypes.includes(type)))) {
+            throw new Error(`Anchor Transition Matrix requires Digit ${over2 ? 'Over' : 'Differs'}.`);
         }
         if ((options.duration_unit != null && options.duration_unit !== 't') || (options.duration != null && Number(options.duration) !== 1)) {
             throw new Error('Anchor Transition Matrix requires a duration of one tick.');
@@ -488,7 +491,8 @@ const getBotInterface = tradeEngine => {
         if (options.basis != null && options.basis !== 'stake') throw new Error('Anchor Transition Matrix requires stake as the trade basis.');
         const strategy = createAnchorTransitionMatrixStrategy({ symbol: options.symbol, windowSize, successorMode });
         return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] }, strategy,
-            label: successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor' : 'Anchor Transition Matrix', seedHistory: false });
+            label: successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
+                : over2 ? 'Anchor Transition Matrix — Most Frequent Successor Over 2' : 'Anchor Transition Matrix', seedHistory: false });
     };
 
     return {
@@ -656,6 +660,7 @@ const getBotInterface = tradeEngine => {
         purchase: contract_type => tradeEngine.purchase(contract_type),
         runAnchorTransitionMatrix: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize, 'least'),
+        runAnchorTransitionMatrixOver2: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize, 'over2'),
         runThirdTickAnchorDiffers: async stake => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             if (!symbol) throw new Error('Select a market before starting Third Tick Anchor Differs.');

@@ -15,6 +15,27 @@ afterEach(() => {
     for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
 });
 
+it.each([100, 250, 500, 750, 1000])('starts the Over 2 strategy with the configured %i-tick window and stake', async windowSize => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
+    await bot.runAnchorTransitionMatrixOver2(1, windowSize);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ stake: 2, symbols: ['1HZ75V'] });
+    expect(strategy.initialHistoryTicks).toBe(windowSize);
+    const detector = strategy.createDetector();
+    for (let i = 0; i < windowSize; i++) strategy.evaluate(detector, i % 2 ? 8 : 4, {}, '1HZ75V', i + 1, false, true);
+    expect(strategy.evaluate(detector, 4, {}, '1HZ75V', windowSize + 1, true, true))
+        .toMatchObject({ anchor: 4, successor: 8, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
+});
+
+it('rejects incompatible Over 2 contract settings', async () => {
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+        tradeOptions: { symbol: '1HZ75V' } });
+    await expect(bot.runAnchorTransitionMatrixOver2(1)).rejects.toThrow('requires Digit Over');
+});
+
 it.each([100, 250, 500, 750, 1000])('passes the configured %i-tick window into the session', async windowSize => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

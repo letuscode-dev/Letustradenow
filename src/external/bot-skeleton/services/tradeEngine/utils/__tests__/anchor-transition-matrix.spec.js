@@ -1,7 +1,7 @@
 import { createAnchorTransitionMatrixStrategy } from '../anchor-transition-matrix';
 import { createMirrorBotSession } from '../mirror-bot-session';
 
-it.each(['most', 'least'])('rejects gapped initial history and waits for a fresh complete live window: %s', async successorMode => {
+it.each(['most', 'least', 'over2'])('rejects gapped initial history and waits for a fresh complete live window: %s', async successorMode => {
     const listeners = new Set();
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'gap-ticks' },
         tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
@@ -31,7 +31,7 @@ it.each(['most', 'least'])('rejects gapped initial history and waits for a fresh
         expect(buys()).toHaveLength(0);
         emit(tick(103, 7));
         expect(buys()).toHaveLength(1);
-        expect(buys()[0].parameters).toMatchObject({ contract_type: 'DIGITDIFF', duration: 1, amount: 1 });
+        expect(buys()[0].parameters).toMatchObject({ contract_type: successorMode === 'over2' ? 'DIGITOVER' : 'DIGITDIFF', duration: 1, amount: 1 });
         await new Promise(resolve => setTimeout(resolve, 0));
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 90, status: 'won', profit: '0.09', sell_price: '1.09' } });
     } finally {
