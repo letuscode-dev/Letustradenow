@@ -1,4 +1,5 @@
 import { createTestSignalStrategy } from '../../../../../../test-utils/trade-signal-strategy';
+import { observer } from '../../../../utils/observer';
 import { createLastTwoHighUnderEightStrategy } from '../last-two-high-under-eight';
 import { createMirrorBotSession } from '../mirror-bot-session';
 import { createThreeReferenceOverStrategy } from '../three-reference-over';
@@ -37,6 +38,27 @@ const createApi = (initialTicks = {}, options = {}) => {
     };
     return { api, emit, tick, disconnect: () => { api.connection.readyState = 3; [...closeListeners].forEach(fn => fn()); } };
 };
+
+it('journals a confirmed custom-runtime purchase with its own contract description', async () => {
+    const symbol = '1HZ10V';
+    const description = 'Win payout if the last digit is strictly higher than 2 after 1 tick.';
+    const live = createApi({ [symbol]: [100, 9] }, { buy: request => ({ buy: {
+        contract_id: 33, transaction_id: 44, buy_price: request.price, longcode: description,
+    } }) });
+    const emit = jest.spyOn(observer, 'emit');
+    const strategy = createVirtualLossOverStrategy({ symbols: [symbol], threshold2: 2 });
+    const session = createMirrorBotSession({ getApi: () => live.api, getAccount: () => 'CR123', account: 'CR123',
+        currency: 'USD', settings: { symbols: [symbol] }, strategy, journal: jest.fn(), onStop: jest.fn(), round: value => value });
+    try {
+        await session.attach();
+        live.emit(live.tick(symbol, 101, 0));
+        live.emit(live.tick(symbol, 102, 1));
+        await flush();
+        expect(emit.mock.calls.filter(([name, data]) => name === 'ui.log.success' && data.log_type === 'purchase'))
+            .toEqual([['ui.log.success', { log_type: 'purchase', extra: { longcode: description, contract_id: 33, transaction_id: 44 } }]]);
+        live.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 33, status: 'won', profit: '0.1', sell_price: '1.1' } });
+    } finally { session.stop(); emit.mockRestore(); }
+});
 
 it('trades a ready Over 2 market while another market subscription is still pending', async () => {
     const symbols = ['1HZ75V', '1HZ10V'];

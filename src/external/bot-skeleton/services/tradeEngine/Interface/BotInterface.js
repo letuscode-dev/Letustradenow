@@ -3,6 +3,7 @@ import { isDemoAccount } from '@/utils/account-helpers';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { createTrackerState, evaluateAdaptiveDigitGap, releaseAdaptiveDigitGapActiveTrade } from '../utils/adaptive-digit-gap';
+import { createAnchorTransitionMatrixStrategy } from '../utils/anchor-transition-matrix';
 import {
     createAscendingRankNextState,
     evaluateAscendingRankNext,
@@ -284,9 +285,7 @@ import {
     resetStrategyVotingState,
 } from '../utils/strategy-voting-engine';
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
-import { createAnchorTransitionMatrixStrategy } from '../utils/anchor-transition-matrix';
 import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
-import { createVirtualLossOverStrategy } from '../utils/virtual-loss-over';
 import {
     createTieDigitState,
     evaluateTieDigit,
@@ -312,6 +311,7 @@ import {
     pickFirstTripleDigitMatch,
     resolveScanSymbols as resolveTripleDigitSymbols,
 } from '../utils/triple-digit-martingale';
+import { createVirtualLossOverStrategy } from '../utils/virtual-loss-over';
 import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import {
     applyWindowIndexDiffersResult,
@@ -447,6 +447,7 @@ const getBotInterface = tradeEngine => {
             getApi: () => api_base.api,
             getExistingSubscription: (symbol = '1HZ75V') => tradeEngine.$scope.ticksService?.subscriptions?.getIn?.(['tick', symbol]),
             getInitialTicks: (symbol = '1HZ75V') => seedHistory ? tradeEngine.$scope.ticksService?.getCachedTicks?.(symbol) || [] : [],
+            getMarketName: ltdMarketName,
             account, getAccount, getDemoStatus, currency, settings, strategy,
             round: value => getRoundedNumber(value, currency),
             journal: event => {

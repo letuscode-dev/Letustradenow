@@ -3,6 +3,7 @@ import { mirrorContractForDisplay } from './mirror-contract-display';
 import { createMirrorDerivStream } from './mirror-deriv-stream';
 import { createMirrorRuntime } from './mirror-runtime';
 import { attachMirrorStreams } from './mirror-subscription-pacing';
+import { logConfirmedPurchase } from './purchase-journal';
 
 const hasSettlement = contract => {
     const present = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
@@ -40,7 +41,7 @@ const ensureContractStream = (api, account, subscribe) => {
 };
 
 /** Connect the isolated mirror runtime to an authenticated Deriv session. */
-export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoStatus, currency, settings, journal, round, onStop, onCleanup = () => {}, onContract = () => {}, getExistingSubscription, getInitialTicks, strategy = null }) => {
+export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoStatus, currency, settings, journal, round, onStop, onCleanup = () => {}, onContract = () => {}, getExistingSubscription, getInitialTicks, getMarketName = symbol => symbol, strategy = null }) => {
     let ended = false;
     let cleaned = false;
     let attached = false;
@@ -130,6 +131,12 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
     const runtime = (strategy?.createRuntime || createMirrorRuntime)({ settings, journal, round, strategy, onChange: checkCleanup,
         onPurchase: (buy, signal) => {
             confirmedBuys.set(String(buy.contract_id), buy);
+            try {
+                const contractType = signal.contractType || 'DIGITDIFF';
+                logConfirmedPurchase(buy, { contractType, market: getMarketName(signal.symbol || '1HZ75V'),
+                    barrier: ['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? signal.barrier : undefined,
+                    duration: signal.duration || 1, durationUnit: 't' });
+            } catch (_) { /* Contract display and monitoring must continue. */ }
             onContract(mirrorContractForDisplay({ account, currency, buy, signal }));
         },
         onContractUpdate: (contract, signal) => {

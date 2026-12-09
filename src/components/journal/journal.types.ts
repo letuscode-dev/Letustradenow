@@ -6,7 +6,8 @@ type TExtraFilterMessage = {
 };
 type TExtraJournal = {
     longcode: string;
-    transaction_id: number;
+    transaction_id?: number | string;
+    contract_id?: number | string;
 };
 
 export type TDateItemProps = Record<'date' | 'time', string>;

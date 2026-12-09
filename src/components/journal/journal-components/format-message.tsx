@@ -15,7 +15,8 @@ const FormatMessage = ({ logType, className, extra }: TFormatMessageProps) => {
                 return localize('Resale of this contract is not offered.');
             }
             case LogTypes.PURCHASE: {
-                const { longcode, transaction_id } = extra;
+                const { longcode, contract_id, transaction_id } = extra;
+                const purchase_id = contract_id ?? transaction_id ?? localize('unavailable');
                 const purchase_description =
                     typeof longcode === 'string' && longcode.trim()
                         ? longcode.replace(/\s+/g, ' ').trim()
@@ -23,8 +24,8 @@ const FormatMessage = ({ logType, className, extra }: TFormatMessageProps) => {
 
                 return (
                     <Localize
-                        i18n_default_text='<0>Bought</0>: {{purchase_description}} (ID: {{transaction_id}})'
-                        values={{ purchase_description, transaction_id }}
+                        i18n_default_text='<0>Bought</0>: {{purchase_description}} (ID: {{purchase_id}})'
+                        values={{ purchase_description, purchase_id }}
                         components={[<Text key={0} size='xxs' styles={{ color: 'var(--status-info)' }} />]}
                         options={{ interpolation: { escapeValue: false } }}
                     />

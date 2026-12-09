@@ -46,6 +46,7 @@ export type TExtra = {
     sold_for?: string;
     longcode?: string;
     transaction_id?: string;
+    contract_id?: string | number;
     current_currency?: string;
 };
 
@@ -63,7 +64,7 @@ const getCurrentDateTimeLocale = () => {
 };
 
 export const getSuccessJournalMessage = (message: string, extra: TExtra) => {
-    const { profit, sold_for, longcode, transaction_id, current_currency } = extra;
+    const { profit, sold_for, longcode, contract_id, transaction_id, current_currency } = extra;
     switch (message) {
         case LogTypes.LOAD_BLOCK: {
             return localize('Blocks are loaded successfully');
@@ -77,9 +78,9 @@ export const getSuccessJournalMessage = (message: string, extra: TExtra) => {
                     ? longcode.replace(/\s+/g, ' ').trim()
                     : localize('Contract purchased');
 
-            return localize('Bought: {{purchase_description}} (ID: {{transaction_id}})', {
+            return localize('Bought: {{purchase_description}} (ID: {{purchase_id}})', {
                 purchase_description,
-                transaction_id,
+                purchase_id: contract_id ?? transaction_id ?? localize('unavailable'),
             });
         }
         case LogTypes.SELL: {

@@ -1,6 +1,7 @@
+import { createTestSignalStrategy } from '../../../../../../test-utils/trade-signal-strategy';
+import { observer } from '../../../../utils/observer';
 import { createMirrorBotSession as createSharedSession } from '../mirror-bot-session';
 import { createMirrorDerivStream } from '../mirror-deriv-stream';
-import { createTestSignalStrategy } from '../../../../../../test-utils/trade-signal-strategy';
 
 const createMirrorBotSession = options => createSharedSession({ strategy: createTestSignalStrategy(), ...options });
 
@@ -10,6 +11,32 @@ jest.mock('../mirror-deriv-stream', () => ({
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('mirror Deriv session', () => {
+    it('journals each confirmed purchase with the broker description and contract ID only once', async () => {
+        const stream = { attach: jest.fn().mockResolvedValue(), detach: jest.fn() };
+        createMirrorDerivStream.mockReturnValue(stream);
+        const emit = jest.spyOn(observer, 'emit');
+        const description = 'Win payout if the last digit differs from 4 after 1 tick.';
+        const api = { send: jest.fn(async body => body.buy
+            ? { buy: { contract_id: 11, transaction_id: 22, buy_price: 5, longcode: description } }
+            : { proposal_open_contract: { contract_id: 11, status: 'open' } }) };
+        const session = createMirrorBotSession({ getApi: () => api, account: 'A', getAccount: () => 'A',
+            currency: 'USD', settings: {}, journal: jest.fn(), round: x => x, onStop: jest.fn() });
+        try {
+            await session.attach();
+            [7, 4, 7].forEach((digit, index) => session.runtime.tick(digit, index));
+            await flush();
+            const messages = () => emit.mock.calls.filter(([name, data]) => name === 'ui.log.success' && data.log_type === 'purchase');
+            expect(messages()).toEqual([['ui.log.success', { log_type: 'purchase', extra: {
+                longcode: description, contract_id: 11, transaction_id: 22,
+            } }]]);
+            session.runtime.settle({ contract_id: 11, status: 'won', sell_price: 5.48, profit: 0.48 });
+            expect(messages()).toHaveLength(1);
+        } finally {
+            session.stop();
+            emit.mockRestore();
+        }
+    });
+
     it('submits direct one-tick differs buys and tracks the confirmed contract', async () => {
         const stream = { attach: jest.fn().mockResolvedValue(), detach: jest.fn() };
         createMirrorDerivStream.mockReturnValue(stream);

@@ -1,12 +1,11 @@
 import { getLocalizedErrorMessage } from '@/constants/backend-error-messages';
-import { LogTypes } from '../../../constants/messages';
 import { createError } from '../../../utils/error';
 import { api_base } from '../../api/api-base';
 import {
     openAdaptiveDigitGapActiveTrade,
     releaseAdaptiveDigitGapActiveTrade,
 } from '../utils/adaptive-digit-gap';
-import { contractStatus, info, log } from '../utils/broadcast';
+import { contractStatus, info } from '../utils/broadcast';
 import {
     openConditionalEvenOddActiveTrade,
     releaseConditionalEvenOddActiveTrade,
@@ -32,6 +31,7 @@ import {
     openLongAbsenceReturnActiveTrade,
     releaseLongAbsenceReturnActiveTrade,
 } from '../utils/long-absence-return-differs';
+import { getPurchaseMarketName, logConfirmedPurchase } from '../utils/purchase-journal';
 import {
     createRiseFallHedgeState,
     dayKey,
@@ -109,7 +109,7 @@ const selectOverrideContractConfig = (contract_type, contracts = []) => {
 
 export default Engine =>
     class Purchase extends Engine {
-        handlePurchaseSuccess(response, contract_type) {
+        handlePurchaseSuccess(response, contract_type, details = {}) {
             // Don't unnecessarily send a forget request for a purchased contract.
             const { buy } = response;
 
@@ -134,10 +134,11 @@ export default Engine =>
             }
 
             delayIndex = 0;
-            log(LogTypes.PURCHASE, {
-                longcode: buy.longcode,
-                transaction_id: buy.transaction_id,
-            });
+            const parameters = details.parameters || {};
+            const symbol = parameters.underlying_symbol || details.symbol;
+            const market = getPurchaseMarketName(symbol, api_base.active_symbols);
+            logConfirmedPurchase(buy, { contractType: contract_type, market, longcode: details.longcode,
+                barrier: parameters.barrier, duration: parameters.duration, durationUnit: parameters.duration_unit });
             info({
                 accountID: this.accountInfo.loginid,
                 totalRuns: this.updateAndReturnTotalRuns(),
@@ -220,7 +221,7 @@ export default Engine =>
 
             if (!this.options.timeMachineEnabled) {
                 return doUntilDone(action)
-                    .then(response => this.handlePurchaseSuccess(response, contract_type))
+                    .then(response => this.handlePurchaseSuccess(response, contract_type, { parameters: trade_option.parameters }))
                     .catch(error => this.resetPurchaseAttemptOnError(error));
             }
 
@@ -242,7 +243,7 @@ export default Engine =>
                 ['PriceMoved', 'InvalidContractProposal'],
                 delayIndex++
             )
-                .then(response => this.handlePurchaseSuccess(response, contract_type))
+                .then(response => this.handlePurchaseSuccess(response, contract_type, { parameters: trade_option.parameters }))
                 .catch(error => this.resetPurchaseAttemptOnError(error));
         }
 
@@ -280,6 +281,7 @@ export default Engine =>
                         data: this.tradeOptions.amount,
                     });
 
+                    let proposalLongcode;
                     const action = () =>
                         api_base.api.send(proposal_request).then(proposal_response => {
                             if (proposal_response?.error) {
@@ -290,6 +292,7 @@ export default Engine =>
                             if (!proposal?.id) {
                                 throw proposal_response || new Error('InvalidContractProposal');
                             }
+                            proposalLongcode = proposal.longcode;
 
                             const price = toBuyPrice(
                                 proposal.ask_price,
@@ -311,7 +314,7 @@ export default Engine =>
                         });
 
                     return doUntilDone(action)
-                        .then(response => this.handlePurchaseSuccess(response, contract_type))
+                        .then(response => this.handlePurchaseSuccess(response, contract_type, { parameters: proposal_request, longcode: proposalLongcode }))
                         .catch(error => this.resetPurchaseAttemptOnError(error));
                 });
         }
@@ -334,6 +337,7 @@ export default Engine =>
                 }
 
                 const { id, askPrice } = proposal;
+                const purchaseSymbol = this.tradeOptions?.symbol;
                 const price = toBuyPrice(askPrice, this.tradeOptions?.amount);
 
                 if (price === undefined) {
@@ -354,7 +358,7 @@ export default Engine =>
 
                 if (!this.options.timeMachineEnabled) {
                     return doUntilDone(action)
-                        .then(response => this.handlePurchaseSuccess(response, contract_type))
+                        .then(response => this.handlePurchaseSuccess(response, contract_type, { symbol: purchaseSymbol, longcode: proposal.longcode }))
                         .catch(error => this.resetPurchaseAttemptOnError(error));
                 }
 
@@ -380,7 +384,7 @@ export default Engine =>
                     ['PriceMoved', 'InvalidContractProposal'],
                     delayIndex++
                 )
-                    .then(response => this.handlePurchaseSuccess(response, contract_type))
+                    .then(response => this.handlePurchaseSuccess(response, contract_type, { symbol: purchaseSymbol, longcode: proposal.longcode }))
                     .catch(error => this.resetPurchaseAttemptOnError(error));
             }
 
@@ -473,6 +477,8 @@ export default Engine =>
                         stake: Number(response.buy.buy_price ?? stake),
                         quoted_payout: Number(response.buy.payout ?? hedge.fall.quoted_payout),
                     });
+                    const market = getPurchaseMarketName(hedge.symbol, api_base.active_symbols);
+                    logConfirmedPurchase(response.buy, { contractType: FALL, market, longcode: fall_proposal.longcode });
                     return true;
                 })
                 .catch(error => {

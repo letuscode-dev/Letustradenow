@@ -53,6 +53,7 @@ export default Engine =>
                 id: to_buy.id,
                 // New Deriv proposal payloads may return ask_price as a string.
                 askPrice: toBuyPrice(to_buy.ask_price, to_buy.display_value),
+                longcode: to_buy.longcode,
             };
         }
 
