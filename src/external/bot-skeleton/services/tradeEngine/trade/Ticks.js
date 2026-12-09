@@ -302,13 +302,11 @@ export default Engine =>
             const pip_size = Number.isFinite(Number(pip_raw)) ? Number(pip_raw) : null;
 
             return ticks.map(tick => {
+                if (pip_size !== null) return cachedTickDigit(tick, pip_size);
                 const quote = typeof tick === 'object' && tick !== null ? tick.quote : tick;
                 const numeric_quote = Number(quote);
                 if (!Number.isFinite(numeric_quote)) {
                     return NaN;
-                }
-                if (pip_size !== null) {
-                    return getLastDigit(numeric_quote.toFixed(pip_size));
                 }
                 return getLastDigit(String(numeric_quote));
             });
@@ -338,8 +336,7 @@ export default Engine =>
             }
 
             const refreshed = ticks_service.getCachedTicks(symbol) || ticks || [];
-            const digits = this.getLastDigitsFromListForSymbol(refreshed, symbol);
-            return digits.length > required ? digits.slice(-required) : digits;
+            return this.getLastDigitsFromListForSymbol(Array.isArray(refreshed) && refreshed.length > required ? refreshed.slice(-required) : refreshed, symbol);
         }
 
         /**
@@ -354,8 +351,7 @@ export default Engine =>
             }
             const required = Math.max(1, Math.min(1000, Math.floor(Number(count)) || 5));
             const ticks = this.$scope.ticksService.getCachedTicks(symbol) || [];
-            const digits = this.getLastDigitsFromListForSymbol(ticks, symbol);
-            return digits.length > required ? digits.slice(-required) : digits;
+            return this.getLastDigitsFromListForSymbol(Array.isArray(ticks) && ticks.length > required ? ticks.slice(-required) : ticks, symbol);
         }
 
         /**
@@ -383,8 +379,7 @@ export default Engine =>
             }
 
             const refreshed = ticks_service.getCachedTicks(symbol) || ticks || [];
-            const digits = this.getLastDigitsFromListForSymbol(refreshed, symbol);
-            return digits.length > required ? digits.slice(-required) : digits;
+            return this.getLastDigitsFromListForSymbol(Array.isArray(refreshed) && refreshed.length > required ? refreshed.slice(-required) : refreshed, symbol);
         }
 
         /**

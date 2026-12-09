@@ -141,6 +141,33 @@ it.each([4, 100, 1000])('matches an independent rolling-matrix least-successor c
     }
 });
 
+it.each([4, 100, 1000])('matches an independent most-successor calculation through rolling ticks for window %i', size => {
+    const rule = createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize: size, successorMode: 'most', random: () => 0.999 });
+    const state = rule.createDetector();
+    const digits = [];
+    let seed = 8917;
+    for (let i = 0; i < 1300; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const digit = (seed >>> 16) % 10;
+        const executable = i % 3 !== 0, available = i % 5 !== 0;
+        const signal = rule.evaluate(state, digit, {}, '1HZ25V', i + 1, executable, available);
+        digits.push(digit);
+        if (digits.length > size) digits.shift();
+        const matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
+        for (let j = 1; j < digits.length; j++) matrix[digits[j - 1]][digits[j]]++;
+        expect(state.matrix).toEqual(matrix);
+        const candidates = matrix.map((row, anchor) => ({ anchor, count: row[digit], total: row.reduce((a, b) => a + b, 0), max: Math.max(...row) }))
+            .filter(candidate => candidate.count > 0 && candidate.count === candidate.max);
+        candidates.sort((a, b) => b.count * a.total - a.count * b.total || a.anchor - b.anchor);
+        if (digits.length < size || !executable || !available || !candidates.length) expect(signal).toBeNull();
+        else {
+            const best = candidates[0];
+            const tied = candidates.filter(item => item.count * best.total === best.count * item.total);
+            expect(signal).toMatchObject({ anchor: tied[tied.length - 1].anchor, barrier: tied[tied.length - 1].anchor, trigger: digit });
+        }
+    }
+});
+
 it('loads least-successor history and uses the configured duration through settlement', async () => {
     const listeners = new Set();
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'least-ticks' },

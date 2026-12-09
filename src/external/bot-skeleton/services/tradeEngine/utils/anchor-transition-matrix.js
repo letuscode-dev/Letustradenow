@@ -45,55 +45,50 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
                 digits.shift();
             }
             if (digits.length < size) return null;
+            if (!executable || !available) return null;
             if (successorMode === 'over2') {
-                if (!executable || !available) return null;
                 const row = state.matrix[digit];
-                const total = row.reduce((sum, count) => sum + count, 0);
+                let total = 0;
+                let over = 0;
+                for (let successor = 0; successor < 10; successor++) {
+                    const count = row[successor];
+                    total += count;
+                    if (successor > overDigit) over += count;
+                }
                 if (!total) return null;
-                const over = row.slice(overDigit + 1).reduce((sum, count) => sum + count, 0);
                 const probability = 100 * over / total;
                 if (probability < minimumPercent) return null;
                 return { tickIndex: ++state.signalId, anchor: digit, probability, barrier: overDigit, contractType: 'DIGITOVER', duration: contractDuration };
             }
-            if (successorMode === 'least') {
-                if (!executable || !available) return null;
-                let bestCount = null;
-                let bestTotal = 1;
-                let anchors = [];
-                state.matrix.forEach((row, anchor) => {
-                    const total = row.reduce((sum, value) => sum + value, 0);
-                    const count = row[digit];
-                    if (!total || count !== Math.min(...row)) return;
-                    const comparison = bestCount === null ? -1 : count * bestTotal - bestCount * total;
-                    if (comparison < 0) {
-                        bestCount = count;
-                        bestTotal = total;
-                        anchors = [anchor];
-                    } else if (comparison === 0) {
-                        anchors.push(anchor);
-                    }
-                });
-                if (!anchors.length) return null;
-                const anchor = anchors[Math.floor(random() * anchors.length)];
-                return { tickIndex: ++state.signalId, anchor, trigger: digit, barrier: anchor, contractType: 'DIGITDIFF', duration: contractDuration };
-            }
-            if (!executable || !available) return null;
-            let bestCount = 0;
+            const least = successorMode === 'least';
+            let bestCount = null;
             let bestTotal = 1;
-            let anchors = [];
-            state.matrix.forEach((row, anchor) => {
+            const anchors = [];
+            for (let anchor = 0; anchor < 10; anchor++) {
+                const row = state.matrix[anchor];
                 const count = row[digit];
-                if (!count || count !== Math.max(...row)) return;
-                const total = row.reduce((sum, value) => sum + value, 0);
-                const comparison = count * bestTotal - bestCount * total;
-                if (comparison > 0) {
+                if (!least && !count) continue;
+                let total = 0;
+                let matches = true;
+                for (let successor = 0; successor < 10; successor++) {
+                    const value = row[successor];
+                    if (least ? value < count : value > count) {
+                        matches = false;
+                        break;
+                    }
+                    total += value;
+                }
+                if (!matches || !total) continue;
+                const comparison = bestCount === null ? (least ? -1 : 1) : count * bestTotal - bestCount * total;
+                if (least ? comparison < 0 : comparison > 0) {
                     bestCount = count;
                     bestTotal = total;
-                    anchors = [anchor];
+                    anchors.length = 0;
+                    anchors.push(anchor);
                 } else if (comparison === 0) {
                     anchors.push(anchor);
                 }
-            });
+            }
             if (!anchors.length) return null;
             const anchor = anchors[Math.floor(random() * anchors.length)];
             return { tickIndex: ++state.signalId, anchor, trigger: digit, barrier: anchor, contractType: 'DIGITDIFF', duration: contractDuration };

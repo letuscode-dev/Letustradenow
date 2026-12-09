@@ -36,3 +36,38 @@ it('preserves digit extraction for non-object and invalid quotes', () => {
     expect(engine.getLastDigitsFromList([1.23, '4.56', { quote: 'invalid' }, undefined]))
         .toEqual([3, 6, NaN, NaN]);
 });
+
+it('formats only the requested market tail, reusing unchanged ticks and respecting precision changes', async () => {
+    const quotes = Array.from({ length: 100 }, (_, index) => ({ quote: 100 + index / 100 }));
+    const Engine = Ticks(class {});
+    const engine = new Engine();
+    engine.$scope = { ticksService: { pipSizes: { R_25: 2 }, getCachedTicks: () => quotes } };
+    const format = jest.spyOn(Number.prototype, 'toFixed');
+    try {
+        expect(engine.getCachedDigitsForSymbol('R_25', 3)).toEqual([7, 8, 9]);
+        expect(format).toHaveBeenCalledTimes(3);
+        expect(await engine.getDigitsForSymbol('R_25', 3)).toEqual([7, 8, 9]);
+        expect(await engine.ensureDigitsForSymbol('R_25', 3)).toEqual([7, 8, 9]);
+        expect(format).toHaveBeenCalledTimes(3);
+        quotes[99].quote = 100.31;
+        expect(engine.getCachedDigitsForSymbol('R_25', 3)).toEqual([7, 8, 1]);
+        expect(format).toHaveBeenCalledTimes(4);
+        engine.$scope.ticksService.pipSizes.R_25 = 1;
+        expect(engine.getCachedDigitsForSymbol('R_25', 3)).toEqual([0, 0, 3]);
+        expect(format).toHaveBeenCalledTimes(7);
+    } finally { format.mockRestore(); }
+});
+
+it('preserves unknown-precision and short-history behavior for market scans', async () => {
+    const ticks = [{ quote: 1.21 }, { quote: 1.32 }, { quote: 1.43 }];
+    const Engine = Ticks(class {});
+    const engine = new Engine();
+    const requestFreshTicks = jest.fn().mockResolvedValue(ticks);
+    const requestHistoryFill = jest.fn().mockResolvedValue(ticks);
+    engine.$scope = { ticksService: { pipSizes: {}, getCachedTicks: () => ticks, requestFreshTicks, requestHistoryFill } };
+    expect(engine.getCachedDigitsForSymbol('OTHER', 2)).toEqual([2, 3]);
+    expect(await engine.getDigitsForSymbol('OTHER', 5)).toEqual([1, 2, 3]);
+    expect(await engine.ensureDigitsForSymbol('OTHER', 5)).toEqual([1, 2, 3]);
+    expect(requestFreshTicks).toHaveBeenCalledWith('OTHER', 5, 5000);
+    expect(requestHistoryFill).toHaveBeenCalledWith('OTHER', 5);
+});
