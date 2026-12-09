@@ -76,6 +76,7 @@ it.each([
     ['Anchor Transition Matrix Most', 'anchor_transition_matrix_run'],
     ['Anchor Transition Matrix Least', 'anchor_transition_matrix_least_run'],
     ['Anchor Transition Matrix Over 2', 'anchor_transition_matrix_over2_run'],
+    ['Digit Frequency Group Pairs', 'frequency_group_differs_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'third_tick_anchor_differs_run'
@@ -84,6 +85,8 @@ it.each([
             ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
             : runnerType === 'last_two_high_under_eight_run'
                 ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
+                : runnerType === 'frequency_group_differs_run'
+                    ? require('../../../../../pages/free-bots/bots/frequency-group-differs').FREQUENCY_GROUP_DIFFERS_XML
                 : runnerType === 'anchor_transition_matrix_over2_run'
                     ? require('../../../../../pages/free-bots/bots/anchor-transition-matrix-over2').ANCHOR_TRANSITION_MATRIX_OVER2_XML
                 : runnerType === 'anchor_transition_matrix_least_run'
@@ -113,6 +116,7 @@ it.each([
             if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else if (runnerType === 'frequency_group_differs_run') require('../../blocks/Binary/Tick Analysis/frequency_group_differs');
             else if (['anchor_transition_matrix_run', 'anchor_transition_matrix_least_run', 'anchor_transition_matrix_over2_run'].includes(runnerType)) require('../../blocks/Binary/Tick Analysis/anchor_transition_matrix');
             else require('../../blocks/Binary/Tick Analysis/virtual_loss_over');
         });
@@ -124,7 +128,7 @@ it.each([
         const runner = workspace.getAllBlocks().find(block => block.type === runnerType);
         expect(runner.getParent()?.type).toBe('before_purchase');
         if (['anchor_transition_matrix_run', 'anchor_transition_matrix_least_run', 'anchor_transition_matrix_over2_run',
-            'third_tick_anchor_differs_run', 'last_two_high_under_eight_run'].includes(runnerType)) {
+            'third_tick_anchor_differs_run', 'last_two_high_under_eight_run', 'frequency_group_differs_run'].includes(runnerType)) {
             const oldXml = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
             ['TAKE_PROFIT', 'STOP_LOSS', 'MARTINGALE', 'MIN_PROBABILITY'].forEach(name => oldPurchase.querySelector(`block[type="${runnerType}"] > value[name="${name}"]`)?.remove());
@@ -141,6 +145,10 @@ it.each([
         if (runnerType === 'anchor_transition_matrix_over2_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixOver2(stake, window, take_profit, stop_loss, martingale, min_probability);\n');
+        }
+        if (runnerType === 'frequency_group_differs_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runFrequencyGroupDiffers(stake, window, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'anchor_transition_matrix_least_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

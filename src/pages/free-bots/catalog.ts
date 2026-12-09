@@ -1,6 +1,7 @@
 import { ANCHOR_TRANSITION_MATRIX_XML } from './bots/anchor-transition-matrix';
 import { ANCHOR_TRANSITION_MATRIX_LEAST_XML } from './bots/anchor-transition-matrix-least';
 import { ANCHOR_TRANSITION_MATRIX_OVER2_XML } from './bots/anchor-transition-matrix-over2';
+import { FREQUENCY_GROUP_DIFFERS_XML } from './bots/frequency-group-differs';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
@@ -22,4 +23,10 @@ export const FREE_BOTS: FreeBot[] = [{
     description: 'Trades Digit Over when the percentage of observed successors above the configured prediction meets the minimum probability. Configure market, stake, prediction, duration, tick window, minimum probability, take profit, stop loss and martingale before running.',
     tags: ['Digit Over', 'Configurable duration', 'Configurable tick window'],
     xml: ANCHOR_TRANSITION_MATRIX_OVER2_XML,
+}, {
+    id: 'frequency-group-differs',
+    title: 'Digit Frequency Group Pairs — Differs',
+    description: 'Ranks the rolling digit frequencies, pairs the lower five with the upper five by position, and trades Differs when a lower-group digit arrives. Equal frequencies are ordered by digit.',
+    tags: ['Digit Differs', 'Configurable duration', 'Configurable tick window'],
+    xml: FREQUENCY_GROUP_DIFFERS_XML,
 }];

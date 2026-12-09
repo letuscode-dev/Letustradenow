@@ -15,6 +15,27 @@ afterEach(() => {
     for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
 });
 
+it('starts the frequency-group bot with the selected market, duration, window, stake and risk controls', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+        tradeOptions: { symbol: '1HZ25V', amount: 2, duration: 3, duration_unit: 't', basis: 'stake' } });
+    await bot.runFrequencyGroupDiffers(1, 10, 15, 7, 2);
+    const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ stake: 2, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 7, martingale: 2 });
+    expect(strategy.initialHistoryTicks).toBe(10);
+    const detector = strategy.createDetector();
+    for (let digit = 0; digit < 10; digit++) strategy.evaluate(detector, digit, {}, '1HZ25V', digit + 1, false, true);
+    expect(strategy.evaluate(detector, 0, {}, '1HZ25V', 11, true, true))
+        .toMatchObject({ trigger: 0, position: 1, barrier: 5, contractType: 'DIGITDIFF', duration: 3 });
+});
+
+it('rejects incompatible contract settings before starting the frequency-group bot', async () => {
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(bot.runFrequencyGroupDiffers(1)).rejects.toThrow('requires Digit Differs');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
 it.each(['runAnchorTransitionMatrix', 'runAnchorTransitionMatrixLeast', 'runAnchorTransitionMatrixOver2'])(
     'passes configured trading controls to %s', async runner => {
         api_base.api = { send: jest.fn() };

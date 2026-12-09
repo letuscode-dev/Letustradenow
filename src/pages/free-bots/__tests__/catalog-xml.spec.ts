@@ -1,6 +1,6 @@
 import { FREE_BOTS } from '../catalog';
 
-it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-transition-matrix-over2'])(
+it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-transition-matrix-over2', 'frequency-group-differs'])(
     'exposes disabled-by-default risk settings for %s', id => {
         const bot = FREE_BOTS.find(entry => entry.id === id)!;
         const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
@@ -14,6 +14,19 @@ it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-t
         }
     }
 );
+
+it('publishes the separate frequency-group bot with configurable history, duration and stake', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'frequency-group-differs');
+    expect(bot?.title).toBe('Digit Frequency Group Pairs — Differs');
+    const doc = new DOMParser().parseFromString(bot!.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITDIFF');
+    expect(doc.querySelector('value[name="DURATION"] field')?.getAttribute('id')).toBe('frequency_group_duration');
+    expect(doc.querySelector('value[name="AMOUNT"] field')?.getAttribute('id')).toBe('frequency_group_stake');
+    const setting = doc.querySelector('statement[name="INITIALIZATION"] field[id="frequency_group_window"]');
+    expect(setting?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe('1000');
+    expect(doc.querySelector('block[type="frequency_group_differs_run"] value[name="WINDOW"] field')?.getAttribute('id')).toBe('frequency_group_window');
+});
 
 it('publishes the anchor transition matrix with a one-tick Differs workspace', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'anchor-transition-matrix');
