@@ -5,6 +5,33 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 describe('mirror tick stream ordering', () => {
     const makeRuntime = () => ({ tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn() });
 
+    it('keeps a large buffered batch ordered and only allows the latest tick to execute', () => {
+        const runtime = { ...makeRuntime(), staleBufferedAnalysisOnly: true };
+        const stream = createMirrorStream({ runtime, history: jest.fn(), journal: jest.fn() });
+        const ticks = Array.from({ length: 3000 }, (_, index) => ({ epoch: index + 1, digit: index % 10 }));
+        stream.ingestBatch(ticks);
+        expect(runtime.tick).toHaveBeenCalledTimes(ticks.length);
+        expect(runtime.tick.mock.calls).toEqual(ticks.map((tick, index) => [tick.digit, tick.epoch, index === ticks.length - 1]));
+        expect(runtime.stop).not.toHaveBeenCalled();
+    });
+
+    it('does not process a reentrant live tick until its missing history is recovered', async () => {
+        const runtime = makeRuntime();
+        let resolveHistory;
+        const history = jest.fn(() => new Promise(resolve => { resolveHistory = resolve; }));
+        const stream = createMirrorStream({ runtime, history, journal: jest.fn() });
+        runtime.tick.mockImplementation((_digit, epoch) => {
+            if (epoch === 1) stream.ingest({ epoch: 3, digit: 3 });
+        });
+        stream.ingest({ epoch: 1, digit: 1 });
+        await Promise.resolve();
+        expect(history).toHaveBeenCalledTimes(1);
+        expect(runtime.tick.mock.calls).toEqual([[1, 1, true]]);
+        resolveHistory([{ epoch: 2, digit: 2 }]);
+        await flush();
+        expect(runtime.tick.mock.calls).toEqual([[1, 1, true], [2, 2, false], [3, 3, true]]);
+    });
+
     it('continues buffering live ticks while the gap is recovered in order', async () => {
         const runtime = makeRuntime();
         let resolveHistory;

@@ -10,6 +10,17 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
     let paused = false;
     let generation = 0;
     const queue = [];
+    let queueHead = 0;
+    const hasQueuedTicks = () => queueHead < queue.length;
+    const compactQueue = () => {
+        if (!hasQueuedTicks()) {
+            queue.length = 0;
+            queueHead = 0;
+        } else if (queueHead >= 1024 && queueHead * 2 >= queue.length) {
+            queue.splice(0, queueHead);
+            queueHead = 0;
+        }
+    };
     let waiters = [];
     let failureReason = '';
 
@@ -20,7 +31,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
     };
 
     const resolveWaiters = () => {
-        if (paused || recovering || failed || queue.length) return;
+        if (paused || recovering || failed || hasQueuedTicks()) return;
         const pending = waiters;
         waiters = [];
         pending.forEach(({ resolve }) => resolve());
@@ -47,8 +58,9 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
 
     const drain = () => {
         if (recovering || failed || paused) return;
-        while (queue.length) {
-            const tick = queue.shift();
+        while (hasQueuedTicks()) {
+            if (recovering || failed || paused) return;
+            const tick = queue[queueHead++];
             if (!valid(tick)) return fail('Invalid tick; continuity cannot be verified');
             if (tick.snapshot && tick.epoch === lastEpoch && lastQuote !== null && Number(tick.quote) === lastQuote) {
                 journal({ type: 'replayed_subscription_snapshot', epoch: tick.epoch });
@@ -62,7 +74,8 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
                 const end = tick.epoch - tickInterval;
                 const recoveryGeneration = generation;
                 recovering = true;
-                queue.unshift(tick);
+                queueHead -= 1;
+                compactQueue();
                 journal({ type: 'tick_gap', start, end });
                 const recoveryTimer = setTimeout(() => {
                     if (recoveryGeneration === generation && !failed) fail('Tick history recovery timed out');
@@ -84,14 +97,15 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
             // During gap recovery later ticks may already be buffered. Analyze
             // each in order, but only the latest can still be an immediate entry.
             const stale = tick.receivedAt != null && Date.now() - tick.receivedAt >= (tickInterval ?? 1) * 1000;
-            process(tick, !(runtime.staleBufferedAnalysisOnly && (queue.length || stale)));
+            process(tick, !(runtime.staleBufferedAnalysisOnly && (hasQueuedTicks() || stale)));
         }
+        compactQueue();
         resolveWaiters();
     };
 
     return {
         seed: (ticks, expected = 2, consecutive = true) => {
-            if (lastEpoch !== null || queue.length || recovering || failed || !Array.isArray(ticks) ||
+            if (lastEpoch !== null || hasQueuedTicks() || recovering || failed || !Array.isArray(ticks) ||
                 !Number.isInteger(expected) || expected < 1 || ticks.length !== expected ||
                 !ticks.every((tick, index) => valid(tick) && (index === 0 || (consecutive ? tick.epoch === ticks[index - 1].epoch + tickInterval : tick.epoch > ticks[index - 1].epoch)))) return false;
             ticks.forEach(tick => process(tick, false));
@@ -109,7 +123,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
         resume: () => { if (!failed) { paused = false; drain(); } },
         whenReady: () => {
             if (failed) return Promise.reject(new Error(failureReason));
-            if (!paused && !recovering && !queue.length) return Promise.resolve();
+            if (!paused && !recovering && !hasQueuedTicks()) return Promise.resolve();
             return new Promise((resolve, reject) => { waiters.push({ resolve, reject }); });
         },
         cancelWaiters: () => rejectWaiters('Tick stream stopped'),

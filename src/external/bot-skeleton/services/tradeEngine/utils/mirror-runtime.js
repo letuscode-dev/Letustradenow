@@ -128,6 +128,12 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             else journal(event);
         }
         const stopReason = flushSettlements(deferredEvents);
+        // Settled entries are no longer needed for ordering. Periodic compaction
+        // keeps long-running sessions from retaining every past purchase.
+        if (nextSettlementIndex >= 256) {
+            executionOrder.splice(0, nextSettlementIndex);
+            nextSettlementIndex = 0;
+        }
         if (!stopReason && enabled && !executionPaused && strategy?.afterSettlement) {
             try {
                 const next = strategy.afterSettlement(detector, risk, outcome);
@@ -268,8 +274,23 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
 
     const makeSignal = (pattern, timestamp, symbol) => {
         const signal = { ...pattern, timestamp, symbol: pattern.symbol || symbol,
-            pattern: strategy?.formatPattern ? strategy.formatPattern(pattern) : `Digit Differs ${pattern.barrier}`,
             status: 'detected' };
+        // Formatting is for display and journaling. Defer it until the signal
+        // is read so an eligible purchase can be sent first.
+        Object.defineProperty(signal, 'pattern', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                let description;
+                try {
+                    description = strategy?.formatPattern ? strategy.formatPattern(pattern) : `Digit Differs ${pattern.barrier}`;
+                } catch (_) {
+                    description = `Digit ${pattern.contractType || 'Differs'} ${pattern.barrier}`;
+                }
+                Object.defineProperty(signal, 'pattern', { value: description, writable: true, enumerable: true, configurable: true });
+                return description;
+            },
+        });
         if (strategy?.statistics) signal.market = strategy.signalMarket?.(signal.symbol) ?? 'Volatility 75 (1s)';
         signals.push(signal);
         if (signals.length > maxRecentSignals) signals.shift();
@@ -295,8 +316,8 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 ? { pattern, timestamp, symbol, receivedAt } : null;
             if (!available || !executable) return;
         }
-        const patterns = Array.isArray(result) ? result : (pattern ? [pattern] : []);
-        patterns.forEach(currentPattern => processPattern(currentPattern, timestamp, executable, symbol));
+        if (Array.isArray(result)) result.forEach(currentPattern => processPattern(currentPattern, timestamp, executable, symbol));
+        else if (pattern) processPattern(pattern, timestamp, executable, symbol);
     };
 
     const processPattern = (pattern, timestamp, executable, symbol) => {

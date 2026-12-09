@@ -6,6 +6,50 @@ const createMirrorRuntime = options => createSharedRuntime({ strategy: createTes
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('mirror runtime', () => {
+    it('submits the buy before formatting the signal for display', async () => {
+        const order = [];
+        const strategy = { ...createTestSignalStrategy(), formatPattern: () => { order.push('format'); return 'signal description'; } };
+        const runtime = createMirrorRuntime({ strategy, settings: {}, journal: () => order.push('journal'),
+            buy: () => { order.push('buy'); return Promise.resolve({ buy: { contract_id: 1, buy_price: 5 } }); },
+            refreshContract: async () => ({}) });
+        [7, 4, 7].forEach(digit => runtime.tick(digit, 1));
+        expect(order.slice(0, 3)).toEqual(['buy', 'format', 'journal']);
+        expect(runtime.signals[0].pattern).toBe('signal description');
+        await flush();
+        runtime.settle({ contract_id: 1, status: 'won', sell_price: 5.48, profit: 0.48 });
+        expect(runtime.risk.totalProfit).toBeCloseTo(0.48);
+    });
+
+    it('tracks and settles a purchase if display formatting fails', async () => {
+        const strategy = { ...createTestSignalStrategy(), formatPattern: () => { throw new Error('format failure'); } };
+        const runtime = createMirrorRuntime({ strategy, settings: {}, journal: jest.fn(),
+            buy: async () => ({ buy: { contract_id: 1, buy_price: 5 } }), refreshContract: async () => ({}) });
+        [7, 4, 7].forEach(digit => runtime.tick(digit, 1));
+        await flush();
+        expect(runtime.tracker.active.has('1')).toBe(true);
+        expect(runtime.signals[0].pattern).toBe('Digit Differs 4');
+        runtime.settle({ contract_id: 1, status: 'won', sell_price: 5.48, profit: 0.48 });
+        expect(runtime.risk.totalProfit).toBeCloseTo(0.48);
+    });
+
+    it('continues ordering and deduplicating settlements after a long session', async () => {
+        let id = 0;
+        const strategy = { ...createTestSignalStrategy(),
+            evaluate: (_detector, digit, _risk, _symbol, timestamp) => ({ tickIndex: timestamp, barrier: digit }) };
+        const runtime = createMirrorRuntime({ strategy, settings: { profitThreshold: 1000 }, journal: jest.fn(),
+            buy: async () => ({ buy: { contract_id: ++id, buy_price: 5 } }), refreshContract: async () => ({}) });
+        for (let index = 1; index <= 300; index++) {
+            runtime.tick(index % 10, index);
+            await Promise.resolve();
+            runtime.settle({ contract_id: index, status: 'won', sell_price: 5.48, profit: 0.48 });
+        }
+        expect(id).toBe(300);
+        expect(runtime.risk.totalProfit).toBeCloseTo(144);
+        runtime.settle({ contract_id: 1, status: 'won', sell_price: 5.48, profit: 0.48 });
+        expect(runtime.risk.totalProfit).toBeCloseTo(144);
+        expect(runtime.isEnabled()).toBe(true);
+    });
+
     it('records overlapping patterns and submits them after each settlement in order', async () => {
         const requests = [];
         const journal = jest.fn();
