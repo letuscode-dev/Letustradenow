@@ -286,6 +286,7 @@ import {
 } from '../utils/strategy-voting-engine';
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
 import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
+import { requireTickDuration } from '../utils/tick-duration';
 import {
     createTieDigitState,
     evaluateTieDigit,
@@ -485,11 +486,12 @@ const getBotInterface = tradeEngine => {
         if (types != null && (!Array.isArray(types) || !types.includes(requiredType) || types.some(type => !allowedTypes.includes(type)))) {
             throw new Error(`Anchor Transition Matrix requires Digit ${over2 ? 'Over' : 'Differs'}.`);
         }
-        if ((options.duration_unit != null && options.duration_unit !== 't') || (options.duration != null && Number(options.duration) !== 1)) {
-            throw new Error('Anchor Transition Matrix requires a duration of one tick.');
+        if (options.duration_unit != null && options.duration_unit !== 't') {
+            throw new Error('Anchor Transition Matrix requires a duration in ticks.');
         }
         if (options.basis != null && options.basis !== 'stake') throw new Error('Anchor Transition Matrix requires stake as the trade basis.');
-        const strategy = createAnchorTransitionMatrixStrategy({ symbol: options.symbol, windowSize, successorMode });
+        const strategy = createAnchorTransitionMatrixStrategy({ symbol: options.symbol, windowSize, successorMode,
+            duration: options.duration ?? 1, overBarrier: over2 ? (options.prediction ?? 2) : 2 });
         return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] }, strategy,
             label: successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
                 : over2 ? 'Anchor Transition Matrix — Most Frequent Successor Over 2' : 'Anchor Transition Matrix', seedHistory: false });
@@ -662,10 +664,12 @@ const getBotInterface = tradeEngine => {
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize, 'least'),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000) => runAnchorTransitionMatrix(stake, windowSize, 'over2'),
         runThirdTickAnchorDiffers: async stake => {
-            const symbol = tradeEngine.tradeOptions?.symbol;
+            const options = tradeEngine.tradeOptions || {};
+            const symbol = options.symbol;
             if (!symbol) throw new Error('Select a market before starting Third Tick Anchor Differs.');
-            const strategy = createThirdTickAnchorDiffersStrategy({ symbol });
-            return runTickDigitBot({ settings: { stake, symbols: [symbol] },
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Third Tick Anchor Differs requires a duration in ticks.');
+            const strategy = createThirdTickAnchorDiffersStrategy({ symbol, duration: options.duration ?? 3 });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [symbol] },
                 strategy, label: 'Third Tick Anchor Differs', seedHistory: false });
         },
         runThreeReferenceOver: async (stake, recoveryBarrier = 3, payoutPercent = 63, takeProfit = 0, stopLoss = 0, entryDuration = 3, recoveryDuration = 3) => {
@@ -720,6 +724,9 @@ const getBotInterface = tradeEngine => {
         },
         runLastTwoHighUnderEight: async (stake, count = 2, barrier = 8) => {
             const settings = normalizeHighDigitsUnderSettings(count, barrier);
+            const options = tradeEngine.tradeOptions || {};
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('High Digits Under requires a duration in ticks.');
+            const duration = requireTickDuration(options.duration ?? 1);
             const currency = api_base.account_info?.currency;
             const account = api_base.account_info?.loginid || api_base.account_id;
             const api = api_base.api;
@@ -739,8 +746,8 @@ const getBotInterface = tradeEngine => {
                 (api_base.account_info?.loginid || api_base.account_id) !== account) {
                 throw new Error('The active account or connection changed while loading Volatility markets.');
             }
-            const strategy = createLastTwoHighUnderEightStrategy({ symbols, ...settings });
-            return runTickDigitBot({ settings: { stake, symbols },
+            const strategy = createLastTwoHighUnderEightStrategy({ symbols, ...settings, duration });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols },
                 strategy, label: 'High Digits Under', seedHistory: false });
         },
         purchaseOverrideContractType: (contract_type, prediction) => {

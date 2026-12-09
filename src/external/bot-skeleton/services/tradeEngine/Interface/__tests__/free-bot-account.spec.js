@@ -36,6 +36,47 @@ it('rejects incompatible Over 2 contract settings', async () => {
     await expect(bot.runAnchorTransitionMatrixOver2(1)).rejects.toThrow('requires Digit Over');
 });
 
+it('uses the selected Over 2 contract duration', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 5, duration_unit: 't', basis: 'stake', prediction: 4 } });
+    await bot.runAnchorTransitionMatrixOver2(2, 4);
+    const { strategy } = createMirrorBotSession.mock.calls[0][0];
+    const detector = strategy.createDetector();
+    [4, 8, 4, 8].forEach((digit, i) => strategy.evaluate(detector, digit, {}, '1HZ75V', i + 1, false, true));
+    expect(strategy.evaluate(detector, 4, {}, '1HZ75V', 5, true, true)).toMatchObject({ barrier: 4, duration: 5 });
+});
+
+it('uses the selected duration and stake for Third Tick Anchor Differs', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false },
+        tradeOptions: { symbol: '1HZ25V', amount: 2, duration: 5, duration_unit: 't' } });
+    await bot.runThirdTickAnchorDiffers(1);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings.stake).toBe(2);
+    const detector = strategy.createDetector();
+    const signals = [4, 8, 9, 7, 4].map((digit, i) => strategy.evaluate(detector, digit, {}, '1HZ25V', i));
+    expect(signals[4]).toMatchObject({ barrier: 7, duration: 5 });
+});
+
+it.each([['runAnchorTransitionMatrix', 'most'], ['runAnchorTransitionMatrixLeast', 'least']])(
+    'uses the selected Differs duration for %s', async (runner, mode) => {
+        api_base.api = { send: jest.fn() };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+        const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+            tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 3, duration_unit: 't', basis: 'stake' } });
+        await bot[runner](2, 4);
+        const { strategy } = createMirrorBotSession.mock.calls[0][0];
+        const detector = strategy.createDetector();
+        [4, 8, 4, 8].forEach((digit, i) => strategy.evaluate(detector, digit, {}, '1HZ75V', i + 1, false, true));
+        const trigger = mode === 'least' ? 0 : 4;
+        expect(strategy.evaluate(detector, trigger, {}, '1HZ75V', 5, true, true))
+            .toMatchObject({ contractType: 'DIGITDIFF', duration: 3 });
+    }
+);
+
 it.each([100, 250, 500, 750, 1000])('passes the configured %i-tick window into the session', async windowSize => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
@@ -245,7 +286,7 @@ it.each([['VRTC123', 1], ['CR123', 0]])(
         ] }) };
         createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
 
-        await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V' } })
+        await getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ25V', duration: 4, duration_unit: 't', amount: 2 } })
             .runLastTwoHighUnderEight(2, 3, 5);
 
         expect(api_base.api.send).toHaveBeenCalledWith({ active_symbols: 'brief', contract_type: ['DIGITUNDER'] });
@@ -259,6 +300,6 @@ it.each([['VRTC123', 1], ['CR123', 0]])(
         const detector = strategy.createDetector();
         expect(strategy.evaluate(detector, 8, {}, 'R_100')).toBeNull();
         expect(strategy.evaluate(detector, 9, {}, 'R_100')).toBeNull();
-        expect(strategy.evaluate(detector, 8, {}, 'R_100')).toMatchObject({ barrier: 5, duration: 1 });
+        expect(strategy.evaluate(detector, 8, {}, 'R_100')).toMatchObject({ barrier: 5, duration: 4 });
     }
 );

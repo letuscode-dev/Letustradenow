@@ -1,10 +1,26 @@
-import { createThirdTickAnchorDiffersStrategy } from '../third-tick-anchor-differs';
-import { createMirrorRuntime } from '../mirror-runtime';
 import { createMirrorBotSession } from '../mirror-bot-session';
+import { createMirrorRuntime } from '../mirror-runtime';
+import { createThirdTickAnchorDiffersStrategy } from '../third-tick-anchor-differs';
 
 const strategy = () => createThirdTickAnchorDiffersStrategy({ symbol: '1HZ25V' });
 const round = value => Math.round(value * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+it('sends the configured contract duration while retaining the third-tick entry rule', () => {
+    const rule = createThirdTickAnchorDiffersStrategy({ symbol: '1HZ25V', duration: 5 });
+    const detector = rule.createDetector();
+    const signals = [4, 8, 9, 7, 4].map((digit, i) => rule.evaluate(detector, digit, {}, '1HZ25V', i));
+    expect(signals[4]).toMatchObject({ barrier: 7, contractType: 'DIGITDIFF', duration: 5 });
+    expect(() => createThirdTickAnchorDiffersStrategy({ symbol: '1HZ25V', duration: 11 })).toThrow('between 1 and 10 ticks');
+});
+
+it('passes the chosen duration to the third-tick purchase request', () => {
+    const buy = jest.fn(() => new Promise(() => {}));
+    const runtime = createMirrorRuntime({ strategy: createThirdTickAnchorDiffersStrategy({ symbol: '1HZ25V', duration: 5 }),
+        buy, journal: jest.fn(), refreshContract: jest.fn(), settings: { stake: 1 } });
+    [4, 8, 9, 7, 4].forEach((digit, i) => runtime.tick(digit, i + 1, true, '1HZ25V', Date.now(), 2));
+    expect(buy).toHaveBeenCalledWith(expect.objectContaining({ barrier: 7, contractType: 'DIGITDIFF', duration: 5 }));
+});
 
 it('records the exact third subsequent digit and waits for a later anchor for all digit pairs', () => {
     for (let anchor = 0; anchor < 10; anchor += 1) for (let recorded = 0; recorded < 10; recorded += 1) {

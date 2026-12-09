@@ -141,7 +141,7 @@ it.each([4, 100, 1000])('matches an independent rolling-matrix least-successor c
     }
 });
 
-it('loads least-successor history and buys one fresh one-tick contract at a time through settlement', async () => {
+it('loads least-successor history and uses the configured duration through settlement', async () => {
     const listeners = new Set();
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'least-ticks' },
         tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
@@ -156,7 +156,7 @@ it('loads least-successor history and buys one fresh one-tick contract at a time
             return {};
         }) };
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const rule = createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize: 6, successorMode: 'least', random: () => 0 });
+    const rule = createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize: 6, duration: 4, successorMode: 'least', random: () => 0 });
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
         settings: { stake: 2, symbols: ['1HZ25V'] }, strategy: rule, journal: jest.fn(), onStop: jest.fn() });
     await session.attach();
@@ -164,7 +164,7 @@ it('loads least-successor history and buys one fresh one-tick contract at a time
     const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(api.send).toHaveBeenCalledWith({ ticks_history: '1HZ25V', end: '99', count: 6, style: 'ticks' });
     expect(buys()).toHaveLength(1);
-    expect(buys()[0].parameters).toMatchObject({ barrier: '4', contract_type: 'DIGITDIFF', duration: 1, amount: 2 });
+    expect(buys()[0].parameters).toMatchObject({ barrier: '4', contract_type: 'DIGITDIFF', duration: 4, duration_unit: 't', amount: 2 });
     await new Promise(resolve => setTimeout(resolve, 0));
     emit(tick(101, 0));
     emit(tick(102, 8));
@@ -175,7 +175,7 @@ it('loads least-successor history and buys one fresh one-tick contract at a time
     expect(buys()).toHaveLength(1);
     emit(tick(105, 4));
     expect(buys()).toHaveLength(2);
-    expect(buys()[1].parameters).toMatchObject({ barrier: '4', contract_type: 'DIGITDIFF', duration: 1, amount: 2 });
+    expect(buys()[1].parameters).toMatchObject({ barrier: '4', contract_type: 'DIGITDIFF', duration: 4, duration_unit: 't', amount: 2 });
     await new Promise(resolve => setTimeout(resolve, 0));
     emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 81, status: 'won', profit: '0.18', sell_price: '2.18' } });
     session.stop();
@@ -257,7 +257,7 @@ it('uses the updated rolling matrix and excludes empty rows and stale or busy ti
     expect(state.digits).toEqual([7, 4, 8, 7, 4, 7]);
 });
 
-it('loads history, submits one-tick Differs, and keeps updating during a contract', async () => {
+it('loads history, submits Differs with the configured duration, and keeps updating during a contract', async () => {
     const listeners = new Set();
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'ticks' },
         tick: { symbol: '1HZ25V', epoch, quote: 100 + digit / 100, pip_size: 2 } });
@@ -272,21 +272,21 @@ it('loads history, submits one-tick Differs, and keeps updating during a contrac
             return {};
         }) };
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const rule = createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize: 6, random: () => 0.99 });
+    const rule = createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize: 6, duration: 3, random: () => 0.99 });
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
         settings: { stake: 2, symbols: ['1HZ25V'] }, strategy: rule, journal: jest.fn(), onStop: jest.fn() });
     await session.attach();
     await new Promise(resolve => setTimeout(resolve, 0));
     const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
     expect(api.send).toHaveBeenCalledWith({ ticks_history: '1HZ25V', end: '99', count: 6, style: 'ticks' });
-    expect(buys()[0].parameters).toMatchObject({ barrier: '8', contract_type: 'DIGITDIFF', duration: 1, amount: 2 });
+    expect(buys()[0].parameters).toMatchObject({ barrier: '8', contract_type: 'DIGITDIFF', duration: 3, duration_unit: 't', amount: 2 });
     emit(tick(101, 8));
     emit(tick(102, 4));
     expect(buys()).toHaveLength(1);
     emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 77, status: 'lost', profit: '-2', sell_price: '0' } });
     emit(tick(103, 4));
     expect(buys()).toHaveLength(2);
-    expect(buys()[1].parameters).toMatchObject({ barrier: '8', amount: 2 });
+    expect(buys()[1].parameters).toMatchObject({ barrier: '8', duration: 3, duration_unit: 't', amount: 2 });
     await new Promise(resolve => setTimeout(resolve, 0));
     emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 78, status: 'won', profit: '0.2', sell_price: '2.2' } });
     session.stop();

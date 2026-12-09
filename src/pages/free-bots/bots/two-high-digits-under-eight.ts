@@ -4,6 +4,7 @@ const VARIABLES: [string, string][] = [
     ['two_high_under_eight_stake', 'Stake'],
     ['high_digit_count', 'Consecutive digits over 7'],
     ['high_digit_barrier', 'Under barrier'],
+    ['high_digit_duration', 'Duration in ticks'],
 ];
 const { v, num, set, chain } = blockHelpers(VARIABLES, 'unused');
 
@@ -22,9 +23,10 @@ export const TWO_HIGH_DIGITS_UNDER_EIGHT_XML = `<xml xmlns="https://developers.g
         n => set('two_high_under_eight_stake', num(1), n),
         n => set('high_digit_count', num(2), n),
         n => set('high_digit_barrier', num(8), n),
+        n => set('high_digit_duration', num(1), n),
     ])}</statement>
     <statement name="SUBMARKET"><block type="trade_definition_tradeoptions"><mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
-      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${num(1)}</value>
+      <field name="DURATIONTYPE_LIST">t</field><value name="DURATION">${v('high_digit_duration')}</value>
       <value name="AMOUNT">${v('two_high_under_eight_stake')}</value><value name="PREDICTION">${v('high_digit_barrier')}</value>
     </block></statement>
   </block>

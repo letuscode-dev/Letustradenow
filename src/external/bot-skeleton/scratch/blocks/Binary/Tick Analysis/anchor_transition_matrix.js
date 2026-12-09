@@ -12,7 +12,7 @@ window.Blockly.Blocks.anchor_transition_matrix_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('When the current digit is an anchor’s most frequent successor, trade one-tick Differs on that anchor. Set the 2 to 1,000 tick window before starting.'),
+            tooltip: localize('When the current digit is an anchor’s most frequent successor, trade Differs on that anchor. Set the duration and the 2 to 1,000 tick window before starting.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },
@@ -29,7 +29,7 @@ window.Blockly.Blocks.anchor_transition_matrix_least_run = {
         return {
             ...window.Blockly.Blocks.anchor_transition_matrix_run.definition(),
             message0: localize('run Anchor Transition Matrix least frequent successor stake %1 tick window %2'),
-            tooltip: localize('When the current digit is an anchor’s least frequent successor, including zero occurrences, trade one-tick Differs on that anchor.'),
+            tooltip: localize('When the current digit is an anchor’s least frequent successor, including zero occurrences, trade Differs on that anchor.'),
         };
     },
 };
@@ -44,7 +44,7 @@ window.Blockly.Blocks.anchor_transition_matrix_over2_run = {
         return {
             ...window.Blockly.Blocks.anchor_transition_matrix_run.definition(),
             message0: localize('run Anchor Transition Matrix most frequent successor Over 2 stake %1 tick window %2'),
-            tooltip: localize('When the current digit’s most frequent successor is 3 to 9, trade one-tick Over 2.'),
+            tooltip: localize('When the current digit’s most frequent successor is above the selected prediction, trade Digit Over.'),
         };
     },
 };

@@ -1,8 +1,8 @@
 import { createAnchorTransitionMatrixStrategy } from '../anchor-transition-matrix';
 import { createMirrorBotSession } from '../mirror-bot-session';
 
-const makeRule = (windowSize = 6, random = () => 0) =>
-    createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize, random, successorMode: 'over2' });
+const makeRule = (windowSize = 6, random = () => 0, duration = 1, overBarrier = 2) =>
+    createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize, duration, overBarrier, random, successorMode: 'over2' });
 
 it.each(Array.from({ length: 10 }, (_, digit) => [digit]))('uses current digit %i as the anchor', anchor => {
     const rule = makeRule(4);
@@ -44,6 +44,26 @@ it('skips empty rows, history, busy, wrong-market and duplicate ticks', () => {
     expect(rule.evaluate(state, 8, {}, '1HZ25V', 6, true, true)).toBeNull();
 });
 
+it.each([0, -1, 1.5, 11, '', true])('rejects invalid contract duration %p', duration => {
+    expect(() => makeRule(6, () => 0, duration)).toThrow('between 1 and 10 ticks');
+});
+
+it.each([-1, 9, 1.5, '', true])('rejects invalid Over barrier %p', barrier => {
+    expect(() => makeRule(6, () => 0, 1, barrier)).toThrow('Over barrier must be an integer from 0 to 8');
+});
+
+it.each([[0, 1, true], [4, 4, false], [4, 5, true], [8, 8, false], [8, 9, true]])(
+    'uses configured barrier %i for both the successor threshold and the contract', (barrier, successor, trade) => {
+        const rule = makeRule(4, () => 0, 3, barrier);
+        const state = rule.createDetector();
+        state.digits = [0, 1, 9];
+        state.matrix[4][successor] = 2;
+        const signal = rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true);
+        if (trade) expect(signal).toMatchObject({ anchor: 4, successor, barrier, duration: 3, contractType: 'DIGITOVER' });
+        else expect(signal).toBeNull();
+    }
+);
+
 it.each([4, 100, 1000])('matches an independent rolling matrix and signal calculation for %i ticks', size => {
     const rule = makeRule(size);
     const state = rule.createDetector();
@@ -81,7 +101,7 @@ it('loads history, buys once, updates while busy, and keeps the matrix through l
             return {};
         }) };
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const rule = makeRule();
+    const rule = makeRule(6, () => 0, 5, 4);
     const createDetector = rule.createDetector;
     let detector;
     rule.createDetector = () => { detector = createDetector(); return detector; };
@@ -93,7 +113,7 @@ it('loads history, buys once, updates while busy, and keeps the matrix through l
         const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
         expect(api.send).toHaveBeenCalledWith({ ticks_history: '1HZ25V', end: '99', count: 6, style: 'ticks' });
         expect(buys()).toHaveLength(1);
-        expect(buys()[0].parameters).toMatchObject({ barrier: '2', contract_type: 'DIGITOVER', duration: 1, duration_unit: 't', amount: 2, underlying_symbol: '1HZ25V' });
+        expect(buys()[0].parameters).toMatchObject({ barrier: '4', contract_type: 'DIGITOVER', duration: 5, duration_unit: 't', amount: 2, underlying_symbol: '1HZ25V' });
         emit(tick(101, 8));
         emit(tick(102, 4));
         expect(buys()).toHaveLength(1);
@@ -104,7 +124,7 @@ it('loads history, buys once, updates while busy, and keeps the matrix through l
         expect(buys()).toHaveLength(1);
         emit(tick(103, 4));
         expect(buys()).toHaveLength(2);
-        expect(buys()[1].parameters).toMatchObject({ barrier: '2', contract_type: 'DIGITOVER', duration: 1, amount: 2 });
+        expect(buys()[1].parameters).toMatchObject({ barrier: '4', contract_type: 'DIGITOVER', duration: 5, amount: 2 });
         await new Promise(resolve => setTimeout(resolve, 0));
         const beforeWin = JSON.stringify(detector.matrix);
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 91, status: 'won', profit: '0.2', sell_price: '2.2' } });

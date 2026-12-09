@@ -12,7 +12,7 @@ window.Blockly.Blocks.third_tick_anchor_differs_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Tracks all digits as anchors on the selected market. Records the third subsequent digit and trades Differs for 3 ticks when that anchor appears again. Uses one contract at a time.'),
+            tooltip: localize('Tracks all digits as anchors on the selected market. Records the third subsequent digit and trades Differs for the configured duration when that anchor appears again. Uses one contract at a time.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

@@ -1,5 +1,6 @@
-import { createMirrorRiskState } from './mirror-risk';
 import { mirrorTickDigit } from './mirror-deriv-stream';
+import { createMirrorRiskState } from './mirror-risk';
+import { requireTickDuration } from './tick-duration';
 import { formatTradeEventJournal } from './trade-event-journal';
 
 const emptyCycles = () => Array.from({ length: 10 }, () => ({ phase: 'idle', remaining: 0, barrier: null }));
@@ -8,9 +9,10 @@ const settlementDigit = outcome => typeof outcome.exitSpot === 'string' && !outc
     ? null : mirrorTickDigit(outcome.exitSpot, outcome.signal?.pipSize);
 const summary = (stats, currency) => `Trades: ${stats.trades} | Wins: ${stats.wins} | Losses: ${stats.losses} | Win rate: ${stats.winRate.toFixed(1)}% | Net profit/loss: ${stats.profit} ${currency}`;
 
-export const createThirdTickAnchorDiffersStrategy = ({ symbol }) => {
+export const createThirdTickAnchorDiffersStrategy = ({ symbol, duration = 3 }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     if (!market) throw new Error('Select a market before starting Third Tick Anchor Differs.');
+    const contractDuration = requireTickDuration(duration);
     const clearCycles = detector => { detector.cycles = emptyCycles(); };
     return {
         multiMarket: true, skipBusySignals: true, bufferEarlySettlements: true,
@@ -41,7 +43,7 @@ export const createThirdTickAnchorDiffersStrategy = ({ symbol }) => {
             });
             if (eligible) {
                 const signal = { tickIndex: ++detector.signalId, anchor: digit, barrier: anchor.barrier,
-                    contractType: 'DIGITDIFF', duration: 3, pipSize };
+                    contractType: 'DIGITDIFF', duration: contractDuration, pipSize };
                 if (executable && available) detector.inTrade = true;
                 else {
                     // The occurrence cannot be traded now. Start a new cycle
@@ -85,11 +87,11 @@ export const createThirdTickAnchorDiffersStrategy = ({ symbol }) => {
         formatPattern: signal => `Anchor ${signal.anchor} → Differs ${signal.barrier}`,
         formatJournal: (event, currency) => {
             if (event.type === 'signal') {
-                return { message: `Third Tick Anchor Differs | ${event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED'} | Market: ${event.symbol} | Anchor: ${event.anchor} | Recorded digit: ${event.barrier} | Duration: 3 ticks${event.reason ? ` | ${event.reason}` : ''}`,
+                return { message: `Third Tick Anchor Differs | ${event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED'} | Market: ${event.symbol} | Anchor: ${event.anchor} | Recorded digit: ${event.barrier} | Duration: ${event.duration} ticks${event.reason ? ` | ${event.reason}` : ''}`,
                     className: event.status === 'submitted' ? 'journal__text' : 'journal__text--warn' };
             }
             if (event.type === 'purchase') {
-                return { message: `Third Tick Anchor Differs | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | Anchor: ${event.signal.anchor} | Differs: ${event.signal.barrier} | Duration: 3 ticks | Stake: ${value(event.stake)} ${currency} | Quoted payout: ${value(event.quotedPayout)} ${currency} | ${summary(event.statistics, currency)}`, className: 'journal__text--success' };
+                return { message: `Third Tick Anchor Differs | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | Anchor: ${event.signal.anchor} | Differs: ${event.signal.barrier} | Duration: ${event.signal.duration} ticks | Stake: ${value(event.stake)} ${currency} | Quoted payout: ${value(event.quotedPayout)} ${currency} | ${summary(event.statistics, currency)}`, className: 'journal__text--success' };
             }
             if (event.type === 'settlement') {
                 return { message: `Third Tick Anchor Differs | ${event.result.toUpperCase()} | ID: ${event.contract_id} | Market: ${event.signal.symbol} | Anchor: ${event.signal.anchor} | Differs: ${event.signal.barrier} | Settlement digit: ${value(settlementDigit(event))} | Net profit/loss: ${event.profit} ${currency} | ${summary(event.statistics, currency)}`,

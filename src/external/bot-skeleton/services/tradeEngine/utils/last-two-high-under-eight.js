@@ -1,5 +1,6 @@
 import { mirrorTickDigit } from './mirror-deriv-stream';
 import { createMirrorRiskState } from './mirror-risk';
+import { requireTickDuration } from './tick-duration';
 import { formatTradeEventJournal } from './trade-event-journal';
 
 const value = item => item == null || item === '' ? 'unavailable' : String(item);
@@ -47,12 +48,13 @@ export const normalizeHighDigitsUnderSettings = (count = 2, barrier = 8) => {
 };
 
 /** Scan each market independently, with at most one open contract. */
-export const createLastTwoHighUnderEightStrategy = ({ symbols, count = 2, barrier = 8 }) => {
+export const createLastTwoHighUnderEightStrategy = ({ symbols, count = 2, barrier = 8, duration = 1 }) => {
     if (!Array.isArray(symbols) || !symbols.length || symbols.some(symbol => typeof symbol !== 'string' || !symbol.trim())) {
         throw new Error('At least one Volatility market is required.');
     }
     const marketSet = new Set(symbols.map(symbol => symbol.trim()));
     const settings = normalizeHighDigitsUnderSettings(count, barrier);
+    const contractDuration = requireTickDuration(duration);
 
     return {
         multiMarket: true,
@@ -101,7 +103,7 @@ export const createLastTwoHighUnderEightStrategy = ({ symbols, count = 2, barrie
                 contractType: 'DIGITUNDER',
                 highCount: settings.count,
                 barrier: settings.barrier,
-                duration: 1,
+                duration: contractDuration,
             };
         },
         reset(detector, symbol) {
@@ -145,13 +147,13 @@ export const createLastTwoHighUnderEightStrategy = ({ symbols, count = 2, barrie
             if (event.type === 'signal') {
                 const action = event.status === 'submitted' ? 'BUY REQUESTED' : 'SKIPPED';
                 return {
-                    message: `High Digits Under | ${action} | Market: ${event.symbol} | Consecutive digits over 7: ${event.highCount} | Latest digit: ${event.currentDigit} | Under ${event.barrier} | Duration: 1 tick${event.reason ? ` | ${event.reason}` : ''}`,
+                    message: `High Digits Under | ${action} | Market: ${event.symbol} | Consecutive digits over 7: ${event.highCount} | Latest digit: ${event.currentDigit} | Under ${event.barrier} | Duration: ${event.duration} ticks${event.reason ? ` | ${event.reason}` : ''}`,
                     className: event.status === 'submitted' ? 'journal__text' : 'journal__text--warn',
                 };
             }
             if (event.type === 'purchase') {
                 return {
-                    message: `High Digits Under | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | Consecutive digits over 7: ${event.signal.highCount} | Under ${event.signal.barrier} | Duration: 1 tick | Stake: ${value(event.stake)} ${currency} | Quoted payout: ${value(event.quotedPayout)} ${currency} | ${summary(event.statistics, currency)}`,
+                    message: `High Digits Under | CONTRACT BOUGHT | Market: ${event.signal.symbol} | ID: ${event.contractId} | Consecutive digits over 7: ${event.signal.highCount} | Under ${event.signal.barrier} | Duration: ${event.signal.duration} ticks | Stake: ${value(event.stake)} ${currency} | Quoted payout: ${value(event.quotedPayout)} ${currency} | ${summary(event.statistics, currency)}`,
                     className: 'journal__text--success',
                 };
             }

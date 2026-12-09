@@ -19,7 +19,7 @@ window.Blockly.Blocks.last_two_high_under_eight_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Scans active Volatility markets. When the configured number of consecutive last digits are 8 or 9, buys Digit Under at the configured barrier for one tick. Uses one contract at a time.'),
+            tooltip: localize('Scans active Volatility markets. When the configured number of consecutive last digits are 8 or 9, buys Digit Under at the configured barrier and duration. Uses one contract at a time.'),
         };
     },
     customContextMenu(menu) {

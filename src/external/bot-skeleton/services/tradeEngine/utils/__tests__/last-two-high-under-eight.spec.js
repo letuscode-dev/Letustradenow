@@ -6,6 +6,23 @@ const create = () => createLastTwoHighUnderEightStrategy({ symbols });
 const round = value => Math.round(value * 100) / 100;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
+it('uses the configured duration for the Under contract', () => {
+    const rule = createLastTwoHighUnderEightStrategy({ symbols, count: 2, barrier: 5, duration: 4 });
+    const detector = rule.createDetector();
+    rule.evaluate(detector, 8, {}, '1HZ10V');
+    expect(rule.evaluate(detector, 9, {}, '1HZ10V')).toMatchObject({ contractType: 'DIGITUNDER', barrier: 5, duration: 4 });
+    expect(() => createLastTwoHighUnderEightStrategy({ symbols, duration: 0 })).toThrow('between 1 and 10 ticks');
+});
+
+it('passes the chosen duration to the Under purchase request', () => {
+    const buy = jest.fn(() => new Promise(() => {}));
+    const runtime = createMirrorRuntime({ strategy: createLastTwoHighUnderEightStrategy({ symbols, duration: 4 }),
+        buy, journal: jest.fn(), refreshContract: jest.fn(), settings: { stake: 1 } });
+    runtime.tick(8, 1, true, '1HZ10V', Date.now(), 2);
+    runtime.tick(9, 2, true, '1HZ10V', Date.now(), 2);
+    expect(buy).toHaveBeenCalledWith(expect.objectContaining({ barrier: 8, contractType: 'DIGITUNDER', duration: 4 }));
+});
+
 it('trades Under 8 only when both of the latest two digits are 8 or 9', () => {
     for (let previousDigit = 0; previousDigit < 10; previousDigit += 1) {
         for (let currentDigit = 0; currentDigit < 10; currentDigit += 1) {
