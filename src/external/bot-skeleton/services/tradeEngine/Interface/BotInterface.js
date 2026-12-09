@@ -666,7 +666,7 @@ const getBotInterface = tradeEngine => {
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),
-        runFrequencyGroupDiffers: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => {
+        runFrequencyGroupDiffers: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, signalMarket = '1HZ75V') => {
             const options = tradeEngine.tradeOptions || {};
             const types = tradeEngine.options?.contractTypes;
             if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) {
@@ -675,9 +675,10 @@ const getBotInterface = tradeEngine => {
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Digit Frequency Group Pairs requires a duration in ticks.');
             if (options.basis != null && options.basis !== 'stake') throw new Error('Digit Frequency Group Pairs requires stake as the trade basis.');
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
-            const strategy = createFrequencyGroupDiffersStrategy({ symbol: options.symbol, windowSize, duration: options.duration ?? 1 });
-            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol], ...controls }, strategy,
-                label: 'Digit Frequency Group Pairs — Differs', seedHistory: false });
+            const executionMarket = options.symbol;
+            const strategy = createFrequencyGroupDiffersStrategy({ signalMarket, executionMarket, windowSize, duration: options.duration ?? 1 });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [...new Set([signalMarket.trim(), executionMarket.trim()])], ...controls }, strategy,
+                label: 'Digit Frequency — Paired Index Differs', seedHistory: false });
         },
         runThirdTickAnchorDiffers: async (stake, takeProfit = 0, stopLoss = 0, martingale = 1) => {
             const options = tradeEngine.tradeOptions || {};

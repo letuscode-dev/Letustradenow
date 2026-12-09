@@ -17,10 +17,12 @@ it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-t
 
 it('publishes the separate frequency-group bot with configurable history, duration and stake', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'frequency-group-differs');
-    expect(bot?.title).toBe('Digit Frequency Group Pairs — Differs');
+    expect(bot?.title).toBe('Digit Frequency — Paired Index Differs');
     const doc = new DOMParser().parseFromString(bot!.xml, 'text/xml');
     expect(doc.querySelector('parsererror')).toBeNull();
     expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITDIFF');
+    expect(doc.querySelector('field[name="SYMBOL_LIST"]')?.textContent).toBe('1HZ50V');
+    expect(doc.querySelector('block[type="frequency_group_differs_run"] field[name="SIGNAL_MARKET"]')?.textContent).toBe('1HZ75V');
     expect(doc.querySelector('value[name="DURATION"] field')?.getAttribute('id')).toBe('frequency_group_duration');
     expect(doc.querySelector('value[name="AMOUNT"] field')?.getAttribute('id')).toBe('frequency_group_stake');
     const setting = doc.querySelector('statement[name="INITIALIZATION"] field[id="frequency_group_window"]');

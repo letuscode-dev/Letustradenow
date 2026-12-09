@@ -111,12 +111,16 @@ it.each([
     Blockly.Blocks.before_purchase = { init() { this.appendStatementInput('BEFOREPURCHASE_STACK').setCheck('Purchase'); } };
     Blockly.Blocks.trade_definition = { init() { this.appendDummyInput(); } };
     Blockly.Blocks.trade_definition_tradeoptions = { init() { this.appendDummyInput(); } };
+    let isolatedApiBase;
     try {
         jest.isolateModules(() => {
             if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
-            else if (runnerType === 'frequency_group_differs_run') require('../../blocks/Binary/Tick Analysis/frequency_group_differs');
+            else if (runnerType === 'frequency_group_differs_run') {
+                isolatedApiBase = require('../../../services/api/api-base').api_base;
+                require('../../blocks/Binary/Tick Analysis/frequency_group_differs');
+            }
             else if (['anchor_transition_matrix_run', 'anchor_transition_matrix_least_run', 'anchor_transition_matrix_over2_run'].includes(runnerType)) require('../../blocks/Binary/Tick Analysis/anchor_transition_matrix');
             else require('../../blocks/Binary/Tick Analysis/virtual_loss_over');
         });
@@ -138,7 +142,8 @@ it.each([
                 Blockly.Xml.domToWorkspace(oldXml, oldWorkspace);
                 const oldRunner = oldWorkspace.getAllBlocks().find(block => block.type === runnerType);
                 generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
-                const suffix = runnerType === 'anchor_transition_matrix_over2_run' ? /, 0, 0, 1, 75\);\n$/ : /, 0, 0, 1\);\n$/;
+                const suffix = runnerType === 'anchor_transition_matrix_over2_run' ? /, 0, 0, 1, 75\);\n$/
+                    : runnerType === 'frequency_group_differs_run' ? /, 0, 0, 1, "1HZ75V"\);\n$/ : /, 0, 0, 1\);\n$/;
                 expect(generator.forBlock[runnerType](oldRunner)).toMatch(suffix);
             } finally { oldWorkspace.dispose(); }
         }
@@ -148,7 +153,24 @@ it.each([
         }
         if (runnerType === 'frequency_group_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runFrequencyGroupDiffers(stake, window, take_profit, stop_loss, martingale);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runFrequencyGroupDiffers(stake, window, take_profit, stop_loss, martingale, "1HZ75V");\n');
+            const apiBase = isolatedApiBase;
+            const previousSymbols = apiBase.active_symbols;
+            try {
+                apiBase.active_symbols = [{ symbol: 'R_100', display_name: 'Volatility 100 Index' }];
+                const marketField = runner.getField('SIGNAL_MARKET');
+                expect(marketField.getOptions(false)).toContainEqual(['Volatility 100 Index', 'R_100']);
+                marketField.setValue('R_100');
+                expect(generator.forBlock[runnerType](runner)).toContain('"R_100"');
+                const persisted = Blockly.Xml.blockToDom(runner);
+                expect(persisted.querySelector('mutation')?.getAttribute('signal_market')).toBe('R_100');
+                apiBase.active_symbols = [];
+                const restored = new Blockly.Workspace();
+                try {
+                    Blockly.Xml.domToBlock(persisted, restored);
+                    expect(restored.getAllBlocks().find(block => block.type === runnerType).getFieldValue('SIGNAL_MARKET')).toBe('R_100');
+                } finally { restored.dispose(); }
+            } finally { apiBase.active_symbols = previousSymbols; }
         }
         if (runnerType === 'anchor_transition_matrix_least_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

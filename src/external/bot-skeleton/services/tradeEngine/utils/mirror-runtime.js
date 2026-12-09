@@ -346,7 +346,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             latestBusyTick = null;
             if (symbol) latestBusyTicksByMarket.delete(symbol);
             else latestBusyTicksByMarket.clear();
-            strategy?.invalidateLiveTick?.(detector);
+            strategy?.invalidateLiveTick?.(detector, symbol);
         }, risk, tracker, signals,
         isEnabled: () => enabled, pendingBuys: () => pendingBuys, queuedSignals: () => waitingSignals.length };
 };
