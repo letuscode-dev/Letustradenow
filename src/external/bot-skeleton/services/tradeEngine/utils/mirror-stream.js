@@ -2,7 +2,7 @@
  * Orders a market's tick stream and fills observed epoch gaps before evaluating
  * later ticks. History is analysis-only because those contracts are stale.
  */
-export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1 }) => {
+export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1, rejectSameEpoch = false }) => {
     let lastEpoch = null;
     let lastQuote = null;
     let recovering = false;
@@ -54,7 +54,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
                 journal({ type: 'replayed_subscription_snapshot', epoch: tick.epoch });
                 continue;
             }
-            if (lastEpoch !== null && (tick.epoch < lastEpoch || (tickInterval !== null && tick.epoch === lastEpoch))) return fail('Duplicate or out-of-order tick');
+            if (lastEpoch !== null && (tick.epoch < lastEpoch || ((tickInterval !== null || rejectSameEpoch) && tick.epoch === lastEpoch))) return fail('Duplicate or out-of-order tick');
             if (tickInterval !== null && lastEpoch !== null && (tick.epoch - lastEpoch) % tickInterval !== 0) return fail('Unexpected tick interval; continuity cannot be verified');
             if (tickInterval !== null && lastEpoch !== null && tick.epoch > lastEpoch + tickInterval) {
                 runtime.clearPendingTick?.();
@@ -90,10 +90,10 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
     };
 
     return {
-        seed: (ticks, expected = 2) => {
+        seed: (ticks, expected = 2, consecutive = true) => {
             if (lastEpoch !== null || queue.length || recovering || failed || !Array.isArray(ticks) ||
                 !Number.isInteger(expected) || expected < 1 || ticks.length !== expected ||
-                !ticks.every((tick, index) => valid(tick) && (index === 0 || tick.epoch === ticks[index - 1].epoch + tickInterval))) return false;
+                !ticks.every((tick, index) => valid(tick) && (index === 0 || (consecutive ? tick.epoch === ticks[index - 1].epoch + tickInterval : tick.epoch > ticks[index - 1].epoch)))) return false;
             ticks.forEach(tick => process(tick, false));
             return true;
         },

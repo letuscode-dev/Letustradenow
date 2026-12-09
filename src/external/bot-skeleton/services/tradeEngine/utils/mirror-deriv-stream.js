@@ -12,7 +12,7 @@ export const mirrorTickDigit = (quote, pipSize) => {
 };
 
 /** Attach to a Deriv connection; the caller reattaches after reconnection. */
-export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
+export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, latestHistory = false, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
     const tickInterval = intervalOverride === undefined ? (symbol.startsWith('R_') ? 2 : 1) : intervalOverride;
     let subscription = null;
     let tickSubscriptionId = null;
@@ -46,7 +46,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         return values.map((quote, index) => ({ epoch: times[index] == null || times[index] === '' ? null : Number(times[index]),
             quote, digit: mirrorTickDigit(quote, precision) }));
     };
-    const stream = createMirrorStream({ runtime, journal, tickInterval, history: (start, end) => fetchHistory(start, end) });
+    const stream = createMirrorStream({ runtime, journal, tickInterval, rejectSameEpoch: latestHistory, history: (start, end) => fetchHistory(start, end) });
 
     const startBootstrap = (tick, precision) => {
         const version = generation;
@@ -55,12 +55,21 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Initial tick history timed out')), 5000); });
         const cancelled = new Promise(resolve => { cancelBootstrap = () => resolve(null); });
         bootstrapPromise = Promise.race([
-            Promise.resolve().then(() => fetchHistory(tick.epoch - initialHistoryTicks * tickInterval, tick.epoch - tickInterval, precision)),
+            Promise.resolve().then(async () => {
+                if (!latestHistory) return fetchHistory(tick.epoch - initialHistoryTicks * tickInterval, tick.epoch - tickInterval, precision);
+                const response = await getApi().send({ ticks_history: symbol, end: String(tick.epoch - 1), count: initialHistoryTicks, style: 'ticks' });
+                if (response?.error) throw new Error(response.error.message || 'Tick history request failed');
+                const prices = response?.history?.prices, times = response?.history?.times;
+                if (!Array.isArray(prices) || !Array.isArray(times) || prices.length !== times.length ||
+                    (response.pip_size != null && Number(response.pip_size) !== Number(precision))) throw new Error('Invalid tick history');
+                return prices.map((quote, index) => ({ epoch: times[index] == null || times[index] === '' ? null : Number(times[index]), quote, digit: mirrorTickDigit(quote, precision) }));
+            }),
             timeout, cancelled,
         ]).then(ticks => {
             if (version !== generation || ticks === null) return;
-            if (ticks.length !== initialHistoryTicks || ticks[0]?.epoch !== tick.epoch - initialHistoryTicks * tickInterval ||
-                ticks[ticks.length - 1]?.epoch !== tick.epoch - tickInterval || !stream.seed(ticks, initialHistoryTicks)) {
+            if (ticks.length !== initialHistoryTicks || (latestHistory ? ticks[ticks.length - 1]?.epoch >= tick.epoch :
+                (ticks[0]?.epoch !== tick.epoch - initialHistoryTicks * tickInterval || ticks[ticks.length - 1]?.epoch !== tick.epoch - tickInterval)) ||
+                !stream.seed(ticks, initialHistoryTicks, !latestHistory)) {
                 throw new Error('Initial tick history is incomplete or out of order');
             }
             journal({ type: 'initial_history_ready', count: initialHistoryTicks });

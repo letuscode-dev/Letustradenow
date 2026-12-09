@@ -8,6 +8,7 @@ import './check_direction';
 import './tick_analysis';
 import './last_digit';
 import './third_tick_anchor_differs';
+import './anchor_transition_matrix';
 import './three_reference_over';
 import './virtual_loss_over';
 import './last_two_high_under_eight';

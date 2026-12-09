@@ -1,0 +1,52 @@
+import { createMirrorRiskState } from './mirror-risk';
+import { formatTradeEventJournal } from './trade-event-journal';
+
+export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000, random = Math.random }) => {
+    const size = Number(windowSize);
+    if (!symbol || !Number.isInteger(size) || size < 2 || size > 1000) {
+        throw new Error('Select a market and a history window between 2 and 1000 ticks.');
+    }
+    const clear = state => {
+        state.digits = [];
+        state.matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
+        state.lastEpoch = null;
+    };
+    return {
+        multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
+        staleBufferedAnalysisOnly: true, capturePrecision: true, resetOnUnverifiableDisconnect: true,
+        initialHistoryTicks: size, latestHistory: true,
+        tickInterval: market => /^1HZ\d+V$/.test(market) ? 1 : /^R_\d+$/.test(market) ? 2 : null,
+        createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0 }),
+        createDetector: () => { const state = { signalId: 0 }; clear(state); return state; },
+        evaluate(state, digit, _risk, market, epoch, executable, available) {
+            if (market !== symbol || !Number.isInteger(digit) || digit < 0 || digit > 9 ||
+                !Number.isInteger(epoch) || (state.lastEpoch !== null && epoch <= state.lastEpoch)) return null;
+            state.lastEpoch = epoch;
+            const digits = state.digits;
+            if (digits.length) state.matrix[digits[digits.length - 1]][digit] += 1;
+            digits.push(digit);
+            if (digits.length > size) {
+                state.matrix[digits[0]][digits[1]] -= 1;
+                digits.shift();
+            }
+            if (digits.length < size || !executable || !available) return null;
+            const row = state.matrix[digit];
+            const max = Math.max(...row);
+            if (!max) return null;
+            const tied = row.map((count, index) => count === max ? index : -1).filter(index => index >= 0);
+            return { tickIndex: ++state.signalId, anchor: digit, barrier: tied[Math.floor(random() * tied.length)], contractType: 'DIGITDIFF', duration: 1 };
+        },
+        reset: clear,
+        recordSkip() {},
+        recordPurchase: risk => { risk.trades += 1; },
+        applySettlement(risk, outcome, round) {
+            if (!outcome || !['won', 'lost'].includes(outcome.result) || !Number.isFinite(outcome.profit) ||
+                (outcome.result === 'won' && outcome.profit < 0) || (outcome.result === 'lost' && outcome.profit >= 0)) throw new Error('Invalid settlement');
+            risk.totalProfit = round(risk.totalProfit + outcome.profit);
+            if (outcome.result === 'won') risk.wins += 1; else risk.losses += 1;
+        },
+        statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit }),
+        formatPattern: signal => `Anchor ${signal.anchor} → Differs ${signal.barrier}`,
+        formatJournal: (event, currency) => formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Anchor Transition Matrix'),
+    };
+};

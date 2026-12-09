@@ -284,6 +284,7 @@ import {
     resetStrategyVotingState,
 } from '../utils/strategy-voting-engine';
 import { createThirdTickAnchorDiffersStrategy } from '../utils/third-tick-anchor-differs';
+import { createAnchorTransitionMatrixStrategy } from '../utils/anchor-transition-matrix';
 import { createThreeReferenceOverStrategy } from '../utils/three-reference-over';
 import { createVirtualLossOverStrategy } from '../utils/virtual-loss-over';
 import {
@@ -637,6 +638,20 @@ const getBotInterface = tradeEngine => {
             return tradeEngine.stop(...args);
         },
         purchase: contract_type => tradeEngine.purchase(contract_type),
+        runAnchorTransitionMatrix: async (stake, windowSize = 1000) => {
+            const options = tradeEngine.tradeOptions || {};
+            const types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) {
+                throw new Error('Anchor Transition Matrix requires Digit Differs.');
+            }
+            if ((options.duration_unit != null && options.duration_unit !== 't') || (options.duration != null && Number(options.duration) !== 1)) {
+                throw new Error('Anchor Transition Matrix requires a duration of one tick.');
+            }
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Anchor Transition Matrix requires stake as the trade basis.');
+            const strategy = createAnchorTransitionMatrixStrategy({ symbol: options.symbol, windowSize });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol] }, strategy,
+                label: 'Anchor Transition Matrix', seedHistory: false });
+        },
         runThirdTickAnchorDiffers: async stake => {
             const symbol = tradeEngine.tradeOptions?.symbol;
             if (!symbol) throw new Error('Select a market before starting Third Tick Anchor Differs.');

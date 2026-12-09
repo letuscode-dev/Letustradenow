@@ -170,6 +170,10 @@ const delayExecution = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ensureFreeBotBlocksRegistered = async block_string => {
     const imports = [];
 
+    if (block_string.includes('anchor_transition_matrix_run')) {
+        imports.push(import('../blocks/Binary/Tick Analysis/anchor_transition_matrix'));
+    }
+
     if (block_string.includes('double_digit_return_differs_prediction')) {
         imports.push(import('../blocks/Binary/Tick Analysis/double_digit_return_differs_prediction'));
     }
