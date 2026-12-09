@@ -2,7 +2,7 @@ import { createMirrorRiskState } from './mirror-risk';
 import { requireTickDuration } from './tick-duration';
 import { formatTradeEventJournal } from './trade-event-journal';
 
-export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000, duration = 1, overBarrier = 2, random = Math.random, successorMode = 'most' }) => {
+export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000, duration = 1, overBarrier = 2, minimumProbability = 75, random = Math.random, successorMode = 'most' }) => {
     const size = Number(windowSize);
     if (!symbol || !Number.isInteger(size) || size < 2 || size > 1000) {
         throw new Error('Select a market and a history window between 2 and 1000 ticks.');
@@ -15,6 +15,12 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
         throw new Error('Over barrier must be an integer from 0 to 8.');
     }
     const overDigit = Number(overBarrier);
+    if (successorMode === 'over2' && (minimumProbability == null || typeof minimumProbability === 'boolean' ||
+        (typeof minimumProbability === 'string' && !minimumProbability.trim()) || !Number.isFinite(Number(minimumProbability)) ||
+        Number(minimumProbability) < 0 || Number(minimumProbability) > 100)) {
+        throw new Error('Minimum probability must be between 0 and 100 percent.');
+    }
+    const minimumPercent = Number(minimumProbability);
     const clear = state => {
         state.digits = [];
         state.matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
@@ -42,12 +48,12 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
             if (successorMode === 'over2') {
                 if (!executable || !available) return null;
                 const row = state.matrix[digit];
-                const maximum = Math.max(...row);
-                if (!maximum) return null;
-                const successors = row.flatMap((count, successor) => count === maximum ? [successor] : []);
-                const successor = successors[Math.floor(random() * successors.length)];
-                if (successor <= overDigit) return null;
-                return { tickIndex: ++state.signalId, anchor: digit, successor, barrier: overDigit, contractType: 'DIGITOVER', duration: contractDuration };
+                const total = row.reduce((sum, count) => sum + count, 0);
+                if (!total) return null;
+                const over = row.slice(overDigit + 1).reduce((sum, count) => sum + count, 0);
+                const probability = 100 * over / total;
+                if (probability < minimumPercent) return null;
+                return { tickIndex: ++state.signalId, anchor: digit, probability, barrier: overDigit, contractType: 'DIGITOVER', duration: contractDuration };
             }
             if (successorMode === 'least') {
                 if (!executable || !available) return null;
@@ -103,10 +109,17 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit }),
         formatPattern: signal => successorMode === 'over2'
-            ? `Anchor ${signal.anchor} → successor ${signal.successor} → Over ${signal.barrier}`
+            ? `Anchor ${signal.anchor} → Over ${signal.barrier} probability ${signal.probability.toFixed(2)}%`
             : `Anchor ${signal.anchor} → Differs ${signal.barrier}`,
-        formatJournal: (event, currency) => formatTradeEventJournal({ ...event, statistics: undefined }, currency,
-            successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
-                : successorMode === 'over2' ? 'Anchor Transition Matrix — Most Frequent Successor Over 2' : 'Anchor Transition Matrix'),
+        formatJournal: (event, currency) => {
+            const entry = formatTradeEventJournal({ ...event, statistics: undefined }, currency,
+                successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
+                    : successorMode === 'over2' ? 'Anchor Transition Matrix — Most Frequent Successor Over 2' : 'Anchor Transition Matrix');
+            if (successorMode === 'over2' && event.type === 'purchase') {
+                entry.message = entry.message.replace('Digit Differs barrier:', 'Digit Over barrier:');
+                if (Number.isFinite(event.signal?.probability)) entry.message += ` | Over probability: ${event.signal.probability.toFixed(2)}%`;
+            }
+            return entry;
+        },
     };
 };

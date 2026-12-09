@@ -39,7 +39,23 @@ it.each([100, 250, 500, 750, 1000])('starts the Over 2 strategy with the configu
     const detector = strategy.createDetector();
     for (let i = 0; i < windowSize; i++) strategy.evaluate(detector, i % 2 ? 8 : 4, {}, '1HZ75V', i + 1, false, true);
     expect(strategy.evaluate(detector, 4, {}, '1HZ75V', windowSize + 1, true, true))
-        .toMatchObject({ anchor: 4, successor: 8, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
+        .toMatchObject({ anchor: 4, probability: 100, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
+});
+
+it.each([[75, true], [76, false]])('passes configured probability %i%% into the Over strategy', async (minimumProbability, shouldTrade) => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 1, duration_unit: 't', basis: 'stake' } });
+    await bot.runAnchorTransitionMatrixOver2(2, 4, 10, 5, 2, minimumProbability);
+    const { strategy, settings } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toMatchObject({ stake: 2, takeProfit: 10, stopLoss: 5, martingale: 2 });
+    const detector = strategy.createDetector();
+    detector.digits = [0, 1, 9];
+    detector.matrix[4] = [1, 0, 0, 1, 1, 1, 0, 0, 0, 0];
+    const signal = strategy.evaluate(detector, 4, {}, '1HZ75V', 1, true, true);
+    if (shouldTrade) expect(signal).toMatchObject({ anchor: 4, probability: 75, barrier: 2 });
+    else expect(signal).toBeNull();
 });
 
 it('rejects incompatible Over 2 contract settings', async () => {

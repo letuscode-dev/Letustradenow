@@ -47,13 +47,15 @@ window.Blockly.Blocks.anchor_transition_matrix_over2_run = {
     definition() {
         return {
             ...window.Blockly.Blocks.anchor_transition_matrix_run.definition(),
-            message0: localize('run Anchor Transition Matrix most frequent successor Over 2 stake %1 tick window %2 take profit %3 stop loss %4 martingale multiplier %5'),
-            tooltip: localize('When the current digit’s most frequent successor is above the selected prediction, trade Digit Over. Take profit and stop loss use session net profit; 0 disables a limit. A martingale multiplier of 1 disables martingale.'),
+            message0: localize('run Anchor Transition Matrix most frequent successor Over 2 stake %1 tick window %2 take profit %3 stop loss %4 martingale multiplier %5 minimum probability (%) %6'),
+            args0: [...window.Blockly.Blocks.anchor_transition_matrix_run.definition().args0,
+                { type: 'input_value', name: 'MIN_PROBABILITY', check: 'Number' }],
+            tooltip: localize('Trade Digit Over when the percentage of observed successors above the selected prediction meets the minimum probability. Take profit and stop loss use session net profit; 0 disables a limit. A martingale multiplier of 1 disables martingale.'),
         };
     },
 };
 window.Blockly.JavaScript.javascriptGenerator.forBlock.anchor_transition_matrix_over2_run = block => {
     const generator = window.Blockly.JavaScript.javascriptGenerator;
     const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
-    return `Bot.runAnchorTransitionMatrixOver2(${read('STAKE', 'null')}, ${read('WINDOW', '1000')}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '1')});\n`;
+    return `Bot.runAnchorTransitionMatrixOver2(${read('STAKE', 'null')}, ${read('WINDOW', '1000')}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '1')}, ${read('MIN_PROBABILITY', '75')});\n`;
 };

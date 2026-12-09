@@ -127,19 +127,20 @@ it.each([
             'third_tick_anchor_differs_run', 'last_two_high_under_eight_run'].includes(runnerType)) {
             const oldXml = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
-            ['TAKE_PROFIT', 'STOP_LOSS', 'MARTINGALE'].forEach(name => oldPurchase.querySelector(`block[type="${runnerType}"] > value[name="${name}"]`)?.remove());
+            ['TAKE_PROFIT', 'STOP_LOSS', 'MARTINGALE', 'MIN_PROBABILITY'].forEach(name => oldPurchase.querySelector(`block[type="${runnerType}"] > value[name="${name}"]`)?.remove());
             oldXml.appendChild(oldPurchase);
             const oldWorkspace = new Blockly.Workspace();
             try {
                 Blockly.Xml.domToWorkspace(oldXml, oldWorkspace);
                 const oldRunner = oldWorkspace.getAllBlocks().find(block => block.type === runnerType);
                 generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
-                expect(generator.forBlock[runnerType](oldRunner)).toMatch(/, 0, 0, 1\);\n$/);
+                const suffix = runnerType === 'anchor_transition_matrix_over2_run' ? /, 0, 0, 1, 75\);\n$/ : /, 0, 0, 1\);\n$/;
+                expect(generator.forBlock[runnerType](oldRunner)).toMatch(suffix);
             } finally { oldWorkspace.dispose(); }
         }
         if (runnerType === 'anchor_transition_matrix_over2_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixOver2(stake, window, take_profit, stop_loss, martingale);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixOver2(stake, window, take_profit, stop_loss, martingale, min_probability);\n');
         }
         if (runnerType === 'anchor_transition_matrix_least_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

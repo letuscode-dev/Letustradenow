@@ -1,8 +1,8 @@
 import { createAnchorTransitionMatrixStrategy } from '../anchor-transition-matrix';
 import { createMirrorBotSession } from '../mirror-bot-session';
 
-const makeRule = (windowSize = 6, random = () => 0, duration = 1, overBarrier = 2) =>
-    createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize, duration, overBarrier, random, successorMode: 'over2' });
+const makeRule = (windowSize = 6, random = () => 0, duration = 1, overBarrier = 2, minimumProbability = 75) =>
+    createAnchorTransitionMatrixStrategy({ symbol: '1HZ25V', windowSize, duration, overBarrier, minimumProbability, random, successorMode: 'over2' });
 
 it.each(Array.from({ length: 10 }, (_, digit) => [digit]))('uses current digit %i as the anchor', anchor => {
     const rule = makeRule(4);
@@ -10,28 +10,59 @@ it.each(Array.from({ length: 10 }, (_, digit) => [digit]))('uses current digit %
     state.digits = [0, 1, (anchor + 1) % 10];
     state.matrix[anchor][8] = 3;
     expect(rule.evaluate(state, anchor, {}, '1HZ25V', 1, true, true))
-        .toMatchObject({ anchor, successor: 8, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
+        .toMatchObject({ anchor, probability: 100, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
 });
 
-it.each(Array.from({ length: 10 }, (_, digit) => [digit]))('selects successor %i and applies the Over 2 threshold', successor => {
+it.each(Array.from({ length: 10 }, (_, digit) => [digit]))('includes successor %i in the correct side of the Over 2 calculation', successor => {
     const rule = makeRule(4);
     const state = rule.createDetector();
     state.digits = [0, 1, 9];
     state.matrix[4][successor] = 2;
     const signal = rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true);
     if (successor <= 2) expect(signal).toBeNull();
-    else expect(signal).toMatchObject({ anchor: 4, successor, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
+    else expect(signal).toMatchObject({ anchor: 4, probability: 100, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
 });
 
-it.each([[0, false], [0.999, true]])('breaks a tie before applying the entry condition: %s', (pick, shouldTrade) => {
-    const rule = makeRule(4, () => pick);
+it('uses the combined probability, even when the most frequent individual successor is below the barrier', () => {
+    const random = jest.fn();
+    const rule = makeRule(4, random, 1, 2, 40);
     const state = rule.createDetector();
     state.digits = [0, 1, 9];
-    state.matrix[4][2] = 2;
-    state.matrix[4][8] = 2;
+    state.matrix[4] = [4, 0, 0, 1, 1, 1, 0, 0, 0, 0];
     const signal = rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true);
-    if (shouldTrade) expect(signal).toMatchObject({ successor: 8, barrier: 2 });
+    expect(signal).toMatchObject({ anchor: 4, barrier: 2, probability: 300 / 7 });
+    expect(random).not.toHaveBeenCalled();
+    const journal = rule.formatJournal({ type: 'purchase', barrier: 2, signal, contractId: 9, stake: 1, duration: 1 }, 'USD');
+    expect(journal.message).toContain('Digit Over barrier: 2');
+    expect(journal.message).toContain('Over probability: 42.86%');
+});
+
+it('skips when the most frequent successor is above the barrier but the combined probability is below the threshold', () => {
+    const rule = makeRule(4);
+    const state = rule.createDetector();
+    state.digits = [0, 1, 9];
+    state.matrix[4] = [4, 4, 0, 0, 0, 0, 0, 0, 5, 0];
+    expect(rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true)).toBeNull();
+});
+
+it.each([[75, true], [75.01, false], [74.99, true]])('compares the unrounded 75%% probability against %s%%', (minimum, shouldTrade) => {
+    const rule = makeRule(4, () => 0, 1, 2, minimum);
+    const state = rule.createDetector();
+    state.digits = [0, 1, 9];
+    state.matrix[4] = [1, 0, 0, 1, 1, 1, 0, 0, 0, 0];
+    const signal = rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true);
+    if (shouldTrade) expect(signal).toMatchObject({ probability: 75, barrier: 2 });
     else expect(signal).toBeNull();
+});
+
+it('allows a zero threshold but still requires at least one observed transition', () => {
+    const rule = makeRule(4, () => 0, 1, 2, 0);
+    const state = rule.createDetector();
+    state.digits = [0, 1, 9];
+    expect(rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true)).toBeNull();
+    state.digits = [0, 1, 9];
+    state.matrix[4][0] = 1;
+    expect(rule.evaluate(state, 4, {}, '1HZ25V', 2, true, true)).toMatchObject({ probability: 0, barrier: 2 });
 });
 
 it('skips empty rows, history, busy, wrong-market and duplicate ticks', () => {
@@ -52,6 +83,10 @@ it.each([-1, 9, 1.5, '', true])('rejects invalid Over barrier %p', barrier => {
     expect(() => makeRule(6, () => 0, 1, barrier)).toThrow('Over barrier must be an integer from 0 to 8');
 });
 
+it.each([-1, 100.01, '', true, null, Infinity])('rejects invalid probability threshold %p', minimum => {
+    expect(() => makeRule(6, () => 0, 1, 2, minimum)).toThrow('Minimum probability must be between 0 and 100 percent');
+});
+
 it.each([[0, 1, true], [4, 4, false], [4, 5, true], [8, 8, false], [8, 9, true]])(
     'uses configured barrier %i for both the successor threshold and the contract', (barrier, successor, trade) => {
         const rule = makeRule(4, () => 0, 3, barrier);
@@ -59,7 +94,7 @@ it.each([[0, 1, true], [4, 4, false], [4, 5, true], [8, 8, false], [8, 9, true]]
         state.digits = [0, 1, 9];
         state.matrix[4][successor] = 2;
         const signal = rule.evaluate(state, 4, {}, '1HZ25V', 1, true, true);
-        if (trade) expect(signal).toMatchObject({ anchor: 4, successor, barrier, duration: 3, contractType: 'DIGITOVER' });
+        if (trade) expect(signal).toMatchObject({ anchor: 4, probability: 100, barrier, duration: 3, contractType: 'DIGITOVER' });
         else expect(signal).toBeNull();
     }
 );
@@ -79,10 +114,11 @@ it.each([4, 100, 1000])('matches an independent rolling matrix and signal calcul
         const matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
         for (let j = 1; j < digits.length; j++) matrix[digits[j - 1]][digits[j]]++;
         expect(state.matrix).toEqual(matrix);
-        const max = Math.max(...matrix[digit]);
-        const successor = matrix[digit].indexOf(max);
-        if (digits.length < size || !executable || !available || !max || successor <= 2) expect(signal).toBeNull();
-        else expect(signal).toMatchObject({ anchor: digit, successor, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
+        const total = matrix[digit].reduce((sum, count) => sum + count, 0);
+        const over = matrix[digit].slice(3).reduce((sum, count) => sum + count, 0);
+        const probability = 100 * over / total;
+        if (digits.length < size || !executable || !available || !total || probability < 75) expect(signal).toBeNull();
+        else expect(signal).toMatchObject({ anchor: digit, probability, barrier: 2, contractType: 'DIGITOVER', duration: 1 });
     }
 });
 
@@ -101,7 +137,7 @@ it('loads history, buys once, updates while busy, and keeps the matrix through l
             return {};
         }) };
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const rule = makeRule(6, () => 0, 5, 4);
+    const rule = makeRule(6, () => 0, 5, 4, 60);
     const createDetector = rule.createDetector;
     let detector;
     rule.createDetector = () => { detector = createDetector(); return detector; };

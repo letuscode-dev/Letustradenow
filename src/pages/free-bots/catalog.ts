@@ -19,7 +19,7 @@ export const FREE_BOTS: FreeBot[] = [{
 }, {
     id: 'anchor-transition-matrix-over2',
     title: 'Anchor Transition Matrix — Most Frequent Successor Over 2',
-    description: 'Trades Digit Over when the current digit’s most frequent successor exceeds the configured prediction. Configure market, stake, prediction, duration, tick window, take profit, stop loss and martingale before running.',
+    description: 'Trades Digit Over when the percentage of observed successors above the configured prediction meets the minimum probability. Configure market, stake, prediction, duration, tick window, minimum probability, take profit, stop loss and martingale before running.',
     tags: ['Digit Over', 'Configurable duration', 'Configurable tick window'],
     xml: ANCHOR_TRANSITION_MATRIX_OVER2_XML,
 }];

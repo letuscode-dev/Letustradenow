@@ -41,6 +41,10 @@ it('publishes the separate Over 2 strategy with one tick and a configurable 1,00
     expect(doc.querySelector('value[name="DURATION"] field')?.getAttribute('id')).toBe('anchor_matrix_over2_duration');
     expect(doc.querySelector('statement[name="INITIALIZATION"] field[id="anchor_matrix_over2_duration"]')?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe('1');
     expect(doc.querySelector('value[name="PREDICTION"] field')?.textContent).toBe('2');
+    const probability = doc.querySelector('statement[name="INITIALIZATION"] field[id="anchor_matrix_over2_min_probability"]');
+    expect(probability?.textContent).toBe('Minimum Probability (%)');
+    expect(probability?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe('75');
+    expect(doc.querySelector('block[type="anchor_transition_matrix_over2_run"] value[name="MIN_PROBABILITY"] field')?.getAttribute('id')).toBe('anchor_matrix_over2_min_probability');
     const setting = doc.querySelector('statement[name="INITIALIZATION"] field[id="anchor_matrix_over2_window"]');
     expect(setting?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe('1000');
     expect(doc.querySelector('block[type="anchor_transition_matrix_over2_run"] value[name="WINDOW"] field')?.getAttribute('id')).toBe('anchor_matrix_over2_window');

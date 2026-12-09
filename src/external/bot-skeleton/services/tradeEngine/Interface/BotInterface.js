@@ -478,7 +478,7 @@ const getBotInterface = tradeEngine => {
         await session.finished;
     };
 
-    const runAnchorTransitionMatrix = async (stake, windowSize = 1000, successorMode = 'most', takeProfit = 0, stopLoss = 0, martingale = 1) => {
+    const runAnchorTransitionMatrix = async (stake, windowSize = 1000, successorMode = 'most', takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => {
         const options = tradeEngine.tradeOptions || {};
         const types = tradeEngine.options?.contractTypes;
         const over2 = successorMode === 'over2';
@@ -492,7 +492,7 @@ const getBotInterface = tradeEngine => {
         }
         if (options.basis != null && options.basis !== 'stake') throw new Error('Anchor Transition Matrix requires stake as the trade basis.');
         const strategy = createAnchorTransitionMatrixStrategy({ symbol: options.symbol, windowSize, successorMode,
-            duration: options.duration ?? 1, overBarrier: over2 ? (options.prediction ?? 2) : 2 });
+            duration: options.duration ?? 1, overBarrier: over2 ? (options.prediction ?? 2) : 2, minimumProbability });
         const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
         return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol], ...controls }, strategy,
             label: successorMode === 'least' ? 'Anchor Transition Matrix — Least Frequent Successor'
@@ -664,7 +664,7 @@ const getBotInterface = tradeEngine => {
         purchase: contract_type => tradeEngine.purchase(contract_type),
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
-        runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale),
+        runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),
         runThirdTickAnchorDiffers: async (stake, takeProfit = 0, stopLoss = 0, martingale = 1) => {
             const options = tradeEngine.tradeOptions || {};
             const symbol = options.symbol;
