@@ -40,10 +40,9 @@ it.each([100, 250, 500, 750, 1000])('starts the least-successor strategy with a 
     expect(options.strategy.initialHistoryTicks).toBe(windowSize);
     const detector = options.strategy.createDetector();
     for (let index = 0; index < windowSize; index++) options.strategy.evaluate(detector, index % 2, {}, '1HZ75V', index + 1, false, true);
-    const signal = options.strategy.evaluate(detector, 0, {}, '1HZ75V', windowSize + 1, true, true);
-    expect(signal.barrier).toBeGreaterThanOrEqual(0);
-    expect(signal.barrier).toBeLessThanOrEqual(9);
-    expect(signal.barrier).not.toBe(1);
+    expect(detector.digits).toHaveLength(windowSize);
+    expect(detector.armed[1]).toBeGreaterThanOrEqual(1);
+    expect(detector.armed[1]).toBeLessThanOrEqual(9);
 });
 
 it('does not start another bot on an account while a stopped session still monitors its contract', async () => {

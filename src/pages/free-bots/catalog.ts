@@ -12,7 +12,7 @@ export const FREE_BOTS: FreeBot[] = [{
 }, {
     id: 'anchor-transition-matrix-least',
     title: 'Anchor Transition Matrix — Least Frequent Successor',
-    description: 'Trades one-tick Digit Differs using the least frequent successor, including digits with no occurrences. Set Tick window (2–1,000) under Run once at start before running.',
+    description: 'For each anchor, waits for its least frequent successor, then trades one-tick Differs on the anchor. Set Tick window (2–1,000) under Run once at start before running.',
     tags: ['Digit Differs', '1 Tick', 'Configurable tick window'],
     xml: ANCHOR_TRANSITION_MATRIX_LEAST_XML,
 }];

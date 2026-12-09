@@ -29,7 +29,7 @@ window.Blockly.Blocks.anchor_transition_matrix_least_run = {
         return {
             ...window.Blockly.Blocks.anchor_transition_matrix_run.definition(),
             message0: localize('run Anchor Transition Matrix least frequent successor stake %1 tick window %2'),
-            tooltip: localize('Trades one-tick Differs against the least frequent successor, including digits with zero occurrences, in a rolling window of 2 to 1,000 ticks.'),
+            tooltip: localize('For each anchor digit, wait for its selected least frequent successor, then trade one-tick Differs on that anchor.'),
         };
     },
 };
