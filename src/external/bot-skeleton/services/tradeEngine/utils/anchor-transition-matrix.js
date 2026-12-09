@@ -11,12 +11,11 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
         state.digits = [];
         state.matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
         state.lastEpoch = null;
-        state.armed = Array(10).fill(null);
     };
     return {
         multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
         staleBufferedAnalysisOnly: true, capturePrecision: true, resetOnUnverifiableDisconnect: true,
-        initialHistoryTicks: size, latestHistory: true,
+        initialHistoryTicks: size, latestHistory: true, requireConsecutiveInitialHistory: true,
         tickInterval: market => /^1HZ\d+V$/.test(market) ? 1 : /^R_\d+$/.test(market) ? 2 : null,
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0 }),
         createDetector: () => { const state = { signalId: 0 }; clear(state); return state; },
@@ -24,15 +23,6 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
             if (market !== symbol || !Number.isInteger(digit) || digit < 0 || digit > 9 ||
                 !Number.isInteger(epoch) || (state.lastEpoch !== null && epoch <= state.lastEpoch)) return null;
             state.lastEpoch = epoch;
-            const matchedAnchors = [];
-            if (successorMode === 'least') {
-                state.armed.forEach((successor, anchor) => {
-                    if (successor === digit) {
-                        matchedAnchors.push(anchor);
-                        state.armed[anchor] = null;
-                    }
-                });
-            }
             const digits = state.digits;
             if (digits.length) state.matrix[digits[digits.length - 1]][digit] += 1;
             digits.push(digit);
@@ -41,23 +31,48 @@ export const createAnchorTransitionMatrixStrategy = ({ symbol, windowSize = 1000
                 digits.shift();
             }
             if (digits.length < size) return null;
-            const row = state.matrix[digit];
-            const max = Math.max(...row);
             if (successorMode === 'least') {
-                if (max) {
-                    const min = Math.min(...row);
-                    const tied = row.map((count, successor) => count === min ? successor : -1).filter(successor => successor >= 0);
-                    state.armed[digit] = tied[Math.floor(random() * tied.length)];
-                } else {
-                    state.armed[digit] = null;
-                }
-                if (!executable || !available || !matchedAnchors.length) return null;
-                const anchor = matchedAnchors[Math.floor(random() * matchedAnchors.length)];
+                if (!executable || !available) return null;
+                let bestCount = null;
+                let bestTotal = 1;
+                let anchors = [];
+                state.matrix.forEach((row, anchor) => {
+                    const total = row.reduce((sum, value) => sum + value, 0);
+                    const count = row[digit];
+                    if (!total || count !== Math.min(...row)) return;
+                    const comparison = bestCount === null ? -1 : count * bestTotal - bestCount * total;
+                    if (comparison < 0) {
+                        bestCount = count;
+                        bestTotal = total;
+                        anchors = [anchor];
+                    } else if (comparison === 0) {
+                        anchors.push(anchor);
+                    }
+                });
+                if (!anchors.length) return null;
+                const anchor = anchors[Math.floor(random() * anchors.length)];
                 return { tickIndex: ++state.signalId, anchor, trigger: digit, barrier: anchor, contractType: 'DIGITDIFF', duration: 1 };
             }
-            if (!executable || !available || !max) return null;
-            const tied = row.map((count, index) => count === max ? index : -1).filter(index => index >= 0);
-            return { tickIndex: ++state.signalId, anchor: digit, barrier: tied[Math.floor(random() * tied.length)], contractType: 'DIGITDIFF', duration: 1 };
+            if (!executable || !available) return null;
+            let bestCount = 0;
+            let bestTotal = 1;
+            let anchors = [];
+            state.matrix.forEach((row, anchor) => {
+                const count = row[digit];
+                if (!count || count !== Math.max(...row)) return;
+                const total = row.reduce((sum, value) => sum + value, 0);
+                const comparison = count * bestTotal - bestCount * total;
+                if (comparison > 0) {
+                    bestCount = count;
+                    bestTotal = total;
+                    anchors = [anchor];
+                } else if (comparison === 0) {
+                    anchors.push(anchor);
+                }
+            });
+            if (!anchors.length) return null;
+            const anchor = anchors[Math.floor(random() * anchors.length)];
+            return { tickIndex: ++state.signalId, anchor, trigger: digit, barrier: anchor, contractType: 'DIGITDIFF', duration: 1 };
         },
         reset: clear,
         recordSkip() {},

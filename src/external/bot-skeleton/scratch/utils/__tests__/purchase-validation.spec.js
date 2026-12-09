@@ -73,6 +73,7 @@ it.each([
     ['Three Reference Over', 'three_reference_over_run'],
     ['High Digits Under', 'last_two_high_under_eight_run'],
     ['Virtual Loss Over', 'virtual_loss_over_run'],
+    ['Anchor Transition Matrix Most', 'anchor_transition_matrix_run'],
     ['Anchor Transition Matrix Least', 'anchor_transition_matrix_least_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
@@ -84,11 +85,14 @@ it.each([
                 ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
                 : runnerType === 'anchor_transition_matrix_least_run'
                     ? require('../../../../../pages/free-bots/bots/anchor-transition-matrix-least').ANCHOR_TRANSITION_MATRIX_LEAST_XML
-                    : require('../../../../../pages/free-bots/bots/virtual-loss-over').VIRTUAL_LOSS_OVER_XML;
+                    : runnerType === 'anchor_transition_matrix_run'
+                        ? require('../../../../../pages/free-bots/bots/anchor-transition-matrix').ANCHOR_TRANSITION_MATRIX_XML
+                        : require('../../../../../pages/free-bots/bots/virtual-loss-over').VIRTUAL_LOSS_OVER_XML;
     const previous = window.Blockly;
     const previousBefore = Blockly.Blocks.before_purchase;
     const previousRunner = Blockly.Blocks[runnerType];
     const previousAnchorRunner = Blockly.Blocks.anchor_transition_matrix_run;
+    const previousLeastRunner = Blockly.Blocks.anchor_transition_matrix_least_run;
     const previousTrade = Blockly.Blocks.trade_definition;
     const previousOptions = Blockly.Blocks.trade_definition_tradeoptions;
     const workspace = new Blockly.Workspace();
@@ -105,7 +109,7 @@ it.each([
             if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
-            else if (runnerType === 'anchor_transition_matrix_least_run') require('../../blocks/Binary/Tick Analysis/anchor_transition_matrix');
+            else if (['anchor_transition_matrix_run', 'anchor_transition_matrix_least_run'].includes(runnerType)) require('../../blocks/Binary/Tick Analysis/anchor_transition_matrix');
             else require('../../blocks/Binary/Tick Analysis/virtual_loss_over');
         });
         const template = Blockly.utils.xml.textToDom(templateXml);
@@ -118,6 +122,10 @@ it.each([
         if (runnerType === 'anchor_transition_matrix_least_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrixLeast(stake, window);\n');
+        }
+        if (runnerType === 'anchor_transition_matrix_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAnchorTransitionMatrix(stake, window);\n');
         }
         if (runnerType === 'third_tick_anchor_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
@@ -191,6 +199,10 @@ it.each([
         if (runnerType === 'anchor_transition_matrix_least_run') {
             if (previousAnchorRunner) Blockly.Blocks.anchor_transition_matrix_run = previousAnchorRunner;
             else delete Blockly.Blocks.anchor_transition_matrix_run;
+        }
+        if (runnerType === 'anchor_transition_matrix_run') {
+            if (previousLeastRunner) Blockly.Blocks.anchor_transition_matrix_least_run = previousLeastRunner;
+            else delete Blockly.Blocks.anchor_transition_matrix_least_run;
         }
         if (previousTrade) Blockly.Blocks.trade_definition = previousTrade;
         else delete Blockly.Blocks.trade_definition;

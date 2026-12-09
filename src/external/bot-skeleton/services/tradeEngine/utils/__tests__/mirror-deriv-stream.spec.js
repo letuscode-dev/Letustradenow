@@ -1,6 +1,31 @@
 import { createMirrorDerivStream, mirrorTickDigit } from '../mirror-deriv-stream';
 
 describe('Deriv mirror stream', () => {
+    it.each([
+        ['1HZ25V', 1, 10, [6, 7, 8, 9], true],
+        ['1HZ25V', 1, 10, [5, 7, 8, 9], false],
+        ['R_25', 2, 100, [92, 94, 96, 98], true],
+        ['R_25', 2, 100, [90, 94, 96, 98], false],
+        ['frxEURUSD', null, 10, [5, 7, 8, 9], true],
+    ])('validates initial history for %s, interval %s, first epoch %s, history %s: %s', async (symbol, tickInterval, firstEpoch, times, valid) => {
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn(), staleBufferedAnalysisOnly: true };
+        const first = { msg_type: 'tick', subscription: { id: 's' }, tick: { symbol, epoch: firstEpoch, quote: 1.24, pip_size: 2 } };
+        const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: () => ({ unsubscribe: jest.fn() }) }),
+            send: jest.fn(async request => request.ticks ? first : { history: { times, prices: [1.20, 1.21, 1.22, 1.23] }, pip_size: 2 }) };
+        const journal = jest.fn();
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal, onDisconnect: jest.fn(), symbol, tickInterval,
+            initialHistoryTicks: 4, latestHistory: true, requireConsecutiveInitialHistory: true });
+        try {
+            await stream.attach();
+            await stream.whenReady();
+            const historical = runtime.tick.mock.calls.filter(call => call[2] === false);
+            expect(historical.map(call => call[1])).toEqual(valid ? times : []);
+            expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: valid ? 'initial_history_ready' : 'initial_tick_history_unavailable' }));
+            expect(runtime.stop).not.toHaveBeenCalled();
+        } finally { stream.detach(); }
+    });
+
     it('preserves the rate-limit error code from a rejected subscription response', async () => {
         const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
             onMessage: () => ({ subscribe: () => ({ unsubscribe: jest.fn() }) }),

@@ -12,7 +12,7 @@ export const mirrorTickDigit = (quote, pipSize) => {
 };
 
 /** Attach to a Deriv connection; the caller reattaches after reconnection. */
-export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, latestHistory = false, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
+export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, latestHistory = false, requireConsecutiveInitialHistory = false, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
     const tickInterval = intervalOverride === undefined ? (symbol.startsWith('R_') ? 2 : 1) : intervalOverride;
     let subscription = null;
     let tickSubscriptionId = null;
@@ -69,7 +69,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             if (version !== generation || ticks === null) return;
             if (ticks.length !== initialHistoryTicks || (latestHistory ? ticks[ticks.length - 1]?.epoch >= tick.epoch :
                 (ticks[0]?.epoch !== tick.epoch - initialHistoryTicks * tickInterval || ticks[ticks.length - 1]?.epoch !== tick.epoch - tickInterval)) ||
-                !stream.seed(ticks, initialHistoryTicks, !latestHistory)) {
+                !stream.seed(ticks, initialHistoryTicks, !latestHistory || (requireConsecutiveInitialHistory && tickInterval !== null))) {
                 throw new Error('Initial tick history is incomplete or out of order');
             }
             journal({ type: 'initial_history_ready', count: initialHistoryTicks });
