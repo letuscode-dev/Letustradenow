@@ -89,6 +89,7 @@ import {
     syncFddSettings,
 } from '../utils/first-decimal-digit-differ';
 import { createFrequencyGroupDiffersStrategy } from '../utils/frequency-group-differs';
+import { createSuddenSurgeDiffersStrategy } from '../utils/sudden-surge-differs';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
 import {
@@ -666,6 +667,19 @@ const getBotInterface = tradeEngine => {
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),
+        runSuddenSurgeDiffers: async (stake, windowSize = 10, takeProfit = 0, stopLoss = 0, martingale = 1, minimumOccurrences = 3) => {
+            const options = tradeEngine.tradeOptions || {};
+            const types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) {
+                throw new Error('Sudden Surge Differs requires Digit Differs.');
+            }
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Sudden Surge Differs requires a duration in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Sudden Surge Differs requires stake as the trade basis.');
+            const strategy = createSuddenSurgeDiffersStrategy({ symbol: options.symbol, windowSize, minimumOccurrences, duration: options.duration ?? 1 });
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
+                label: 'Sudden Surge Differs', seedHistory: false });
+        },
         runFrequencyGroupDiffers: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, signalMarket = '1HZ75V') => {
             const options = tradeEngine.tradeOptions || {};
             const types = tradeEngine.options?.contractTypes;

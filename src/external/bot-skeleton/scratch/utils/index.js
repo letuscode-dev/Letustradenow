@@ -177,6 +177,9 @@ const ensureFreeBotBlocksRegistered = async block_string => {
     if (block_string.includes('frequency_group_differs_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/frequency_group_differs'));
     }
+    if (block_string.includes('sudden_surge_differs_run')) {
+        imports.push(import('../blocks/Binary/Tick Analysis/sudden_surge_differs'));
+    }
 
     if (block_string.includes('double_digit_return_differs_prediction')) {
         imports.push(import('../blocks/Binary/Tick Analysis/double_digit_return_differs_prediction'));

@@ -11,6 +11,26 @@ beforeEach(() => {
     api_base.account_info = { loginid: 'A', currency: 'USD' };
     api_base.account_id = 'A';
 });
+
+it('starts Sudden Surge Differs with the selected market, duration and controls', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+        tradeOptions: { symbol: '1HZ25V', amount: 2, duration: 4, duration_unit: 't', basis: 'stake' } });
+    await bot.runSuddenSurgeDiffers(1, 7, 15, 8, 2, 3);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toEqual({ stake: 2, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: 2 });
+    expect(strategy.initialHistoryTicks).toBe(14);
+    const state = strategy.createDetector();
+    [0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3].forEach((digit, i) => strategy.evaluate(state, digit, {}, '1HZ25V', i + 1, false, true));
+    expect(strategy.evaluate(state, 3, {}, '1HZ25V', 15, true, true)).toMatchObject({ barrier: 3, duration: 4 });
+});
+
+it('rejects incompatible Sudden Surge contracts before starting a session', async () => {
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(bot.runSuddenSurgeDiffers(1)).rejects.toThrow('requires Digit Differs');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
 afterEach(() => {
     for (const [options] of createMirrorBotSession.mock.calls) options.onCleanup?.();
 });

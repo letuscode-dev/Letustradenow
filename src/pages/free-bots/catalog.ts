@@ -2,6 +2,7 @@ import { ANCHOR_TRANSITION_MATRIX_XML } from './bots/anchor-transition-matrix';
 import { ANCHOR_TRANSITION_MATRIX_LEAST_XML } from './bots/anchor-transition-matrix-least';
 import { ANCHOR_TRANSITION_MATRIX_OVER2_XML } from './bots/anchor-transition-matrix-over2';
 import { FREQUENCY_GROUP_DIFFERS_XML } from './bots/frequency-group-differs';
+import { SUDDEN_SURGE_DIFFERS_XML } from './bots/sudden-surge-differs';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
@@ -29,4 +30,10 @@ export const FREE_BOTS: FreeBot[] = [{
     description: 'Each fresh digit on Market A triggers a Digit Differs trade on Market B against that same digit. Select Market A in the bot block and Market B in Trade parameters.',
     tags: ['Digit Differs', 'Two configurable markets', 'Configurable duration'],
     xml: FREQUENCY_GROUP_DIFFERS_XML,
+}, {
+    id: 'sudden-surge-differs',
+    title: 'Sudden Surge Differs',
+    description: 'Trades Digit Differs on a digit absent from the older window that suddenly appears frequently in the newer window. Configure the market, window size, occurrence threshold, duration, stake and risk controls.',
+    tags: ['Digit Differs', 'Configurable windows', 'Configurable duration'],
+    xml: SUDDEN_SURGE_DIFFERS_XML,
 }];

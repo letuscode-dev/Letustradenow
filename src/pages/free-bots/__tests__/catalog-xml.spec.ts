@@ -1,6 +1,6 @@
 import { FREE_BOTS } from '../catalog';
 
-it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-transition-matrix-over2', 'frequency-group-differs'])(
+it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-transition-matrix-over2', 'frequency-group-differs', 'sudden-surge-differs'])(
     'exposes disabled-by-default risk settings for %s', id => {
         const bot = FREE_BOTS.find(entry => entry.id === id)!;
         const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
@@ -14,6 +14,18 @@ it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-t
         }
     }
 );
+
+it('publishes Sudden Surge Differs with its configurable defaults', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'sudden-surge-differs');
+    expect(bot?.title).toBe('Sudden Surge Differs');
+    const doc = new DOMParser().parseFromString(bot!.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITDIFF');
+    for (const [id, value] of [['sudden_surge_window', '10'], ['sudden_surge_min_occurrences', '3'], ['sudden_surge_duration', '1']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="sudden_surge_differs_run"] value[name="MIN_OCCURRENCES"] field')?.getAttribute('id')).toBe('sudden_surge_min_occurrences');
+});
 
 it('publishes the cross-market same-digit bot with the requested defaults and configurable duration and stake', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'frequency-group-differs');
