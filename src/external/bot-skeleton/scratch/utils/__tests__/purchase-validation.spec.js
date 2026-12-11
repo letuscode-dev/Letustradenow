@@ -169,7 +169,7 @@ it.each([
         }
         if (runnerType === 'digit_frequency_rise_over_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitFrequencyRiseOver(stake, window, take_profit, stop_loss, martingale);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitFrequencyRiseOver(stake, window, take_profit, stop_loss, payout_percent);\n');
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

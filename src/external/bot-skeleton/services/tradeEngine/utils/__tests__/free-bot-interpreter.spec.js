@@ -36,7 +36,7 @@ it.each([
     ['runAnchorTransitionMatrixOver2', [2, 500, 10, 5, 2, 80]],
     ['runFrequencyGroupDiffers', [2, 1000, 10, 5, 2, '1HZ75V']],
     ['runSuddenSurgeDiffers', [2, 10, 10, 5, 2, 3]],
-    ['runDigitFrequencyRiseOver', [2, 1000, 10, 5, 2]],
+    ['runDigitFrequencyRiseOver', [2, 1000, 10, 5, 63]],
     ['runSixContractLoop', [2, 3, 10, 5, 2, 'ODD']],
     ['runLastTwoHighUnderEight', [1, 3, 8, 10, 5, 2]],
     ['runThreeReferenceOver', [1, 5, 50, 2, 3, 4, 6, 2]],

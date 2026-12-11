@@ -2,11 +2,14 @@ import { createMirrorRiskState } from './mirror-risk';
 import { requireTickDuration } from './tick-duration';
 import { formatTradeEventJournal } from './trade-event-journal';
 
-export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000, duration = 1 }) => {
+export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000, duration = 1, payoutPercent = 63 }) => {
     const size = Number(windowSize);
     if (typeof symbol !== 'string' || !symbol.trim()) throw new Error('Select a market for Digit Frequency Rise Over 2.');
     if (windowSize == null || typeof windowSize === 'boolean' || (typeof windowSize === 'string' && !windowSize.trim()) ||
         !Number.isInteger(size) || size < 2 || size > 1000) throw new Error('Tick window must be an integer from 2 to 1000.');
+    if (payoutPercent == null || typeof payoutPercent === 'boolean' || (typeof payoutPercent === 'string' && !payoutPercent.trim()) ||
+        !Number.isFinite(Number(payoutPercent)) || Number(payoutPercent) <= 0) throw new Error('Recovery payout percentage must be positive.');
+    const payout = Number(payoutPercent);
     const market = symbol.trim();
     const contractDuration = requireTickDuration(duration);
     const tickInterval = current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null;
@@ -21,7 +24,11 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
         multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
         staleBufferedAnalysisOnly: true, capturePrecision: true, resetOnUnverifiableDisconnect: true,
         initialHistoryTicks: size, latestHistory: true, requireConsecutiveInitialHistory: true, tickInterval,
-        createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0, recovery: false }),
+        createRisk: settings => {
+            const risk = createMirrorRiskState({ stake: settings.stake });
+            if (!Number.isFinite(risk.initialStake + risk.initialStake * 100 / payout)) throw new Error('Recovery payout percentage produces an invalid stake.');
+            return { ...risk, trades: 0, wins: 0, losses: 0, recovery: false };
+        },
         createDetector: () => { const state = { signalId: 0 }; reset(state); return state; },
         evaluate(state, digit, risk, current, epoch, executable, available) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9 || !Number.isInteger(epoch) ||
@@ -48,7 +55,13 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
         applySettlement(risk, outcome, round) {
             if (!outcome || !['won', 'lost'].includes(outcome.result) || !Number.isFinite(outcome.profit) ||
                 (outcome.result === 'won' && outcome.profit < 0) || (outcome.result === 'lost' && outcome.profit >= 0)) throw new Error('Invalid settlement');
-            risk.totalProfit = round(risk.totalProfit + outcome.profit);
+            const totalProfit = round(risk.totalProfit + outcome.profit);
+            const totalLoss = outcome.result === 'lost' ? round(risk.totalLoss - outcome.profit) : 0;
+            const stake = outcome.result === 'lost' ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake;
+            if (!Number.isFinite(totalProfit) || !Number.isFinite(totalLoss) || !Number.isFinite(stake) || stake <= 0) throw new Error('Invalid calculated recovery stake.');
+            risk.totalProfit = totalProfit;
+            risk.totalLoss = totalLoss;
+            risk.stake = stake;
             risk.recovery = outcome.result === 'lost';
             if (outcome.result === 'won') risk.wins += 1; else risk.losses += 1;
         },
@@ -57,6 +70,7 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
         formatJournal: (event, currency) => {
             const entry = formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Digit Frequency Rise Over 2');
             if (event.type === 'purchase') entry.message = entry.message.replace('Digit Differs barrier:', 'Digit Over barrier:');
+            if (event.type === 'settlement') entry.message += ` | Recovery net payout assumption: ${payout}%`;
             return entry;
         },
     };

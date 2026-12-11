@@ -17,10 +17,13 @@ it('starts Digit Frequency Rise Over 2 with the selected duration and configured
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
         tradeOptions: { symbol: '1HZ25V', amount: 3, duration: 2, duration_unit: 't', basis: 'stake', prediction: 2 } });
-    await bot.runDigitFrequencyRiseOver(1, 250, 15, 8, 2);
+    await bot.runDigitFrequencyRiseOver(1, 250, 15, 8, 80);
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
-    expect(settings).toMatchObject({ stake: 3, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: 2 });
+    expect(settings).toMatchObject({ stake: 3, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: 1 });
     expect(strategy.initialHistoryTicks).toBe(250);
+    const risk = strategy.createRisk(settings);
+    strategy.applySettlement(risk, { result: 'lost', profit: -3 }, value => value);
+    expect(risk.stake).toBeCloseTo(3 + 3 / 0.8);
 });
 
 it('rejects the wrong contract or prediction for Digit Frequency Rise Over 2', async () => {

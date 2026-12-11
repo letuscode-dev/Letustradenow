@@ -11,8 +11,8 @@ import type { FreeBot } from './types';
 export const FREE_BOTS: FreeBot[] = [{
     id: 'digit-frequency-rise-over',
     title: 'Digit Frequency Rise Over 2',
-    description: 'Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling tick window. After a loss, trades Over 3 on the same signal until a win. Configure market, duration, stake, window and risk controls.',
-    tags: ['Digit Over 2', 'Configurable tick window', 'Martingale'],
+    description: 'Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling tick window. After a loss, trades Over 3 on the same signal until a win, with recovery stake calculated from the configured net payout percentage.',
+    tags: ['Digit Over 2', 'Configurable tick window', 'Payout-based recovery'],
     xml: DIGIT_FREQUENCY_RISE_OVER_XML,
 }, {
     id: 'anchor-transition-matrix',

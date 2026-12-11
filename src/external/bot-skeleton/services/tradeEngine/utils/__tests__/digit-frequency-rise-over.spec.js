@@ -47,11 +47,31 @@ it.each([null, true, '', 1, 1001, 2.5])('rejects an invalid history size %p', wi
     expect(() => makeRule({ windowSize })).toThrow();
 });
 
+it.each([null, true, '', 0, -1, Infinity, 'abc'])('rejects an invalid recovery payout %p', payoutPercent => {
+    expect(() => makeRule({ payoutPercent })).toThrow('Recovery payout percentage');
+});
+
+it('calculates recovery stakes from cumulative losses and resets after a win', () => {
+    const strategy = makeRule();
+    const risk = strategy.createRisk({ stake: 1 });
+    const round = value => Math.round(value * 100) / 100;
+    strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
+    expect(risk).toMatchObject({ stake: 2.59, totalLoss: 1, recovery: true });
+    strategy.applySettlement(risk, { result: 'lost', profit: -2.59 }, round);
+    expect(risk).toMatchObject({ stake: 6.7, totalLoss: 3.59, recovery: true });
+    strategy.applySettlement(risk, { result: 'won', profit: 4.22 }, round);
+    expect(risk).toMatchObject({ stake: 1, totalLoss: 0, totalProfit: 0.63, recovery: false });
+    const custom = makeRule({ payoutPercent: 50 });
+    const customRisk = custom.createRisk({ stake: 1 });
+    custom.applySettlement(customRisk, { result: 'lost', profit: -1 }, round);
+    expect(customRisk.stake).toBe(3);
+});
+
 it.each([['takeProfit', 'won', 1], ['stopLoss', 'lost', -2]])(
     'stops further purchases when %s is reached', async (setting, status, profit) => {
         const strategy = makeRule({ windowSize: 3 });
         const buy = jest.fn(async () => ({ buy: { contract_id: 1, buy_price: 2 } }));
-        const runtime = createMirrorRuntime({ strategy, settings: { stake: 2, martingale: 2, [setting]: Math.abs(profit) },
+        const runtime = createMirrorRuntime({ strategy, settings: { stake: 2, martingale: 1, [setting]: Math.abs(profit) },
             buy, journal: jest.fn(), refreshContract: async () => ({}) });
         [3, 2, 3].forEach((digit, index) => runtime.tick(digit, index + 1, false, symbol));
         runtime.tick(2, 4, true, symbol);
@@ -85,7 +105,8 @@ it('uses the same signal for Over 3 after losses and returns to Over 2 after a w
     let detector;
     strategy.createDetector = () => { detector = makeDetector(); return detector; };
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
-        settings: { stake: 2, symbols: [symbol], martingale: 2, takeProfit: 10, stopLoss: 10 }, strategy, journal: jest.fn(), onStop: jest.fn() });
+        settings: { stake: 2, symbols: [symbol], martingale: 1, takeProfit: 100, stopLoss: 100 }, strategy, journal: jest.fn(), onStop: jest.fn(),
+        round: value => Math.round(value * 100) / 100 });
     try {
         await session.attach();
         await flush();
@@ -105,16 +126,16 @@ it('uses the same signal for Over 3 after losses and returns to Over 2 after a w
         expect(buys()).toHaveLength(1);
         emit(tick(105, 2));
         expect(buys()).toHaveLength(2);
-        expect(buys()[1].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 4, duration: 1 });
+        expect(buys()[1].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 5.17, duration: 1 });
         await flush();
-        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 51, status: 'lost', profit: '-4', sell_price: '0' } });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 51, status: 'lost', profit: '-5.17', sell_price: '0' } });
         emit(tick(106, 3));
         expect(buys()).toHaveLength(2);
         emit(tick(107, 2));
         expect(buys()).toHaveLength(3);
-        expect(buys()[2].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 8 });
+        expect(buys()[2].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 13.38 });
         await flush();
-        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 52, status: 'won', profit: '1', sell_price: '9' } });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 52, status: 'won', profit: '8.43', sell_price: '21.81' } });
         expect(session.runtime.risk.stake).toBe(2);
         expect(session.runtime.risk.recovery).toBe(false);
         emit(tick(108, 3));

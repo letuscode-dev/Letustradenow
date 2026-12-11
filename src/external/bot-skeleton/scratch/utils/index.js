@@ -14,6 +14,7 @@ import DBotStore from '../dbot-store';
 import { saveAs } from '../shared';
 import { evaluateExpression } from './evaluate-expression';
 import { migrateSixContractLoopSettings } from './six-contract-loop-migration';
+import { migrateDigitFrequencyRiseOverSettings } from './digit-frequency-rise-over-migration';
 
 export { evaluateExpression };
 
@@ -338,6 +339,7 @@ export const load = async ({
     const blockConversion = new BlockConversion();
     xml = blockConversion.convertStrategy(xml, showIncompatibleStrategyDialog);
     migrateSixContractLoopSettings(xml);
+    migrateDigitFrequencyRiseOverSettings(xml);
     const blockly_xml = xml.querySelectorAll('block');
 
     // Check if there are any blocks in this strategy.
