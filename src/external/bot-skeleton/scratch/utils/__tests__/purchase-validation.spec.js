@@ -78,6 +78,7 @@ it.each([
     ['Anchor Transition Matrix Over 2', 'anchor_transition_matrix_over2_run'],
     ['Digit Frequency Group Pairs', 'frequency_group_differs_run'],
     ['Sudden Surge Differs', 'sudden_surge_differs_run'],
+    ['Six-Contract Loop', 'six_contract_loop_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
     const templateXml = runnerType === 'third_tick_anchor_differs_run'
@@ -86,6 +87,8 @@ it.each([
             ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
             : runnerType === 'last_two_high_under_eight_run'
                 ? require('../../../../../pages/free-bots/bots/two-high-digits-under-eight').TWO_HIGH_DIGITS_UNDER_EIGHT_XML
+                : runnerType === 'six_contract_loop_run'
+                    ? require('../../../../../pages/free-bots/bots/six-contract-loop').SIX_CONTRACT_LOOP_XML
                 : runnerType === 'sudden_surge_differs_run'
                     ? require('../../../../../pages/free-bots/bots/sudden-surge-differs').SUDDEN_SURGE_DIFFERS_XML
                 : runnerType === 'frequency_group_differs_run'
@@ -120,6 +123,7 @@ it.each([
             if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
+            else if (runnerType === 'six_contract_loop_run') require('../../blocks/Binary/Tick Analysis/six_contract_loop');
             else if (runnerType === 'sudden_surge_differs_run') require('../../blocks/Binary/Tick Analysis/sudden_surge_differs');
             else if (runnerType === 'frequency_group_differs_run') {
                 isolatedApiBase = require('../../../services/api/api-base').api_base;
@@ -158,6 +162,10 @@ it.each([
         if (runnerType === 'sudden_surge_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runSuddenSurgeDiffers(stake, window, take_profit, stop_loss, martingale, min_occurrences);\n');
+        }
+        if (runnerType === 'six_contract_loop_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runSixContractLoop(stake, confirmation, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'frequency_group_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

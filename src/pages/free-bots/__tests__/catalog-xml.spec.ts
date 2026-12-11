@@ -27,6 +27,18 @@ it('publishes Sudden Surge Differs with its configurable defaults', () => {
     expect(doc.querySelector('block[type="sudden_surge_differs_run"] value[name="MIN_OCCURRENCES"] field')?.getAttribute('id')).toBe('sudden_surge_min_occurrences');
 });
 
+it('publishes Six-Contract Loop with its requested defaults and risk settings', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'six-contract-loop');
+    expect(bot?.title).toBe('Six-Contract Loop — Even/Odd Recovery');
+    const doc = new DOMParser().parseFromString(bot!.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITDIFF');
+    for (const [id, value] of [['six_loop_confirmation', '2'], ['six_loop_martingale', '2'], ['six_loop_duration', '1'], ['six_loop_take_profit', '0'], ['six_loop_stop_loss', '0']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="six_contract_loop_run"] value[name="CONFIRMATION"] field')?.getAttribute('id')).toBe('six_loop_confirmation');
+});
+
 it('publishes the cross-market same-digit bot with the requested defaults and configurable duration and stake', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'frequency-group-differs');
     expect(bot?.title).toBe('Cross-Market Same Digit Differs');

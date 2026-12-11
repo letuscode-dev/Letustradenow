@@ -1,0 +1,195 @@
+import { createSixContractLoopStrategy } from '../six-contract-loop';
+import { createMirrorRuntime } from '../mirror-runtime';
+import { createMirrorBotSession } from '../mirror-bot-session';
+
+const symbol = '1HZ25V';
+const makeStrategy = options => createSixContractLoopStrategy({ symbol, ...options });
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const contracts = [
+    ['DIGITDIFF', 9], ['DIGITUNDER', 9], ['DIGITUNDER', 8],
+    ['DIGITDIFF', 0], ['DIGITOVER', 0], ['DIGITOVER', 1], ['DIGITDIFF', 9],
+];
+const createRuntime = (options = {}) => {
+    let id = 0;
+    const buy = jest.fn(async order => ({ buy: { contract_id: ++id, buy_price: order.stake } }));
+    const journal = jest.fn();
+    const strategy = makeStrategy(options.strategy);
+    const runtime = createMirrorRuntime({ strategy, settings: { stake: 2, martingale: 2, ...options.settings }, buy, journal, refreshContract: async () => ({}) });
+    return { runtime, buy, journal, strategy };
+};
+const settle = (runtime, id, result, profit) => runtime.settle({ contract_id: id, status: result, profit, sell_price: result === 'won' ? 2 + profit : 0 });
+
+it('buys the six contracts in order after wins and restarts the loop', async () => {
+    const { runtime, buy } = createRuntime({ strategy: { duration: 3 } });
+    runtime.tick(4, 1, true, symbol);
+    for (let i = 0; i < 6; i++) {
+        expect(buy).toHaveBeenCalledTimes(i + 1);
+        expect(buy.mock.calls[i][0]).toMatchObject({ contractType: contracts[i][0], barrier: contracts[i][1], duration: 3, stake: 2, symbol });
+        runtime.tick(5, i + 2, true, symbol);
+        expect(buy).toHaveBeenCalledTimes(i + 1);
+        await flush();
+        settle(runtime, i + 1, 'won', 0.1);
+    }
+    expect(buy).toHaveBeenCalledTimes(7);
+    expect(buy.mock.calls[6][0]).toMatchObject({ contractType: 'DIGITDIFF', barrier: 9, stake: 2 });
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it.each([0, 1, 2, 3, 4, 5])('enters recovery after a loss at main-loop position %i', async index => {
+    const { runtime, buy } = createRuntime();
+    runtime.tick(0, 1, true, symbol);
+    for (let i = 0; i < index; i++) { await flush(); settle(runtime, i + 1, 'won', 0.1); }
+    await flush();
+    settle(runtime, index + 1, 'lost', -2);
+    expect(runtime.risk).toMatchObject({ mode: 'recovery', loopIndex: index, stake: 4 });
+    expect(buy).toHaveBeenCalledTimes(index + 1);
+    runtime.tick(2, 2, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(index + 1);
+    runtime.tick(4, 3, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(index + 2);
+    expect(buy.mock.calls[index + 1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4, symbol });
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it('uses fresh parity patterns after recovery losses, doubles stakes, and restarts after a recovery win', async () => {
+    const { runtime, buy, journal, strategy } = createRuntime();
+    runtime.tick(2, 1, true, symbol);
+    await flush();
+    settle(runtime, 1, 'lost', -2);
+    runtime.tick(1, 2, true, symbol);
+    runtime.tick(4, 3, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(6, 4, true, symbol);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    await flush();
+    runtime.tick(1, 5, true, symbol);
+    runtime.tick(3, 6, true, symbol);
+    settle(runtime, 2, 'lost', -4);
+    expect(runtime.risk.stake).toBe(8);
+    expect(buy).toHaveBeenCalledTimes(2);
+    runtime.tick(5, 7, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(2);
+    runtime.tick(7, 8, true, symbol);
+    expect(buy.mock.calls[2][0]).toMatchObject({ contractType: 'DIGITODD', stake: 8 });
+    expect(buy.mock.calls[2][0].barrier).toBeUndefined();
+    await flush();
+    settle(runtime, 3, 'won', 1);
+    expect(runtime.risk).toMatchObject({ mode: 'main', loopIndex: 0, stake: 2, totalProfit: -5 });
+    expect(buy.mock.calls[3][0]).toMatchObject({ contractType: 'DIGITDIFF', barrier: 9, stake: 2 });
+    const progress = journal.mock.calls.map(([event]) => event).filter(event => event.type === 'parity_progress');
+    expect(progress.some(event => event.statistics.parity === 'odd' && event.statistics.consecutive === 1)).toBe(true);
+    const displayed = strategy.formatJournal(progress.find(event => event.statistics.parity === 'odd'), 'USD').message;
+    expect(displayed).toContain('Mode: Even/Odd recovery');
+    expect(displayed).toContain('Loop position: 1/6');
+    expect(displayed).toContain('Consecutive parity: odd 1/2');
+    expect(displayed).toContain('Current stake: 4 USD');
+    expect(displayed).toContain('Total profit/loss: -2 USD');
+    settle(runtime, 3, 'won', 1);
+    expect(buy).toHaveBeenCalledTimes(4);
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it('requires configured confirmation ticks and ignores historical, stale and duplicate ticks', async () => {
+    const { runtime, buy } = createRuntime({ strategy: { confirmationTicks: 3 } });
+    runtime.tick(0, 1, true, symbol);
+    await flush();
+    settle(runtime, 1, 'lost', -2);
+    runtime.tick(2, 2, false, symbol);
+    runtime.tick(2, 3, true, symbol, Date.now() - 1000);
+    runtime.tick(2, 4, true, symbol);
+    runtime.tick(2, 4, true, symbol);
+    runtime.tick(4, 5, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(6, 6, true, symbol);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it.each([['takeProfit', 'won', 1, 'Take profit reached'], ['stopLoss', 'lost', -2, 'Stop loss reached']])(
+    'enforces %s across the loop before the next purchase', async (setting, result, profit, reason) => {
+        const { runtime, buy } = createRuntime({ settings: { [setting]: Math.abs(profit) } });
+        runtime.tick(1, 1, true, symbol);
+        await flush();
+        settle(runtime, 1, result, profit);
+        expect(runtime.isEnabled()).toBe(false);
+        expect(runtime.risk.stopReason).toBe(reason);
+        expect(buy).toHaveBeenCalledTimes(1);
+    }
+);
+
+it.each([['takeProfit', 'won', 3, 1, 'Take profit reached'], ['stopLoss', 'lost', -4, 5, 'Stop loss reached']])(
+    'enforces %s after a recovery settlement', async (setting, result, profit, limit, reason) => {
+        const { runtime, buy } = createRuntime({ settings: { [setting]: limit } });
+        runtime.tick(1, 1, true, symbol);
+        await flush();
+        settle(runtime, 1, 'lost', -2);
+        runtime.tick(2, 2, true, symbol);
+        runtime.tick(4, 3, true, symbol);
+        await flush();
+        settle(runtime, 2, result, profit);
+        expect(runtime.isEnabled()).toBe(false);
+        expect(runtime.risk.stopReason).toBe(reason);
+        expect(buy).toHaveBeenCalledTimes(2);
+    }
+);
+
+it('buffers an early settlement and never overlaps an outstanding purchase', async () => {
+    let confirmFirst;
+    const buy = jest.fn().mockImplementationOnce(() => new Promise(resolve => { confirmFirst = resolve; }))
+        .mockResolvedValue({ buy: { contract_id: 2, buy_price: 2 } });
+    const runtime = createMirrorRuntime({ strategy: makeStrategy(), settings: { stake: 2, martingale: 2 },
+        buy, journal: jest.fn(), refreshContract: async () => ({}) });
+    runtime.tick(1, 1, true, symbol);
+    runtime.tick(2, 2, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    settle(runtime, 1, 'won', 0.1);
+    expect(buy).toHaveBeenCalledTimes(1);
+    confirmFirst({ buy: { contract_id: 1, buy_price: 2 } });
+    await flush();
+    expect(buy).toHaveBeenCalledTimes(2);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITUNDER', barrier: 9 });
+    runtime.stop('Test finished');
+});
+
+it.each([0, -1, 1.5, 1001, true, ''])('rejects invalid parity confirmation %p', confirmationTicks => {
+    expect(() => makeStrategy({ confirmationTicks })).toThrow('Consecutive parity ticks');
+});
+
+it('uses actual Deriv request shapes for main and recovery contracts', async () => {
+    const listeners = new Set();
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'six-loop-ticks' },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    let id = 10;
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(async request => {
+            if (request.ticks) return tick(100, 4);
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.buy) return { buy: { contract_id: id++, buy_price: request.price } };
+            return {};
+        }) };
+    const emit = data => listeners.forEach(fn => fn({ data }));
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 2, symbols: [symbol], martingale: 2 }, strategy: makeStrategy(), journal: jest.fn(), onStop: jest.fn() });
+    try {
+        await session.attach();
+        await flush();
+        const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+        expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbol, barrier: '9', contract_type: 'DIGITDIFF', duration: 1, amount: 2 });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 10, status: 'lost', profit: '-2', sell_price: '0' } });
+        emit(tick(101, 3));
+        emit(tick(102, 5));
+        expect(buys()).toHaveLength(2);
+        expect(buys()[1].parameters).toMatchObject({ underlying_symbol: symbol, contract_type: 'DIGITODD', duration: 1, amount: 4 });
+        expect(buys()[1].parameters).not.toHaveProperty('barrier');
+        await flush();
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 11, status: 'won', profit: '1', sell_price: '5' } });
+        expect(buys()[2].parameters).toMatchObject({ contract_type: 'DIGITDIFF', barrier: '9', amount: 2 });
+        await flush();
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 12, status: 'lost', profit: '-2', sell_price: '0' } });
+    } finally { session.stop(); }
+});

@@ -1,0 +1,27 @@
+import { localize } from '@deriv-com/translations';
+import { modifyContextMenu } from '../../../utils';
+
+window.Blockly.Blocks.six_contract_loop_run = {
+    init() { this.jsonInit(this.definition()); this.setNextStatement(false); },
+    definition() {
+        return {
+            message0: localize('run Six-Contract Loop stake %1 consecutive parity ticks %2 take profit %3 stop loss %4 martingale multiplier %5'),
+            args0: [{ type: 'input_value', name: 'STAKE', check: 'Number' }, { type: 'input_value', name: 'CONFIRMATION', check: 'Number' },
+                { type: 'input_value', name: 'TAKE_PROFIT', check: 'Number' }, { type: 'input_value', name: 'STOP_LOSS', check: 'Number' },
+                { type: 'input_value', name: 'MARTINGALE', check: 'Number' }],
+            previousStatement: null,
+            colour: window.Blockly.Colours.Special1.colour,
+            colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
+            colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
+            category: window.Blockly.Categories.Before_Purchase,
+            tooltip: localize('Progress through six Digit Differs, Under and Over contracts after wins. After a loss, wait for consecutive even or odd digits and trade that parity. Select the market and duration in Trade parameters. Take profit and stop loss use session profit; 0 disables a limit.'),
+        };
+    },
+    customContextMenu(menu) { modifyContextMenu(menu); },
+    restricted_parents: ['before_purchase'],
+};
+window.Blockly.JavaScript.javascriptGenerator.forBlock.six_contract_loop_run = block => {
+    const generator = window.Blockly.JavaScript.javascriptGenerator;
+    const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
+    return `Bot.runSixContractLoop(${read('STAKE', 'null')}, ${read('CONFIRMATION', '2')}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '2')});\n`;
+};

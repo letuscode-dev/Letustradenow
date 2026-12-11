@@ -6,7 +6,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     if (!strategy) throw new Error('A trading strategy is required.');
     const risk = strategy.createRisk(settings);
     const controls = normalizeTradingControls(settings);
-    const journal = event => writeJournal(strategy?.statistics ? { ...event, statistics: event.statistics ?? strategy.statistics(risk) } : event);
+    const journal = event => writeJournal(strategy?.statistics ? { ...event, statistics: event.statistics ?? strategy.statistics(risk, detector) } : event);
     const detector = strategy.createDetector();
     const tracker = createMirrorContractTracker();
     // Journal entries are persisted separately; keep only a bounded recent
@@ -230,7 +230,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 quotedPayout: response.buy.payout ?? null,
                 barrier: signal.barrier, duration: signal.duration || 1, entryTimestamp: response.buy.start_time ?? response.buy.purchase_time ?? null,
                 confirmed: true };
-            if (strategy?.reportPurchaseBeforeSettlement && strategy.statistics) purchaseEvent.statistics = strategy.statistics(risk);
+            if (strategy?.reportPurchaseBeforeSettlement && strategy.statistics) purchaseEvent.statistics = strategy.statistics(risk, detector);
             const earlySettlement = earlySettlements.get(String(signal.contractId));
             const displayPurchase = () => {
                 try {
@@ -318,6 +318,8 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         }
         if (Array.isArray(result)) result.forEach(currentPattern => processPattern(currentPattern, timestamp, executable, symbol));
         else if (pattern) processPattern(pattern, timestamp, executable, symbol);
+        const progress = strategy?.progressEvent?.(detector, risk, { digit, timestamp, executable, available, symbol });
+        if (progress) journal(progress);
     };
 
     const processPattern = (pattern, timestamp, executable, symbol) => {

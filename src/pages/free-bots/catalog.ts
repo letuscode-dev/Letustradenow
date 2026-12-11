@@ -3,6 +3,7 @@ import { ANCHOR_TRANSITION_MATRIX_LEAST_XML } from './bots/anchor-transition-mat
 import { ANCHOR_TRANSITION_MATRIX_OVER2_XML } from './bots/anchor-transition-matrix-over2';
 import { FREQUENCY_GROUP_DIFFERS_XML } from './bots/frequency-group-differs';
 import { SUDDEN_SURGE_DIFFERS_XML } from './bots/sudden-surge-differs';
+import { SIX_CONTRACT_LOOP_XML } from './bots/six-contract-loop';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
@@ -36,4 +37,10 @@ export const FREE_BOTS: FreeBot[] = [{
     description: 'Trades Digit Differs on a digit absent from the older window that suddenly appears frequently in the newer window. Configure the market, window size, occurrence threshold, duration, stake and risk controls.',
     tags: ['Digit Differs', 'Configurable windows', 'Configurable duration'],
     xml: SUDDEN_SURGE_DIFFERS_XML,
+}, {
+    id: 'six-contract-loop',
+    title: 'Six-Contract Loop — Even/Odd Recovery',
+    description: 'Trades six Digit Differs, Under and Over contracts in order. After a loss, waits for a configurable even or odd streak and trades that parity; a recovery win restarts the loop.',
+    tags: ['Six-contract loop', 'Even/Odd recovery', 'Configurable risk controls'],
+    xml: SIX_CONTRACT_LOOP_XML,
 }];
