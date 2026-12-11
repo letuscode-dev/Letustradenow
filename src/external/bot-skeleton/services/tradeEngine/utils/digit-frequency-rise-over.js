@@ -21,9 +21,9 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
         multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
         staleBufferedAnalysisOnly: true, capturePrecision: true, resetOnUnverifiableDisconnect: true,
         initialHistoryTicks: size, latestHistory: true, requireConsecutiveInitialHistory: true, tickInterval,
-        createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0 }),
+        createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0, recovery: false }),
         createDetector: () => { const state = { signalId: 0 }; reset(state); return state; },
-        evaluate(state, digit, _risk, current, epoch, executable, available) {
+        evaluate(state, digit, risk, current, epoch, executable, available) {
             if (current !== market || !Number.isInteger(digit) || digit < 0 || digit > 9 || !Number.isInteger(epoch) ||
                 (state.lastEpoch !== null && epoch <= state.lastEpoch)) return null;
             const previous = state.lastDigit;
@@ -40,7 +40,7 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
                 state.counts[previous] >= state.counts[digit]) return null;
             return { tickIndex: ++state.signalId, symbol: market, previousDigit: previous, currentDigit: digit,
                 previousPercent: 100 * state.counts[previous] / size, currentPercent: 100 * state.counts[digit] / size,
-                contractType: 'DIGITOVER', barrier: 2, duration: contractDuration };
+                contractType: 'DIGITOVER', barrier: risk.recovery ? 3 : 2, duration: contractDuration };
         },
         reset,
         recordSkip() {},
@@ -49,6 +49,7 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
             if (!outcome || !['won', 'lost'].includes(outcome.result) || !Number.isFinite(outcome.profit) ||
                 (outcome.result === 'won' && outcome.profit < 0) || (outcome.result === 'lost' && outcome.profit >= 0)) throw new Error('Invalid settlement');
             risk.totalProfit = round(risk.totalProfit + outcome.profit);
+            risk.recovery = outcome.result === 'lost';
             if (outcome.result === 'won') risk.wins += 1; else risk.losses += 1;
         },
         statistics: risk => ({ trades: risk.trades, wins: risk.wins, losses: risk.losses, profit: risk.totalProfit }),

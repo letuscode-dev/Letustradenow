@@ -14,7 +14,7 @@ window.Blockly.Blocks.digit_frequency_rise_over_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling window. Select market, duration and stake in Trade parameters. Take profit and stop loss use session net profit; 0 disables a limit. Set martingale to 1 to disable it.'),
+            tooltip: localize('Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling window. After a loss, trades Over 3 using the same signal until a win. Select market, duration and stake in Trade parameters. Take profit and stop loss use session net profit; 0 disables a limit. Set martingale to 1 to disable it.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

@@ -29,14 +29,15 @@ it.each([2, 5, 100, 1000])('matches independent rolling counts and entry decisio
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const digit = (seed >>> 16) % 10;
         const executable = i % 3 !== 0, available = i % 5 !== 0;
-        const result = rule.evaluate(state, digit, {}, symbol, i, executable, available);
+        const recovery = i % 2 === 0;
+        const result = rule.evaluate(state, digit, { recovery }, symbol, i, executable, available);
         rolling.push(digit);
         if (rolling.length > size) rolling.shift();
         const counts = Array(10).fill(0);
         rolling.forEach(value => { counts[value] += 1; });
         expect(state.counts).toEqual(counts);
         if (rolling.length === size && previous !== null && executable && available && counts[previous] < counts[digit]) {
-            expect(result).toMatchObject({ previousDigit: previous, currentDigit: digit, barrier: 2, contractType: 'DIGITOVER', duration: 3 });
+            expect(result).toMatchObject({ previousDigit: previous, currentDigit: digit, barrier: recovery ? 3 : 2, contractType: 'DIGITOVER', duration: 3 });
         } else expect(result).toBeNull();
         previous = digit;
     }
@@ -63,7 +64,7 @@ it.each([['takeProfit', 'won', 1], ['stopLoss', 'lost', -2]])(
     }
 );
 
-it('loads history, buys Over 2, updates while busy and applies the martingale after a loss', async () => {
+it('uses the same signal for Over 3 after losses and returns to Over 2 after a win', async () => {
     const listeners = new Set();
     const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'frequency-ticks' },
         tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
@@ -98,13 +99,27 @@ it('loads history, buys Over 2, updates while busy and applies the martingale af
         const before = JSON.stringify(detector);
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 50, status: 'lost', profit: '-2', sell_price: '0' } });
         expect(JSON.stringify(detector)).toBe(before);
+        expect(session.runtime.risk.recovery).toBe(true);
         emit(tick(103, 2));
         emit(tick(104, 3));
+        expect(buys()).toHaveLength(1);
         emit(tick(105, 2));
         expect(buys()).toHaveLength(2);
-        expect(buys()[1].parameters).toMatchObject({ barrier: '2', contract_type: 'DIGITOVER', amount: 4 });
+        expect(buys()[1].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 4, duration: 1 });
         await flush();
-        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 51, status: 'won', profit: '1', sell_price: '5' } });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 51, status: 'lost', profit: '-4', sell_price: '0' } });
+        emit(tick(106, 3));
+        expect(buys()).toHaveLength(2);
+        emit(tick(107, 2));
+        expect(buys()).toHaveLength(3);
+        expect(buys()[2].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 8 });
+        await flush();
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 52, status: 'won', profit: '1', sell_price: '9' } });
         expect(session.runtime.risk.stake).toBe(2);
+        expect(session.runtime.risk.recovery).toBe(false);
+        emit(tick(108, 3));
+        expect(buys()).toHaveLength(4);
+        expect(buys()[3].parameters).toMatchObject({ barrier: '2', contract_type: 'DIGITOVER', amount: 2 });
+        await flush();
     } finally { session.stop(); }
 });
