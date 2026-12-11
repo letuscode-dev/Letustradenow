@@ -31,12 +31,18 @@ it('starts Six-Contract Loop with the selected market and configured controls', 
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
     const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
         tradeOptions: { symbol: '1HZ25V', amount: 2, duration: 4, duration_unit: 't', basis: 'stake' } });
-    await bot.runSixContractLoop(1, 3, 15, 8, 2.5);
+    await bot.runSixContractLoop(1, 2, 15, 8, 2.5, 'ODD');
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
     expect(settings).toEqual({ stake: 2, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: 2.5 });
     const risk = strategy.createRisk(settings);
-    expect(strategy.evaluate(strategy.createDetector(), 4, risk, '1HZ25V', 1, true, true))
+    const detector = strategy.createDetector();
+    expect(strategy.evaluate(detector, 4, risk, '1HZ25V', 1, true, true))
         .toMatchObject({ contractType: 'DIGITDIFF', barrier: 9, duration: 4 });
+    risk.mode = 'recovery';
+    risk.recoverySince = 0;
+    expect(strategy.evaluate(detector, 3, risk, '1HZ25V', 2, true, true)).toBeNull();
+    expect(strategy.evaluate(detector, 5, risk, '1HZ25V', 3, true, true))
+        .toMatchObject({ contractType: 'DIGITODD', duration: 4 });
 });
 
 it('rejects incompatible Six-Contract Loop settings before starting a session', async () => {

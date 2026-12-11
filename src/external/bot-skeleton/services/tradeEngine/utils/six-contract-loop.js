@@ -12,10 +12,12 @@ const MAIN_CONTRACTS = [
 ];
 const labels = { DIGITDIFF: 'Differs', DIGITUNDER: 'Under', DIGITOVER: 'Over', DIGITEVEN: 'Even', DIGITODD: 'Odd' };
 
-export const createSixContractLoopStrategy = ({ symbol, duration = 1, confirmationTicks = 2 }) => {
+export const createSixContractLoopStrategy = ({ symbol, duration = 1, confirmationTicks = 2, recoveryParity = 'EVEN' }) => {
     const market = typeof symbol === 'string' ? symbol.trim() : '';
     const count = Number(confirmationTicks);
     if (!market) throw new Error('Select a market for Six-Contract Loop.');
+    if (!['EVEN', 'ODD'].includes(recoveryParity)) throw new Error('Select Even or Odd for recovery.');
+    const selectedParity = recoveryParity.toLowerCase();
     if (confirmationTicks == null || typeof confirmationTicks === 'boolean' ||
         (typeof confirmationTicks === 'string' && !confirmationTicks.trim()) ||
         !Number.isSafeInteger(count) || count < 1 || count > 1000) {
@@ -41,14 +43,13 @@ export const createSixContractLoopStrategy = ({ symbol, duration = 1, confirmati
             if (risk.mode === 'main') return mainSignal(detector, risk);
             if (!Number.isFinite(receivedAt) || receivedAt < Math.max(risk.recoverySince, detector.validAfter)) { clearParity(detector); return null; }
             const parity = digit % 2 === 0 ? 'even' : 'odd';
-            if (detector.parity !== null && detector.parity !== parity && detector.consecutive >= count) {
-                clearParity(detector);
-                return { tickIndex: ++detector.signalId, symbol: market, duration: contractDuration, mode: 'recovery',
-                    loopPosition: risk.loopIndex + 1, contractType: parity === 'even' ? 'DIGITEVEN' : 'DIGITODD' };
-            }
-            detector.consecutive = detector.parity === parity ? detector.consecutive + 1 : 1;
+            if (parity !== selectedParity) { clearParity(detector); return null; }
+            detector.consecutive += 1;
             detector.parity = parity;
-            return null;
+            if (detector.consecutive < count) return null;
+            clearParity(detector);
+            return { tickIndex: ++detector.signalId, symbol: market, duration: contractDuration, mode: 'recovery',
+                loopPosition: risk.loopIndex + 1, contractType: recoveryParity === 'EVEN' ? 'DIGITEVEN' : 'DIGITODD' };
         },
         reset(detector) { clearParity(detector); detector.lastEpoch = null; detector.validAfter = Date.now(); },
         invalidateLiveTick(detector) { clearParity(detector); detector.validAfter = Date.now(); },
@@ -76,14 +77,14 @@ export const createSixContractLoopStrategy = ({ symbol, duration = 1, confirmati
         },
         progressEvent: (_detector, risk, tick) => risk.mode === 'recovery' && tick.executable && tick.available
             ? { type: 'parity_progress' } : null,
-        statistics: (risk, detector) => ({ mode: risk.mode, loopPosition: risk.loopIndex + 1,
+        statistics: (risk, detector) => ({ mode: risk.mode, loopPosition: risk.loopIndex + 1, recoveryParity: selectedParity,
             parity: detector.parity, consecutive: detector.consecutive, required: count,
             stake: risk.stake, profit: risk.totalProfit, trades: risk.trades, wins: risk.wins, losses: risk.losses }),
         formatPattern: describe,
         formatJournal(event, currency) {
             const stats = event.statistics;
-            const status = stats ? ` | Mode: ${stats.mode === 'main' ? 'Main loop' : 'Even/Odd recovery'} | Loop position: ${stats.loopPosition}/6 | Consecutive parity: ${stats.parity || 'none'} ${stats.consecutive}/${stats.required} | Current stake: ${stats.stake} ${currency} | Total profit/loss: ${stats.profit} ${currency}` : '';
-            if (event.type === 'parity_progress') return { message: `Six-Contract Loop | ${stats?.consecutive >= stats?.required ? 'Waiting for the opposite digit' : 'Waiting for a parity streak'}${status}`, className: 'journal__text' };
+            const status = stats ? ` | Mode: ${stats.mode === 'main' ? 'Main loop' : 'Even/Odd recovery'} | Loop position: ${stats.loopPosition}/6 | Recovery choice: ${stats.recoveryParity} | Consecutive parity: ${stats.parity || 'none'} ${stats.consecutive}/${stats.required} | Current stake: ${stats.stake} ${currency} | Total profit/loss: ${stats.profit} ${currency}` : '';
+            if (event.type === 'parity_progress') return { message: `Six-Contract Loop | Waiting for the selected parity streak${status}`, className: 'journal__text' };
             if (event.type === 'signal') return { message: `Six-Contract Loop | ${event.status === 'submitted' ? 'BUY REQUESTED' : event.status} | ${describe(event)}${status}`, className: 'journal__text' };
             if (event.type === 'purchase') return { message: `Six-Contract Loop | CONTRACT BOUGHT | ID: ${event.contractId} | ${describe(event.signal)} | Stake: ${event.stake} ${currency}${status}`, className: 'journal__text--success' };
             if (event.type === 'settlement') return { message: `Six-Contract Loop | ${event.result.toUpperCase()} | ID: ${event.contract_id} | ${describe(event.signal)} | Profit/loss: ${event.profit} ${currency}${status}`, className: event.result === 'won' ? 'journal__text--success' : 'journal__text--error' };

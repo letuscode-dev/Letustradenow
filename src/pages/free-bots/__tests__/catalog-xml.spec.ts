@@ -37,6 +37,7 @@ it('publishes Six-Contract Loop with its requested defaults and risk settings', 
         expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
     }
     expect(doc.querySelector('block[type="six_contract_loop_run"] value[name="CONFIRMATION"] field')?.getAttribute('id')).toBe('six_loop_confirmation');
+    expect(doc.querySelector('block[type="six_contract_loop_run"] field[name="RECOVERY_PARITY"]')?.textContent).toBe('EVEN');
 });
 
 it('publishes the cross-market same-digit bot with the requested defaults and configurable duration and stake', () => {

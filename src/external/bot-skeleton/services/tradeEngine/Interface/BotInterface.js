@@ -668,7 +668,7 @@ const getBotInterface = tradeEngine => {
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),
-        runSixContractLoop: async (stake, confirmationTicks = 2, takeProfit = 0, stopLoss = 0, martingale = 2) => {
+        runSixContractLoop: async (stake, confirmationTicks = 2, takeProfit = 0, stopLoss = 0, martingale = 2, recoveryParity = 'EVEN') => {
             const options = tradeEngine.tradeOptions || {};
             const types = tradeEngine.options?.contractTypes;
             if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) {
@@ -676,7 +676,7 @@ const getBotInterface = tradeEngine => {
             }
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Six-Contract Loop requires a duration in ticks.');
             if (options.basis != null && options.basis !== 'stake') throw new Error('Six-Contract Loop requires stake as the trade basis.');
-            const strategy = createSixContractLoopStrategy({ symbol: options.symbol, confirmationTicks, duration: options.duration ?? 1 });
+            const strategy = createSixContractLoopStrategy({ symbol: options.symbol, confirmationTicks, recoveryParity, duration: options.duration ?? 1 });
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Six-Contract Loop — Even/Odd Recovery', seedHistory: false });
