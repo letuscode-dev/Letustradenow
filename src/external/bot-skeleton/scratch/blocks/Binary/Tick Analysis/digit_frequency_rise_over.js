@@ -14,7 +14,7 @@ window.Blockly.Blocks.digit_frequency_rise_over_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling window. After a loss, trades Over 3 using the same signal until a win. The recovery stake is initial stake plus accumulated losses divided by the configured Over 3 net payout rate. Take profit and stop loss use session net profit; 0 disables a limit.'),
+            tooltip: localize('Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling window. After a loss, trades Over 3 using the same signal until a win. The recovery stake is accumulated losses divided by the configured Over 3 net payout rate, rounded up to currency precision. Take profit and stop loss use session net profit; 0 disables a limit.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

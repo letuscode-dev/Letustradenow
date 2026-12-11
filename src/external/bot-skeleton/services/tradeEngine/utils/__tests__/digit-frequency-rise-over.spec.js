@@ -56,15 +56,50 @@ it('calculates recovery stakes from cumulative losses and resets after a win', (
     const risk = strategy.createRisk({ stake: 1 });
     const round = value => Math.round(value * 100) / 100;
     strategy.applySettlement(risk, { result: 'lost', profit: -1 }, round);
-    expect(risk).toMatchObject({ stake: 2.59, totalLoss: 1, recovery: true });
-    strategy.applySettlement(risk, { result: 'lost', profit: -2.59 }, round);
-    expect(risk).toMatchObject({ stake: 6.7, totalLoss: 3.59, recovery: true });
-    strategy.applySettlement(risk, { result: 'won', profit: 4.22 }, round);
-    expect(risk).toMatchObject({ stake: 1, totalLoss: 0, totalProfit: 0.63, recovery: false });
+    expect(risk).toMatchObject({ stake: 1.59, totalLoss: 1, recovery: true });
+    strategy.applySettlement(risk, { result: 'lost', profit: -1.59 }, round);
+    expect(risk).toMatchObject({ stake: 4.12, totalLoss: 2.59, recovery: true });
+    strategy.applySettlement(risk, { result: 'won', profit: 2.6 }, round);
+    expect(risk).toMatchObject({ stake: 1, totalLoss: 0, totalProfit: 0.01, recovery: false });
     const custom = makeRule({ payoutPercent: 50 });
     const customRisk = custom.createRisk({ stake: 1 });
     custom.applySettlement(customRisk, { result: 'lost', profit: -1 }, round);
-    expect(customRisk.stake).toBe(3);
+    expect(customRisk.stake).toBe(2);
+});
+
+it.each([
+    [0.35, 63, 2, 0.56],
+    [0.21, 63, 2, 0.34],
+    [0.63, 63, 2, 1],
+    [1, 50, 2, 2],
+    [1, 63, 0, 2],
+    [0.00000021, 63, 8, 0.00000034],
+])('recovers loss %s at %s%% using %s decimal places with stake %s', (loss, payoutPercent, stakeDecimals, expected) => {
+    const strategy = makeRule({ payoutPercent, stakeDecimals });
+    const risk = strategy.createRisk({ stake: loss });
+    const round = value => Number(value.toFixed(stakeDecimals));
+    strategy.applySettlement(risk, { result: 'lost', profit: -loss }, round);
+    expect(risk.stake).toBe(expected);
+    expect(risk.stake * payoutPercent / 100).toBeGreaterThanOrEqual(loss - 1e-14);
+});
+
+it('buys the next qualifying Over 3 with $0.56 after a $0.35 loss', async () => {
+    const strategy = makeRule({ windowSize: 3 });
+    const buy = jest.fn(async order => ({ buy: { contract_id: buy.mock.calls.length, buy_price: order.stake } }));
+    const runtime = createMirrorRuntime({ strategy, settings: { stake: 0.35, martingale: 1 }, buy,
+        journal: jest.fn(), refreshContract: async () => ({}), round: value => Number(value.toFixed(2)) });
+    try {
+        [3, 2, 3].forEach((digit, index) => runtime.tick(digit, index + 1, false, symbol));
+        runtime.tick(2, 4, true, symbol);
+        await flush();
+        expect(buy.mock.calls[0][0]).toMatchObject({ barrier: 2, stake: 0.35 });
+        runtime.settle({ contract_id: 1, status: 'lost', profit: -0.35, sell_price: 0 });
+        runtime.tick(3, 5, true, symbol);
+        expect(buy.mock.calls[1][0]).toMatchObject({ barrier: 3, stake: 0.56 });
+        await flush();
+        runtime.settle({ contract_id: 2, status: 'won', profit: 0.35, sell_price: 0.91 });
+        expect(runtime.risk).toMatchObject({ stake: 0.35, totalLoss: 0, recovery: false });
+    } finally { runtime.stop('Test finished'); }
 });
 
 it.each([['takeProfit', 'won', 1], ['stopLoss', 'lost', -2]])(
@@ -126,16 +161,16 @@ it('uses the same signal for Over 3 after losses and returns to Over 2 after a w
         expect(buys()).toHaveLength(1);
         emit(tick(105, 2));
         expect(buys()).toHaveLength(2);
-        expect(buys()[1].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 5.17, duration: 1 });
+        expect(buys()[1].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 3.18, duration: 1 });
         await flush();
-        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 51, status: 'lost', profit: '-5.17', sell_price: '0' } });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 51, status: 'lost', profit: '-3.18', sell_price: '0' } });
         emit(tick(106, 3));
         expect(buys()).toHaveLength(2);
         emit(tick(107, 2));
         expect(buys()).toHaveLength(3);
-        expect(buys()[2].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 13.38 });
+        expect(buys()[2].parameters).toMatchObject({ barrier: '3', contract_type: 'DIGITOVER', amount: 8.23 });
         await flush();
-        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 52, status: 'won', profit: '8.43', sell_price: '21.81' } });
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 52, status: 'won', profit: '5.18', sell_price: '13.41' } });
         expect(session.runtime.risk.stake).toBe(2);
         expect(session.runtime.risk.recovery).toBe(false);
         emit(tick(108, 3));

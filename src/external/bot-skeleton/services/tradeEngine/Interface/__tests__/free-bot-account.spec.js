@@ -23,7 +23,7 @@ it('starts Digit Frequency Rise Over 2 with the selected duration and configured
     expect(strategy.initialHistoryTicks).toBe(250);
     const risk = strategy.createRisk(settings);
     strategy.applySettlement(risk, { result: 'lost', profit: -3 }, value => value);
-    expect(risk.stake).toBeCloseTo(3 + 3 / 0.8);
+    expect(risk.stake).toBe(3.75);
 });
 
 it('rejects the wrong contract or prediction for Digit Frequency Rise Over 2', async () => {

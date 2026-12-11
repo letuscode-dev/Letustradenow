@@ -2,14 +2,16 @@ import { createMirrorRiskState } from './mirror-risk';
 import { requireTickDuration } from './tick-duration';
 import { formatTradeEventJournal } from './trade-event-journal';
 
-export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000, duration = 1, payoutPercent = 63 }) => {
+export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000, duration = 1, payoutPercent = 63, stakeDecimals = 2 }) => {
     const size = Number(windowSize);
     if (typeof symbol !== 'string' || !symbol.trim()) throw new Error('Select a market for Digit Frequency Rise Over 2.');
     if (windowSize == null || typeof windowSize === 'boolean' || (typeof windowSize === 'string' && !windowSize.trim()) ||
         !Number.isInteger(size) || size < 2 || size > 1000) throw new Error('Tick window must be an integer from 2 to 1000.');
     if (payoutPercent == null || typeof payoutPercent === 'boolean' || (typeof payoutPercent === 'string' && !payoutPercent.trim()) ||
         !Number.isFinite(Number(payoutPercent)) || Number(payoutPercent) <= 0) throw new Error('Recovery payout percentage must be positive.');
+    if (!Number.isInteger(stakeDecimals) || stakeDecimals < 0 || stakeDecimals > 12) throw new Error('Invalid currency precision for recovery stake.');
     const payout = Number(payoutPercent);
+    const stakeScale = 10 ** stakeDecimals;
     const market = symbol.trim();
     const contractDuration = requireTickDuration(duration);
     const tickInterval = current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null;
@@ -26,7 +28,7 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
         initialHistoryTicks: size, latestHistory: true, requireConsecutiveInitialHistory: true, tickInterval,
         createRisk: settings => {
             const risk = createMirrorRiskState({ stake: settings.stake });
-            if (!Number.isFinite(risk.initialStake + risk.initialStake * 100 / payout)) throw new Error('Recovery payout percentage produces an invalid stake.');
+            if (!Number.isFinite(risk.initialStake * 100 / payout)) throw new Error('Recovery payout percentage produces an invalid stake.');
             return { ...risk, trades: 0, wins: 0, losses: 0, recovery: false };
         },
         createDetector: () => { const state = { signalId: 0 }; reset(state); return state; },
@@ -57,7 +59,12 @@ export const createDigitFrequencyRiseOverStrategy = ({ symbol, windowSize = 1000
                 (outcome.result === 'won' && outcome.profit < 0) || (outcome.result === 'lost' && outcome.profit >= 0)) throw new Error('Invalid settlement');
             const totalProfit = round(risk.totalProfit + outcome.profit);
             const totalLoss = outcome.result === 'lost' ? round(risk.totalLoss - outcome.profit) : 0;
-            const stake = outcome.result === 'lost' ? round(risk.initialStake + totalLoss * 100 / payout) : risk.initialStake;
+            const rawUnits = outcome.result === 'lost' ? totalLoss * 100 / payout * stakeScale : 0;
+            if (outcome.result === 'lost' && (!Number.isFinite(rawUnits) || rawUnits > Number.MAX_SAFE_INTEGER)) throw new Error('Invalid calculated recovery stake.');
+            // Round up to the account's smallest currency unit so the assumed
+            // net payout covers the loss instead of rounding just below it.
+            const units = Math.max(1, Math.ceil(rawUnits - Number.EPSILON * Math.max(1, rawUnits) * 4));
+            const stake = outcome.result === 'lost' ? round(units / stakeScale) : risk.initialStake;
             if (!Number.isFinite(totalProfit) || !Number.isFinite(totalLoss) || !Number.isFinite(stake) || stake <= 0) throw new Error('Invalid calculated recovery stake.');
             risk.totalProfit = totalProfit;
             risk.totalLoss = totalLoss;

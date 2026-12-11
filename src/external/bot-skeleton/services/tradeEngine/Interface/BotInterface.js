@@ -1,4 +1,4 @@
-import { getRoundedNumber } from '@/components/shared';
+import { getDecimalPlaces, getRoundedNumber } from '@/components/shared';
 import { isDemoAccount } from '@/utils/account-helpers';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
@@ -704,7 +704,9 @@ const getBotInterface = tradeEngine => {
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Digit Frequency Rise Over 2 requires a duration in ticks.');
             if (options.basis != null && options.basis !== 'stake') throw new Error('Digit Frequency Rise Over 2 requires stake as the trade basis.');
             if (options.prediction != null && Number(options.prediction) !== 2) throw new Error('Digit Frequency Rise Over 2 requires prediction 2.');
-            const strategy = createDigitFrequencyRiseOverStrategy({ symbol: options.symbol, windowSize, duration: options.duration ?? 1, payoutPercent });
+            const currencyDecimals = getDecimalPlaces(api_base.account_info?.currency || '');
+            const strategy = createDigitFrequencyRiseOverStrategy({ symbol: options.symbol, windowSize, duration: options.duration ?? 1, payoutPercent,
+                stakeDecimals: Number.isInteger(currencyDecimals) ? currencyDecimals : 2 });
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: 1 });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Digit Frequency Rise Over 2', seedHistory: false });
