@@ -31,7 +31,7 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
     };
 
     const resolveWaiters = () => {
-        if (paused || recovering || failed || hasQueuedTicks()) return;
+        if (!waiters.length || paused || recovering || failed || hasQueuedTicks()) return;
         const pending = waiters;
         waiters = [];
         pending.forEach(({ resolve }) => resolve());
@@ -96,8 +96,9 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
             }
             // During gap recovery later ticks may already be buffered. Analyze
             // each in order, but only the latest can still be an immediate entry.
-            const stale = tick.receivedAt != null && Date.now() - tick.receivedAt >= (tickInterval ?? 1) * 1000;
-            process(tick, !(runtime.staleBufferedAnalysisOnly && (hasQueuedTicks() || stale)));
+            const live = !runtime.staleBufferedAnalysisOnly || (!hasQueuedTicks() &&
+                !(tick.receivedAt != null && Date.now() - tick.receivedAt >= (tickInterval ?? 1) * 1000));
+            process(tick, live);
         }
         compactQueue();
         resolveWaiters();

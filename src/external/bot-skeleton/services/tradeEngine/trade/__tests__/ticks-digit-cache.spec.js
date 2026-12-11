@@ -1,5 +1,6 @@
 import { api_base } from '../../../api/api-base';
 import Ticks from '../Ticks';
+import * as tickHelpers from '../../utils/helpers';
 
 jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 
@@ -70,4 +71,29 @@ it('preserves unknown-precision and short-history behavior for market scans', as
     expect(await engine.ensureDigitsForSymbol('OTHER', 5)).toEqual([1, 2, 3]);
     expect(requestFreshTicks).toHaveBeenCalledWith('OTHER', 5, 5000);
     expect(requestHistoryFill).toHaveBeenCalledWith('OTHER', 5);
+});
+
+it('caches unformatted market digits while preserving quote and precision changes', () => {
+    const ticks = [{ quote: 1.23 }, { quote: '5.67' }];
+    const Engine = Ticks(class {});
+    const engine = new Engine();
+    engine.$scope = { ticksService: { pipSizes: {} } };
+    const extract = jest.spyOn(tickHelpers, 'getLastDigit');
+    try {
+        expect(engine.getLastDigitsFromListForSymbol(ticks, 'R_25')).toEqual([3, 7]);
+        expect(engine.getLastDigitsFromListForSymbol(ticks, 'R_25')).toEqual([3, 7]);
+        expect(extract).toHaveBeenCalledTimes(2);
+        ticks[0].quote = 1.26;
+        expect(engine.getLastDigitsFromListForSymbol(ticks, 'R_25')).toEqual([6, 7]);
+        expect(extract).toHaveBeenCalledTimes(3);
+        ticks[1].quote = 'invalid';
+        expect(engine.getLastDigitsFromListForSymbol(ticks, 'R_25')).toEqual([6, NaN]);
+        ticks[1].quote = '5.67';
+        engine.$scope.ticksService.pipSizes.R_25 = 3;
+        expect(engine.getLastDigitsFromListForSymbol(ticks, 'R_25')).toEqual([0, 0]);
+        expect(extract).toHaveBeenCalledTimes(5);
+        delete engine.$scope.ticksService.pipSizes.R_25;
+        expect(engine.getLastDigitsFromListForSymbol(ticks, 'R_25')).toEqual([6, 7]);
+        expect(extract).toHaveBeenCalledTimes(5);
+    } finally { extract.mockRestore(); }
 });

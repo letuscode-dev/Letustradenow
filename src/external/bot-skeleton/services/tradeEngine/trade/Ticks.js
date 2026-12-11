@@ -15,6 +15,7 @@ let tickListenerKey;
 // Cached tick objects are reused as the rolling history advances. Remember the
 // digit for each quote and precision so repeated analyses do not reformat it.
 const digitCache = new WeakMap();
+const unformattedDigitCache = new WeakMap();
 const cachedTickDigit = (tick, pipSize) => {
     const isObject = typeof tick === 'object' && tick !== null;
     const quote = Number(isObject ? tick.quote : tick);
@@ -25,6 +26,21 @@ const cachedTickDigit = (tick, pipSize) => {
     }
     const digit = getLastDigit(quote.toFixed(pipSize));
     if (isObject) digitCache.set(tick, { quote, pipSize, digit });
+    return digit;
+};
+
+// Some market scanners have not received precision metadata yet and use the
+// raw numeric representation. Cache that separate representation as well.
+const cachedUnformattedTickDigit = tick => {
+    const isObject = typeof tick === 'object' && tick !== null;
+    const quote = Number(isObject ? tick.quote : tick);
+    if (!Number.isFinite(quote)) return NaN;
+    if (isObject) {
+        const cached = unformattedDigitCache.get(tick);
+        if (cached && cached.quote === quote) return cached.digit;
+    }
+    const digit = getLastDigit(String(quote));
+    if (isObject) unformattedDigitCache.set(tick, { quote, digit });
     return digit;
 };
 
@@ -301,15 +317,9 @@ export default Engine =>
             const pip_raw = this.$scope?.ticksService?.pipSizes?.[symbol];
             const pip_size = Number.isFinite(Number(pip_raw)) ? Number(pip_raw) : null;
 
-            return ticks.map(tick => {
-                if (pip_size !== null) return cachedTickDigit(tick, pip_size);
-                const quote = typeof tick === 'object' && tick !== null ? tick.quote : tick;
-                const numeric_quote = Number(quote);
-                if (!Number.isFinite(numeric_quote)) {
-                    return NaN;
-                }
-                return getLastDigit(String(numeric_quote));
-            });
+            return pip_size !== null
+                ? ticks.map(tick => cachedTickDigit(tick, pip_size))
+                : ticks.map(cachedUnformattedTickDigit);
         }
 
         /**

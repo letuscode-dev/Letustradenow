@@ -15,6 +15,32 @@ describe('mirror tick stream ordering', () => {
         expect(runtime.stop).not.toHaveBeenCalled();
     });
 
+    it('checks freshness only for the latest buffered tick and preserves stale protection', () => {
+        const now = jest.spyOn(Date, 'now').mockReturnValue(1500);
+        try {
+            const runtime = { ...makeRuntime(), staleBufferedAnalysisOnly: true };
+            const stream = createMirrorStream({ runtime, history: jest.fn(), journal: jest.fn() });
+            stream.ingestBatch([{ epoch: 1, digit: 1, receivedAt: 1000 }, { epoch: 2, digit: 2, receivedAt: 1000 },
+                { epoch: 3, digit: 3, receivedAt: 1000 }]);
+            expect(runtime.tick.mock.calls).toEqual([[1, 1, false, 1000], [2, 2, false, 1000], [3, 3, true, 1000]]);
+            expect(now).toHaveBeenCalledTimes(1);
+            now.mockReturnValue(3000);
+            stream.ingest({ epoch: 4, digit: 4, receivedAt: 1000 });
+            expect(runtime.tick).toHaveBeenLastCalledWith(4, 4, false, 1000);
+        } finally { now.mockRestore(); }
+    });
+
+    it('does not read the clock for ticks when the strategy does not use stale-buffer checks', () => {
+        const now = jest.spyOn(Date, 'now').mockReturnValue(5000);
+        try {
+            const runtime = makeRuntime();
+            const stream = createMirrorStream({ runtime, history: jest.fn(), journal: jest.fn() });
+            stream.ingest({ epoch: 1, digit: 1, receivedAt: 1000 });
+            expect(runtime.tick).toHaveBeenCalledWith(1, 1, true, 1000);
+            expect(now).not.toHaveBeenCalled();
+        } finally { now.mockRestore(); }
+    });
+
     it('does not process a reentrant live tick until its missing history is recovered', async () => {
         const runtime = makeRuntime();
         let resolveHistory;
