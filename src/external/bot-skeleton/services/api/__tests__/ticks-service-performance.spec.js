@@ -29,6 +29,42 @@ it('shares an in-flight history request and merges chronological ticks without d
     expect(service.getCachedTicks('R_50')).toHaveLength(4);
 });
 
+it.each([
+    ['overlapping ordered histories', [1, 2, 3, 4], [3, 4, 5, 6]],
+    ['older ordered history', [5, 6, 7], [1, 2, 3]],
+    ['newer ordered history', [1, 2, 3], [4, 5, 6]],
+    ['out-of-order history', [1, 3, 5], [4, 2, 3]],
+    ['duplicate epochs in history', [1, 2, 4], [2, 3, 2]],
+    ['out-of-order existing cache', [3, 1, 2], [2, 4, 5]],
+    ['invalid epochs in the existing cache', [1, NaN, 3], [2, 3, 4]],
+])('preserves the reference merge for %s', async (_label, leftEpochs, rightEpochs) => {
+    const existing = leftEpochs.map((epoch, index) => ({ epoch, quote: 100 + index }));
+    const original = existing.map(tick => ({ ...tick }));
+    const incoming = rightEpochs.map((epoch, index) => ({ epoch, quote: 200 + index }));
+    api_base.api = { send: jest.fn(async () => ({ history: { times: rightEpochs, prices: incoming.map(tick => tick.quote) } })) };
+    service.updateTicksAndCallListeners('R_50', existing);
+    const expected = new Map();
+    for (const tick of [...existing, ...incoming]) {
+        if (tick && tick.epoch != null && Number.isFinite(Number(tick.epoch))) expected.set(Number(tick.epoch), tick);
+    }
+    const result = await service.requestHistoryFill('R_50', 10);
+    expect(result).toEqual([...expected.values()].sort((a, b) => Number(a.epoch) - Number(b.epoch)).slice(-1000));
+    expect(existing).toEqual(original);
+});
+
+it('caps large overlapping ordered history while retaining incoming prices and newer live ticks', async () => {
+    const existing = Array.from({ length: 800 }, (_, index) => ({ epoch: index + 201, quote: index }));
+    const times = Array.from({ length: 850 }, (_, index) => index + 1);
+    api_base.api = { send: jest.fn(async () => ({ history: { times, prices: times.map(value => value + 5000) } })) };
+    service.updateTicksAndCallListeners('R_50', existing);
+    const merged = await service.requestHistoryFill('R_50', 1000);
+    expect(merged).toHaveLength(1000);
+    expect(merged[0]).toEqual({ epoch: 1, quote: 5001 });
+    expect(merged[849]).toEqual({ epoch: 850, quote: 5850 });
+    expect(merged[850]).toEqual({ epoch: 851, quote: 650 });
+    expect(merged[999]).toEqual({ epoch: 1000, quote: 799 });
+});
+
 it('shares fresh tick requests, preserves the cache, and respects the refresh cooldown', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(10000);
     const response = deferred();

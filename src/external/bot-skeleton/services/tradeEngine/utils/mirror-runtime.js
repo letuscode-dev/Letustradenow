@@ -241,15 +241,19 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 if (earlySettlement && strategy?.reportPurchaseBeforeSettlement) journal(purchaseEvent);
             };
             earlySettlements.delete(String(signal.contractId));
+            // The buy is confirmed and tracked now. Release the pending-buy
+            // lock before display callbacks, which may synchronously deliver a
+            // settlement and permit the next order.
+            finishPurchase(true);
             if (earlySettlement && strategy?.prioritizeExecution) {
                 // A terminal update can precede the buy response. Confirm the buy,
                 // apply that result, and send any recovery before display work.
-                finishPurchase(true);
                 settle(earlySettlement, displayPurchase);
             } else {
                 displayPurchase();
                 if (earlySettlement) settle(earlySettlement);
-                finishPurchase();
+                onChange();
+                submitNext();
             }
             if (!(earlySettlement && strategy?.reportPurchaseBeforeSettlement)) journal(purchaseEvent);
             if (tracker.settled.has(String(signal.contractId))) return;

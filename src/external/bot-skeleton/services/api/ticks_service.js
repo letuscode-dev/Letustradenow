@@ -43,6 +43,36 @@ const mergeTickHistory = (existing, incoming, cap = 1000) => {
     if (!right.length) return left;
     if (!left.length) return right.slice(-cap);
 
+    // Deriv histories are normally already chronological. Merge those in
+    // linear time; retain the general path for duplicates or malformed data.
+    const strictlyOrdered = ticks => {
+        let previous = -Infinity;
+        for (const tick of ticks) {
+            if (!tick || tick.epoch == null) return false;
+            const epoch = Number(tick.epoch);
+            if (!Number.isFinite(epoch) || epoch <= previous) return false;
+            previous = epoch;
+        }
+        return true;
+    };
+    if (strictlyOrdered(left) && strictlyOrdered(right)) {
+        const merged = [];
+        let i = 0;
+        let j = 0;
+        while (i < left.length && j < right.length) {
+            const first = Number(left[i].epoch);
+            const second = Number(right[j].epoch);
+            if (first < second) merged.push(left[i++]);
+            else {
+                if (first === second) i += 1;
+                merged.push(right[j++]);
+            }
+        }
+        while (i < left.length) merged.push(left[i++]);
+        while (j < right.length) merged.push(right[j++]);
+        return merged.slice(-cap);
+    }
+
     const by_epoch = new Map();
     const push = tick => {
         if (!tick || tick.epoch == null || !Number.isFinite(Number(tick.epoch))) return;

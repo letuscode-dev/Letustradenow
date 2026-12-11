@@ -6,6 +6,43 @@ const createMirrorRuntime = options => createSharedRuntime({ strategy: createTes
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('mirror runtime', () => {
+    it('submits the next settled order before a purchase display callback returns', async () => {
+        const events = [];
+        let id = 0;
+        let runtime;
+        const buy = jest.fn(async order => {
+            events.push(`buy-${id + 1}`);
+            return { buy: { contract_id: ++id, buy_price: order.stake } };
+        });
+        runtime = createMirrorRuntime({ settings: {}, journal: jest.fn(), buy, refreshContract: async () => ({}),
+            onPurchase: confirmation => {
+                if (confirmation.contract_id !== 1) return;
+                events.push('display-start');
+                expect(runtime.pendingBuys()).toBe(0);
+                runtime.settle({ contract_id: 1, status: 'lost', sell_price: 0, profit: -5 });
+                events.push('display-end');
+            } });
+        [7, 4, 7, 4].forEach((digit, index) => runtime.tick(digit, index));
+        await flush();
+        expect(events).toEqual(['buy-1', 'display-start', 'buy-2', 'display-end']);
+        expect(buy.mock.calls[1][0]).toMatchObject({ barrier: 7, stake: expect.closeTo(52.0833333) });
+        expect(runtime.tracker.active.has('2')).toBe(true);
+        runtime.settle({ contract_id: 2, status: 'won', sell_price: 57.08, profit: 5 });
+        expect(runtime.isEnabled()).toBe(true);
+    });
+
+    it('does not place another order from a display callback before the confirmed contract settles', async () => {
+        let runtime;
+        const buy = jest.fn(async order => ({ buy: { contract_id: 1, buy_price: order.stake } }));
+        runtime = createMirrorRuntime({ settings: {}, journal: jest.fn(), buy, refreshContract: async () => ({}),
+            onPurchase: () => { runtime.tick(4, 4); expect(buy).toHaveBeenCalledTimes(1); } });
+        [7, 4, 7].forEach((digit, index) => runtime.tick(digit, index));
+        await flush();
+        expect(runtime.tracker.active.has('1')).toBe(true);
+        expect(runtime.queuedSignals()).toBe(1);
+        runtime.stop('Test finished');
+        runtime.settle({ contract_id: 1, status: 'won', sell_price: 5.48, profit: 0.48 });
+    });
     it('submits the buy before formatting the signal for display', async () => {
         const order = [];
         const strategy = { ...createTestSignalStrategy(), formatPattern: () => { order.push('format'); return 'signal description'; } };
