@@ -165,19 +165,20 @@ it.each([
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runSixContractLoop(stake, confirmation, take_profit, stop_loss, martingale, "EVEN");\n');
-            runner.getField('RECOVERY_PARITY').setValue('ODD');
-            expect(generator.forBlock[runnerType](runner)).toContain(', "ODD");');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runSixContractLoop(stake, confirmation, take_profit, stop_loss, martingale, recovery_choice);\n');
             const legacy = Blockly.utils.xml.textToDom('<xml></xml>');
             const oldPurchase = purchase.cloneNode(true);
-            oldPurchase.querySelector('block[type="six_contract_loop_run"] > field[name="RECOVERY_PARITY"]')?.remove();
+            const oldRunner = oldPurchase.querySelector('block[type="six_contract_loop_run"]');
+            oldRunner.querySelector('value[name="RECOVERY_CHOICE"]')?.remove();
+            oldRunner.appendChild(Blockly.utils.xml.textToDom('<field name="RECOVERY_PARITY">ODD</field>'));
             legacy.appendChild(oldPurchase);
             const legacyWorkspace = new Blockly.Workspace();
             try {
                 Blockly.Xml.domToWorkspace(legacy, legacyWorkspace);
                 const legacyRunner = legacyWorkspace.getAllBlocks().find(block => block.type === runnerType);
-                expect(legacyRunner.getFieldValue('RECOVERY_PARITY')).toBe('EVEN');
-                expect(generator.forBlock[runnerType](legacyRunner)).toContain(', "EVEN");');
+                generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
+                expect(legacyRunner.getFieldValue('RECOVERY_PARITY')).toBe('ODD');
+                expect(generator.forBlock[runnerType](legacyRunner)).toContain(', "ODD");');
             } finally { legacyWorkspace.dispose(); }
         }
         if (runnerType === 'frequency_group_differs_run') {

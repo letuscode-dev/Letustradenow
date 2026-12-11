@@ -11,6 +11,7 @@ import { forgetAccumulatorsProposalRequest } from './accumulators-proposal-handl
 import { loadBlockly } from './blockly';
 import DBotStore from './dbot-store';
 import { isAllRequiredBlocksEnabled, updateDisabledBlocks, validateErrorOnBlockDelete } from './utils';
+import { migrateSixContractLoopSettings } from './utils/six-contract-loop-migration';
 
 class DBot {
     constructor() {
@@ -192,7 +193,7 @@ class DBot {
                 const event_group = `dbot-load${Date.now()}`;
                 window.Blockly.Events.setGroup(event_group);
                 window.Blockly.Xml.domToWorkspace(
-                    window.Blockly.utils.xml.textToDom(window.Blockly.derivWorkspace.strategy_to_load),
+                    migrateSixContractLoopSettings(window.Blockly.utils.xml.textToDom(window.Blockly.derivWorkspace.strategy_to_load)),
                     this.workspace
                 );
                 const { save_modal } = DBotStore.instance;
