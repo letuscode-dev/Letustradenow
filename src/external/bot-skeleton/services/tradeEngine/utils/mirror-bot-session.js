@@ -205,7 +205,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             ...runtime,
             tick: (digit, epoch, live, receivedAt, pipSize) => runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize),
             resetWindow: () => runtime.resetWindow(symbol),
-            clearPendingTick: () => runtime.clearPendingTick(symbol),
+            clearPendingTick: (_unused, receivedAt) => runtime.clearPendingTick(symbol, receivedAt),
         } : runtime;
         return createMirrorDerivStream({ runtime: marketRuntime, getApi,
             journal: strategy?.multiMarket ? event => journal({ ...event, symbol }) : journal,

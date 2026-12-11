@@ -69,7 +69,9 @@ export const createMirrorStream = ({ runtime, history, journal, tickInterval = 1
             if (lastEpoch !== null && (tick.epoch < lastEpoch || ((tickInterval !== null || rejectSameEpoch) && tick.epoch === lastEpoch))) return fail('Duplicate or out-of-order tick');
             if (tickInterval !== null && lastEpoch !== null && (tick.epoch - lastEpoch) % tickInterval !== 0) return fail('Unexpected tick interval; continuity cannot be verified');
             if (tickInterval !== null && lastEpoch !== null && tick.epoch > lastEpoch + tickInterval) {
-                runtime.clearPendingTick?.();
+                // Preserve the first live tick's arrival time so detectors can
+                // reset for the gap without discarding that tick after recovery.
+                runtime.clearPendingTick?.(undefined, tick.receivedAt);
                 const start = lastEpoch + tickInterval;
                 const end = tick.epoch - tickInterval;
                 const recoveryGeneration = generation;

@@ -1,6 +1,7 @@
 import { createSixContractLoopStrategy } from '../six-contract-loop';
 import { createMirrorRuntime } from '../mirror-runtime';
 import { createMirrorBotSession } from '../mirror-bot-session';
+import { createMirrorStream } from '../mirror-stream';
 
 const symbol = '1HZ25V';
 const makeStrategy = options => createSixContractLoopStrategy({ symbol, ...options });
@@ -88,6 +89,113 @@ it('does not trade or reuse a streak when a tick is historical', async () => {
     runtime.tick(4, 6, true, symbol);
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.tick(6, 7, true, symbol);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it.each([['EVEN', 2, 4, 'DIGITEVEN'], ['ODD', 3, 5, 'DIGITODD']])(
+    'analyses buffered live %s ticks in order but only trades on the fresh last tick', async (recoveryParity, first, second, contractType) => {
+        const { runtime, buy } = createRuntime({ strategy: { recoveryParity } });
+        runtime.tick(0, 1, true, symbol);
+        await flush();
+        settle(runtime, 1, 'lost', -2);
+        const observed = [];
+        const marketRuntime = { ...runtime, tick: (digit, epoch, live, receivedAt, pipSize) => {
+            runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize);
+            observed.push({ digit, live, purchases: buy.mock.calls.length });
+        } };
+        const stream = createMirrorStream({ runtime: marketRuntime, history: jest.fn(), journal: jest.fn() });
+        const now = Date.now();
+        stream.ingestBatch([{ epoch: 2, digit: first, receivedAt: now }, { epoch: 3, digit: second, receivedAt: now }]);
+        expect(observed).toEqual([{ digit: first, live: false, purchases: 1 }, { digit: second, live: true, purchases: 2 }]);
+        expect(buy.mock.calls[1][0]).toMatchObject({ contractType, stake: 4 });
+        await flush();
+        runtime.stop('Test finished');
+    }
+);
+
+it('never submits a stale buffered recovery signal and counts a subsequent fresh tick', async () => {
+    const { runtime, buy } = createRuntime();
+    runtime.tick(0, 1, true, symbol);
+    await flush();
+    settle(runtime, 1, 'lost', -2);
+    const now = Date.now();
+    runtime.tick(2, 2, false, symbol, now);
+    runtime.tick(4, 3, false, symbol, now);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(6, 4, true, symbol, now);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it('does not count buffered ticks received before the loss settled', async () => {
+    const { runtime, buy } = createRuntime();
+    runtime.tick(0, 1, true, symbol);
+    await flush();
+    settle(runtime, 1, 'lost', -2);
+    runtime.tick(2, 2, false, symbol, Date.now() - 1000);
+    runtime.tick(4, 3, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(6, 4, true, symbol);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    await flush();
+    runtime.stop('Test finished');
+});
+
+it('counts the first live tick after gap recovery even when recovery starts later', async () => {
+    let now = 1000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const { runtime, buy } = createRuntime();
+    try {
+        runtime.tick(0, 1, true, symbol);
+        await flush();
+        settle(runtime, 1, 'lost', -2);
+
+        let resolveHistory;
+        const marketRuntime = {
+            ...runtime,
+            tick: (digit, epoch, live, receivedAt, pipSize) => runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize),
+            clearPendingTick: (_unused, receivedAt) => {
+                now = 1101;
+                runtime.clearPendingTick(symbol, receivedAt);
+            },
+        };
+        const history = jest.fn(() => new Promise(resolve => { resolveHistory = resolve; }));
+        const stream = createMirrorStream({ runtime: marketRuntime, history, journal: jest.fn() });
+        stream.ingest({ epoch: 1, digit: 0, receivedAt: 1000 });
+        now = 1100;
+        stream.ingest({ epoch: 3, digit: 2, receivedAt: 1100 });
+        await Promise.resolve();
+        now = 1102;
+        stream.ingest({ epoch: 4, digit: 4, receivedAt: 1102 });
+        resolveHistory([{ epoch: 2, digit: 1 }]);
+        await flush();
+        expect(history).toHaveBeenCalledTimes(1);
+        expect(buy).toHaveBeenCalledTimes(2);
+        expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    } finally {
+        runtime.stop('Test finished');
+        clock.mockRestore();
+    }
+});
+
+it('updates recovery progress when it changes without repeating identical journal events', async () => {
+    const { runtime, buy, journal } = createRuntime();
+    runtime.tick(0, 1, true, symbol);
+    await flush();
+    settle(runtime, 1, 'lost', -2);
+    runtime.tick(1, 2, true, symbol);
+    runtime.tick(3, 3, true, symbol);
+    runtime.tick(5, 4, true, symbol);
+    let events = journal.mock.calls.map(([event]) => event).filter(event => event.type === 'parity_progress');
+    expect(events.map(event => [event.statistics.parity, event.statistics.consecutive])).toEqual([[null, 0]]);
+    runtime.tick(2, 5, true, symbol);
+    events = journal.mock.calls.map(([event]) => event).filter(event => event.type === 'parity_progress');
+    expect(events.map(event => [event.statistics.parity, event.statistics.consecutive])).toEqual([[null, 0], ['even', 1]]);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(4, 6, true, symbol);
     expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
     await flush();
     runtime.stop('Test finished');
