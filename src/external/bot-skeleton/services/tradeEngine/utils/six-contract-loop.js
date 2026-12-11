@@ -46,7 +46,7 @@ export const createSixContractLoopStrategy = ({ symbol, duration = 1, confirmati
             if (detector.consecutive < count) return null;
             clearParity(detector);
             return { tickIndex: ++detector.signalId, symbol: market, duration: contractDuration, mode: 'recovery',
-                loopPosition: risk.loopIndex + 1, contractType: parity === 'even' ? 'DIGITEVEN' : 'DIGITODD' };
+                loopPosition: risk.loopIndex + 1, contractType: parity === 'even' ? 'DIGITODD' : 'DIGITEVEN' };
         },
         reset(detector) { clearParity(detector); detector.lastEpoch = null; detector.validAfter = Date.now(); },
         invalidateLiveTick(detector) { clearParity(detector); detector.validAfter = Date.now(); },
