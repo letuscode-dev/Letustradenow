@@ -1,5 +1,6 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen, within } from '@testing-library/react';
 import chart_api from '@/external/bot-skeleton/services/api/chart-api';
+import DigitPanel from '@/pages/bot-builder/digit-panel/digit-panel';
 import { subscribeToTicks, useAnalysisMarketData } from '../use-analysis-market-data';
 
 jest.mock('@/external/bot-skeleton', () => ({
@@ -7,6 +8,11 @@ jest.mock('@/external/bot-skeleton', () => ({
         market: 'synthetic_index', exchange_is_open: true, pip: 0.01 }] },
 }));
 jest.mock('@/external/bot-skeleton/services/api/chart-api', () => ({ __esModule: true, default: { api: null, init: jest.fn() } }));
+jest.mock('@/pages/bot-builder/digit-panel/trade-market', () => ({
+    readTradeMarket: () => ({ market: 'synthetic_index', submarket: 'random_index', symbol: '1HZ50V',
+        options: [{ label: 'Volatility 50 (1s) Index', value: '1HZ50V' }] }),
+    applyTradeSymbol: jest.fn(),
+}));
 
 const symbol = '1HZ50V';
 const message = (id: string, epoch: number, quote: number) => ({
@@ -63,6 +69,87 @@ it.each(['reject', 'error response', 'missing id'])('removes the listener when s
     else api.send.mockResolvedValue({ tick: { quote: 100, epoch: 1 } });
     await expect(subscribeToTicks(symbol, () => 0.01, jest.fn())).rejects.toThrow();
     expect(listeners.size).toBe(0);
+});
+
+it.each(['rejection', 'response'])('reuses an existing market subscription on AlreadySubscribed %s without forgetting it', async mode => {
+    const { api, emit, listeners } = makeApi();
+    if (mode === 'rejection') api.send.mockRejectedValue({ error: { code: 'AlreadySubscribed' } });
+    else api.send.mockResolvedValue({ error: { code: 'AlreadySubscribed' } });
+    const onTick = jest.fn();
+    const interrupted = jest.fn();
+    const cleanup = await subscribeToTicks(symbol, () => 0.01, onTick, interrupted);
+    emit(message('existing-chart', 10, 100.07));
+    emit(message('existing-chart', 11, 100.08));
+    expect(onTick.mock.calls.map(([tick]) => tick.digit)).toEqual([7, 8]);
+    emit({ msg_type: 'forget', echo_req: { forget: 'other-stream' } });
+    expect(interrupted).not.toHaveBeenCalled();
+    emit({ msg_type: 'forget', echo_req: { forget: 'existing-chart' } });
+    expect(interrupted).toHaveBeenCalledTimes(1);
+    cleanup();
+    expect(listeners.size).toBe(0);
+    expect(api.forget).not.toHaveBeenCalled();
+});
+
+it('processes an existing subscription tick received before the duplicate-request response', async () => {
+    const { api, emit } = makeApi();
+    let reject!: (value: any) => void;
+    api.send.mockReturnValue(new Promise((_resolve, rejectPromise) => { reject = rejectPromise; }));
+    const onTick = jest.fn();
+    const pending = subscribeToTicks(symbol, () => 0.01, onTick);
+    await Promise.resolve();
+    emit(message('existing-chart', 10, 100.07));
+    reject({ code: 'AlreadySubscribed' });
+    const cleanup = await pending;
+    expect(onTick.mock.calls.map(([tick]) => tick.digit)).toEqual([7]);
+    cleanup();
+    expect(api.forget).not.toHaveBeenCalled();
+});
+
+it('updates the Bot Builder digit panel from an existing market subscription', async () => {
+    const { api, emit } = makeApi();
+    api.send.mockImplementation((request: any) => request.ticks_history
+        ? Promise.resolve({ history: { prices: [100.01, 100.02], times: [1, 2] } })
+        : Promise.reject({ error: { code: 'AlreadySubscribed' } }));
+    const { unmount } = render(<DigitPanel onClose={jest.fn()} />);
+    await act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
+    await act(async () => { emit(message('builder-chart', 3, 100.02)); });
+    const digits = within(screen.getByRole('list', { name: 'Digit percentages' })).getAllByRole('listitem');
+    expect(digits[1]).toHaveTextContent('33.3%');
+    expect(digits[2]).toHaveTextContent('66.7%');
+    expect(screen.getByLabelText('Latest digits')).toHaveTextContent('122');
+    await act(async () => { emit(message('builder-chart', 4, 100.03)); });
+    expect(digits[1]).toHaveTextContent('25.0%');
+    expect(digits[2]).toHaveTextContent('50.0%');
+    expect(digits[3]).toHaveTextContent('25.0%');
+    expect(screen.getByLabelText('Latest digits')).toHaveTextContent('1223');
+    unmount();
+    expect(api.forget).not.toHaveBeenCalled();
+});
+
+it('reconnects and keeps updating after the chart forgets a shared subscription', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(100000);
+    const { api, emit } = makeApi();
+    let subscriptions = 0;
+    api.send.mockImplementation((request: any) => {
+        if (request.ticks_history) return Promise.resolve({ history: { prices: [100.01], times: [1] } });
+        subscriptions += 1;
+        if (subscriptions === 1) return Promise.reject({ code: 'AlreadySubscribed' });
+        return Promise.resolve({ subscription: { id: 'analysis-new' }, tick: { symbol, epoch: 3, quote: 100.03 } });
+    });
+    const { result, unmount } = renderHook(() => useAnalysisMarketData());
+    await act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
+    await act(async () => { emit(message('chart-shared', 2, 100.02)); });
+    await act(async () => {
+        emit({ msg_type: 'forget', echo_req: { forget: 'chart-shared' } });
+        await jest.advanceTimersByTimeAsync(400);
+    });
+    expect(subscriptions).toBe(2);
+    await act(async () => { emit(message('analysis-new', 4, 100.04)); });
+    expect(result.current.ticks.map(tick => tick.digit)).toEqual([1, 2, 3, 4]);
+    unmount();
+    expect(api.forget).toHaveBeenCalledTimes(1);
+    expect(api.forget).toHaveBeenCalledWith('analysis-new');
 });
 
 it('retries an unstable subscription, clears the error on a live tick, and cleans up', async () => {

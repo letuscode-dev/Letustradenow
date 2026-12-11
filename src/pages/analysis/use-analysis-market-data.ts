@@ -194,6 +194,8 @@ export const subscribeToTicks = async (
     const api = await waitForChartApi();
     let subscriptionId = '';
     let active = true;
+    let acknowledged = false;
+    let reuseSubscription = false;
     let lastTick: AnalysisTick | null = null;
     const buffered: any[] = [];
 
@@ -210,14 +212,20 @@ export const subscribeToTicks = async (
         if (!subscriptionId) {
             // The subscription response can arrive on the message stream before
             // send() resolves. Keep only a small, temporary pre-ack buffer.
-            if (buffered.length < 100) buffered.push(data);
-            return;
+            if (!acknowledged) {
+                if (buffered.length < 100) buffered.push(data);
+                return;
+            }
+            // Deriv can reject a duplicate request when the chart or bot has
+            // already subscribed. Bind to its next tick for this market.
+            if (reuseSubscription && id) subscriptionId = id;
         }
         if (id === subscriptionId) deliverTick(data.tick);
     };
 
     const messageSubscription = api.onMessage()?.subscribe(({ data }: { data: any }) => {
-        if (forgotTickStream(data)) {
+        if (!data?.error && (forgotTickStream(data) ||
+            (data?.msg_type === 'forget' && subscriptionId && data?.echo_req?.forget === subscriptionId))) {
             onInterrupted?.();
             return;
         }
@@ -226,10 +234,17 @@ export const subscribeToTicks = async (
 
     let response: any;
     try {
-        response = await api.send({ subscribe: 1, ticks: symbol });
-        if (response?.error) throw new Error(response.error.message || 'Unable to subscribe to ticks');
+        try {
+            response = await api.send({ subscribe: 1, ticks: symbol });
+        } catch (error: any) {
+            if ((error?.error?.code || error?.code) !== 'AlreadySubscribed') throw error;
+            response = { error: { code: 'AlreadySubscribed' } };
+        }
+        reuseSubscription = response?.error?.code === 'AlreadySubscribed';
+        if (response?.error && !reuseSubscription) throw new Error(response.error.message || 'Unable to subscribe to ticks');
         subscriptionId = response?.subscription?.id || response?.tick?.id || '';
-        if (!subscriptionId) throw new Error('Tick subscription did not return an ID');
+        if (!subscriptionId && !reuseSubscription) throw new Error('Tick subscription did not return an ID');
+        acknowledged = true;
     } catch (error) {
         active = false;
         messageSubscription?.unsubscribe?.();
@@ -245,7 +260,7 @@ export const subscribeToTicks = async (
     return () => {
         active = false;
         messageSubscription?.unsubscribe?.();
-        if (subscriptionId) {
+        if (subscriptionId && !reuseSubscription) {
             api.forget(subscriptionId).catch((error: unknown) => {
                 console.warn('[Analysis] Failed to forget tick subscription:', error);
             });
