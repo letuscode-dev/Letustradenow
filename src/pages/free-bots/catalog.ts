@@ -40,7 +40,7 @@ export const FREE_BOTS: FreeBot[] = [{
 }, {
     id: 'six-contract-loop',
     title: 'Six-Contract Loop — Even/Odd Recovery',
-    description: 'Trades six Digit Differs, Under and Over contracts in order. After a loss, waits for a configurable even or odd streak and trades the opposite parity; a recovery win restarts the loop.',
+    description: 'Trades six Digit Differs, Under and Over contracts in order. After a loss, waits for a configurable parity streak, then trades the parity of the first digit that breaks it; a recovery win restarts the loop.',
     tags: ['Six-contract loop', 'Even/Odd recovery', 'Configurable risk controls'],
     xml: SIX_CONTRACT_LOOP_XML,
 }];

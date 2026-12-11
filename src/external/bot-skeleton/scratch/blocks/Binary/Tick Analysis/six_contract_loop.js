@@ -14,7 +14,7 @@ window.Blockly.Blocks.six_contract_loop_run = {
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary,
             colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Progress through six Digit Differs, Under and Over contracts after wins. After a loss, wait for consecutive even or odd digits and trade the opposite parity. Select the market and duration in Trade parameters. Take profit and stop loss use session profit; 0 disables a limit.'),
+            tooltip: localize('Progress through six Digit Differs, Under and Over contracts after wins. After a loss, wait for the configured consecutive even or odd digits, then trade the parity of the first opposite digit. Select the market and duration in Trade parameters. Take profit and stop loss use session profit; 0 disables a limit.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },

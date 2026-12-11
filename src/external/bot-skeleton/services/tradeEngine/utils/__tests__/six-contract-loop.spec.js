@@ -19,17 +19,62 @@ const createRuntime = (options = {}) => {
 };
 const settle = (runtime, id, result, profit) => runtime.settle({ contract_id: id, status: result, profit, sell_price: result === 'won' ? 2 + profit : 0 });
 
-it.each(Array.from({ length: 10 }, (_, digit) => digit))('trades the opposite parity after two occurrences of digit %i', digit => {
+it.each(Array.from({ length: 10 }, (_, digit) => digit))('waits for a break after a streak of digit %i', digit => {
     const strategy = makeStrategy();
     const detector = strategy.createDetector();
     const risk = strategy.createRisk({ stake: 2 });
     risk.mode = 'recovery';
     risk.recoverySince = 0;
     expect(strategy.evaluate(detector, digit, risk, symbol, 1, true, true)).toBeNull();
-    expect(strategy.evaluate(detector, digit, risk, symbol, 2, true, true))
+    expect(strategy.evaluate(detector, digit, risk, symbol, 2, true, true)).toBeNull();
+    expect(strategy.evaluate(detector, digit, risk, symbol, 3, true, true)).toBeNull();
+    expect(strategy.formatJournal({ type: 'parity_progress', statistics: strategy.statistics(risk, detector) }, 'USD').message)
+        .toContain('Waiting for the opposite digit');
+    expect(strategy.evaluate(detector, digit % 2 === 0 ? 1 : 0, risk, symbol, 4, true, true))
         .toMatchObject({ contractType: digit % 2 === 0 ? 'DIGITODD' : 'DIGITEVEN', mode: 'recovery', duration: 1 });
     expect(detector.consecutive).toBe(0);
-    expect(strategy.evaluate(detector, digit, risk, symbol, 3, true, true)).toBeNull();
+    expect(strategy.evaluate(detector, digit, risk, symbol, 5, true, true)).toBeNull();
+});
+
+it('starts a new streak when parity changes before the configured length', () => {
+    const strategy = makeStrategy({ confirmationTicks: 3 });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk({ stake: 2 });
+    risk.mode = 'recovery';
+    risk.recoverySince = 0;
+    [0, 1, 3, 5].forEach((digit, index) => {
+        expect(strategy.evaluate(detector, digit, risk, symbol, index + 1, true, true)).toBeNull();
+    });
+    expect(detector).toMatchObject({ parity: 'odd', consecutive: 3 });
+    expect(strategy.evaluate(detector, 2, risk, symbol, 5, true, true)).toMatchObject({ contractType: 'DIGITEVEN' });
+});
+
+it('waits for a parity change even when the configured streak length is one', () => {
+    const strategy = makeStrategy({ confirmationTicks: 1 });
+    const detector = strategy.createDetector();
+    const risk = strategy.createRisk({ stake: 2 });
+    risk.mode = 'recovery';
+    risk.recoverySince = 0;
+    expect(strategy.evaluate(detector, 4, risk, symbol, 1, true, true)).toBeNull();
+    expect(strategy.evaluate(detector, 2, risk, symbol, 2, true, true)).toBeNull();
+    expect(strategy.evaluate(detector, 1, risk, symbol, 3, true, true)).toMatchObject({ contractType: 'DIGITODD' });
+});
+
+it('does not trade or reuse a streak when its breaking tick is historical', async () => {
+    const { runtime, buy } = createRuntime();
+    runtime.tick(0, 1, true, symbol);
+    await flush();
+    settle(runtime, 1, 'lost', -2);
+    runtime.tick(2, 2, true, symbol);
+    runtime.tick(4, 3, true, symbol);
+    runtime.tick(1, 4, false, symbol);
+    runtime.tick(1, 5, true, symbol);
+    runtime.tick(3, 6, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(2, 7, true, symbol);
+    expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 4 });
+    await flush();
+    runtime.stop('Test finished');
 });
 
 it('buys the six contracts in order after wins and restarts the loop', async () => {
@@ -60,6 +105,8 @@ it.each([0, 1, 2, 3, 4, 5])('enters recovery after a loss at main-loop position 
     runtime.tick(2, 2, true, symbol);
     expect(buy).toHaveBeenCalledTimes(index + 1);
     runtime.tick(4, 3, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(index + 1);
+    runtime.tick(1, 4, true, symbol);
     expect(buy).toHaveBeenCalledTimes(index + 2);
     expect(buy.mock.calls[index + 1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 4, symbol });
     await flush();
@@ -75,16 +122,20 @@ it('uses fresh parity patterns after recovery losses, doubles stakes, and restar
     runtime.tick(4, 3, true, symbol);
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.tick(6, 4, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(1, 5, true, symbol);
     expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 4 });
     await flush();
-    runtime.tick(1, 5, true, symbol);
-    runtime.tick(3, 6, true, symbol);
+    runtime.tick(1, 6, true, symbol);
+    runtime.tick(3, 7, true, symbol);
     settle(runtime, 2, 'lost', -4);
     expect(runtime.risk.stake).toBe(8);
     expect(buy).toHaveBeenCalledTimes(2);
-    runtime.tick(5, 7, true, symbol);
+    runtime.tick(5, 8, true, symbol);
     expect(buy).toHaveBeenCalledTimes(2);
-    runtime.tick(7, 8, true, symbol);
+    runtime.tick(7, 9, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(2);
+    runtime.tick(2, 10, true, symbol);
     expect(buy.mock.calls[2][0]).toMatchObject({ contractType: 'DIGITEVEN', stake: 8 });
     expect(buy.mock.calls[2][0].barrier).toBeUndefined();
     await flush();
@@ -117,6 +168,8 @@ it('requires configured confirmation ticks and ignores historical, stale and dup
     runtime.tick(4, 5, true, symbol);
     expect(buy).toHaveBeenCalledTimes(1);
     runtime.tick(6, 6, true, symbol);
+    expect(buy).toHaveBeenCalledTimes(1);
+    runtime.tick(1, 7, true, symbol);
     expect(buy.mock.calls[1][0]).toMatchObject({ contractType: 'DIGITODD', stake: 4 });
     await flush();
     runtime.stop('Test finished');
@@ -142,6 +195,7 @@ it.each([['takeProfit', 'won', 3, 1, 'Take profit reached'], ['stopLoss', 'lost'
         settle(runtime, 1, 'lost', -2);
         runtime.tick(2, 2, true, symbol);
         runtime.tick(4, 3, true, symbol);
+        runtime.tick(1, 4, true, symbol);
         await flush();
         settle(runtime, 2, result, profit);
         expect(runtime.isEnabled()).toBe(false);
@@ -196,6 +250,8 @@ it('uses actual Deriv request shapes for main and recovery contracts', async () 
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 10, status: 'lost', profit: '-2', sell_price: '0' } });
         emit(tick(101, 3));
         emit(tick(102, 5));
+        expect(buys()).toHaveLength(1);
+        emit(tick(103, 2));
         expect(buys()).toHaveLength(2);
         expect(buys()[1].parameters).toMatchObject({ underlying_symbol: symbol, contract_type: 'DIGITEVEN', duration: 1, amount: 4 });
         expect(buys()[1].parameters).not.toHaveProperty('barrier');
