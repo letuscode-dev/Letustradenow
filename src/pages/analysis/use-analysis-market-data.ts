@@ -193,33 +193,57 @@ export const subscribeToTicks = async (
 ) => {
     const api = await waitForChartApi();
     let subscriptionId = '';
+    let active = true;
+    let lastTick: AnalysisTick | null = null;
+    const buffered: any[] = [];
+
+    const deliverTick = (raw: any) => {
+        const tick = parseTick(raw, getPip());
+        if (lastTick && lastTick.epoch === tick.epoch && lastTick.quote === tick.quote) return;
+        lastTick = tick;
+        onTick(tick);
+    };
+
+    const forwardTick = (data: any) => {
+        if (!active || data?.msg_type !== 'tick' || data.tick?.symbol !== symbol) return;
+        const id = data.subscription?.id || data.tick?.id;
+        if (!subscriptionId) {
+            // The subscription response can arrive on the message stream before
+            // send() resolves. Keep only a small, temporary pre-ack buffer.
+            if (buffered.length < 100) buffered.push(data);
+            return;
+        }
+        if (id === subscriptionId) deliverTick(data.tick);
+    };
 
     const messageSubscription = api.onMessage()?.subscribe(({ data }: { data: any }) => {
         if (forgotTickStream(data)) {
             onInterrupted?.();
             return;
         }
-        if (data?.msg_type !== 'tick' || data.tick?.symbol !== symbol) return;
-        onTick(parseTick(data.tick, getPip()));
+        forwardTick(data);
     });
 
-    const response = await api.send({
-        subscribe: 1,
-        ticks: symbol,
-    });
-
-    if (response?.error) {
+    let response: any;
+    try {
+        response = await api.send({ subscribe: 1, ticks: symbol });
+        if (response?.error) throw new Error(response.error.message || 'Unable to subscribe to ticks');
+        subscriptionId = response?.subscription?.id || response?.tick?.id || '';
+        if (!subscriptionId) throw new Error('Tick subscription did not return an ID');
+    } catch (error) {
+        active = false;
         messageSubscription?.unsubscribe?.();
-        throw new Error(response.error.message || 'Unable to subscribe to ticks');
+        throw error;
     }
 
-    subscriptionId = response?.subscription?.id || response?.tick?.id || '';
-
-    if (response?.tick?.symbol === symbol || response?.tick?.quote != null) {
-        onTick(parseTick(response.tick, getPip()));
+    if (response?.tick?.quote != null && (!response.tick.symbol || response.tick.symbol === symbol)) {
+        deliverTick(response.tick);
     }
+    buffered.forEach(forwardTick);
+    buffered.length = 0;
 
     return () => {
+        active = false;
         messageSubscription?.unsubscribe?.();
         if (subscriptionId) {
             api.forget(subscriptionId).catch((error: unknown) => {
@@ -345,6 +369,9 @@ export const useAnalysisMarketData = () => {
         let subscribedAt = 0;
         let forgetTimer = 0;
         let pendingRestart = false;
+        let failures = 0;
+        let nextAttemptAt = 0;
+        let hadSubscription = false;
         const startedAt = Date.now();
         const symbol = selectedSymbol;
         const pip = pipRef.current;
@@ -367,9 +394,11 @@ export const useAnalysisMarketData = () => {
                 pendingRestart = true;
                 return;
             }
+            if (Date.now() < nextAttemptAt) return;
             restarting = true;
             pendingRestart = false;
             const gen = ++generation;
+            let accepting = true;
             const previous = cleanupTicks;
             cleanupTicks = undefined;
             previous?.();
@@ -378,8 +407,10 @@ export const useAnalysisMarketData = () => {
                 const api = await waitForChartApi();
                 if (stopped || gen !== generation) return;
                 boundApi = api;
-                const subscribePromise = subscribeToTicks(symbol, () => pipRef.current, noteTick, () => {
-                    if (stopped || gen !== generation) return;
+                const subscribePromise = subscribeToTicks(symbol, () => pipRef.current, tick => {
+                    if (accepting && !stopped && gen === generation) noteTick(tick);
+                }, () => {
+                    if (!accepting || stopped || gen !== generation) return;
                     window.clearTimeout(forgetTimer);
                     forgetTimer = window.setTimeout(() => {
                         void attachTicks();
@@ -398,8 +429,23 @@ export const useAnalysisMarketData = () => {
                 }
                 cleanupTicks = cleanup;
                 subscribedAt = Date.now();
+                failures = 0;
+                nextAttemptAt = 0;
+                if (hadSubscription) {
+                    // Refresh the rolling sample after an interruption so the
+                    // distribution includes ticks missed while disconnected.
+                    void withTimeout(fetchTicks(symbol, pipRef.current)).then(history => {
+                        if (!stopped && gen === generation && mountedRef.current) {
+                            setTicks(current => mergeTickHistory(history, current));
+                        }
+                    }).catch(() => undefined);
+                }
+                hadSubscription = true;
             } catch (streamError) {
+                accepting = false;
                 if (stopped || gen !== generation || !mountedRef.current) return;
+                failures += 1;
+                nextAttemptAt = Date.now() + Math.min(30000, 1000 * 2 ** Math.min(failures - 1, 5));
                 setError(streamError instanceof Error ? streamError.message : 'Unable to stream market data');
                 setStatus('error');
             } finally {
@@ -419,22 +465,20 @@ export const useAnalysisMarketData = () => {
             setTicks([]);
             setLastUpdated(null);
 
+            void attachTicks();
             try {
                 const requestKey = `${symbol}:${pip ?? 'na'}`;
                 const history = await withTimeout(fetchTicks(symbol, pip));
                 if (!stopped && mountedRef.current && historyKeyRef.current === requestKey) {
                     setTicks(current => mergeTickHistory(history, current));
                     setLastUpdated(Date.now());
-                    setStatus(history.length ? 'live' : 'loading');
                 }
             } catch (streamError) {
-                if (!stopped && mountedRef.current) {
+                if (!stopped && mountedRef.current && lastTickAt == null) {
                     setError(streamError instanceof Error ? streamError.message : 'Unable to stream market data');
                     setStatus('error');
                 }
             }
-
-            await attachTicks();
         };
 
         void startStream();
@@ -442,7 +486,7 @@ export const useAnalysisMarketData = () => {
         const timer = window.setInterval(() => {
             if (stopped || restarting) return;
             if (!subscribedAt) {
-                if (Date.now() - startedAt >= 15000) void attachTicks();
+                if (nextAttemptAt || Date.now() - startedAt >= 15000) void attachTicks();
                 return;
             }
             const api = chart_api.api as { connection?: { readyState?: number } } | undefined;
@@ -450,7 +494,7 @@ export const useAnalysisMarketData = () => {
             if (readyState === WebSocket.CONNECTING) return;
             const socketOpen = readyState === WebSocket.OPEN;
             const apiChanged = Boolean(boundApi) && api !== boundApi;
-            const quietFor = lastTickAt == null ? Date.now() - subscribedAt : Date.now() - lastTickAt;
+            const quietFor = Date.now() - Math.max(lastTickAt ?? 0, subscribedAt);
             const stalled = quietFor >= tickStallLimitMs(pace.lastGapMs, pace.tickCount);
             if (!socketOpen || apiChanged || stalled) {
                 void attachTicks();
