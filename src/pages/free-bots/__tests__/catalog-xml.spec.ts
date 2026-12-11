@@ -1,5 +1,19 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes Digit Frequency Rise Over 2 with the requested settings', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'digit-frequency-rise-over')!;
+    expect(bot.title).toBe('Digit Frequency Rise Over 2');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITOVER');
+    expect(doc.querySelector('value[name="PREDICTION"] field')?.textContent).toBe('2');
+    for (const [id, value] of [['frequency_rise_over_window', '1000'], ['frequency_rise_over_duration', '1'],
+        ['frequency_rise_over_martingale', '2'], ['frequency_rise_over_take_profit', '0'], ['frequency_rise_over_stop_loss', '0']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="digit_frequency_rise_over_run"] value[name="WINDOW"] field')?.getAttribute('id')).toBe('frequency_rise_over_window');
+});
+
 it.each(['anchor-transition-matrix', 'anchor-transition-matrix-least', 'anchor-transition-matrix-over2', 'frequency-group-differs', 'sudden-surge-differs'])(
     'exposes disabled-by-default risk settings for %s', id => {
         const bot = FREE_BOTS.find(entry => entry.id === id)!;

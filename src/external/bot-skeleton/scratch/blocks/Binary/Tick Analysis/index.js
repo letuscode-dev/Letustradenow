@@ -11,6 +11,7 @@ import './third_tick_anchor_differs';
 import './anchor_transition_matrix';
 import './frequency_group_differs';
 import './sudden_surge_differs';
+import './digit_frequency_rise_over';
 import './six_contract_loop';
 import './three_reference_over';
 import './virtual_loss_over';

@@ -12,6 +12,25 @@ beforeEach(() => {
     api_base.account_id = 'A';
 });
 
+it('starts Digit Frequency Rise Over 2 with the selected duration and configured controls', async () => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: '1HZ25V', amount: 3, duration: 2, duration_unit: 't', basis: 'stake', prediction: 2 } });
+    await bot.runDigitFrequencyRiseOver(1, 250, 15, 8, 2);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toMatchObject({ stake: 3, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: 2 });
+    expect(strategy.initialHistoryTicks).toBe(250);
+});
+
+it('rejects the wrong contract or prediction for Digit Frequency Rise Over 2', async () => {
+    const makeBot = (contractTypes, prediction) => getBotInterface({ $scope: { stopped: false }, options: { contractTypes },
+        tradeOptions: { symbol: '1HZ25V', prediction } });
+    await expect(makeBot(['DIGITDIFF'], 2).runDigitFrequencyRiseOver(1)).rejects.toThrow('requires Digit Over');
+    await expect(makeBot(['DIGITOVER'], 3).runDigitFrequencyRiseOver(1)).rejects.toThrow('requires prediction 2');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
 it('starts Sudden Surge Differs with the selected market, duration and controls', async () => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

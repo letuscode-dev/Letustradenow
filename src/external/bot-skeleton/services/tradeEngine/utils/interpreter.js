@@ -137,6 +137,7 @@ const Interpreter = () => {
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrixOver2', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrixOver2));
         js_interpreter.setProperty(pseudo_bot_interface, 'runFrequencyGroupDiffers', createAsync(js_interpreter, bot_interface.runFrequencyGroupDiffers));
         js_interpreter.setProperty(pseudo_bot_interface, 'runSuddenSurgeDiffers', createAsync(js_interpreter, bot_interface.runSuddenSurgeDiffers));
+        js_interpreter.setProperty(pseudo_bot_interface, 'runDigitFrequencyRiseOver', createAsync(js_interpreter, bot_interface.runDigitFrequencyRiseOver));
         js_interpreter.setProperty(pseudo_bot_interface, 'runSixContractLoop', createAsync(js_interpreter, bot_interface.runSixContractLoop));
         js_interpreter.setProperty(pseudo_bot_interface, 'runThreeReferenceOver', createAsync(js_interpreter, bot_interface.runThreeReferenceOver));
         js_interpreter.setProperty(pseudo_bot_interface, 'runVirtualLossOver', createAsync(js_interpreter, bot_interface.runVirtualLossOver));

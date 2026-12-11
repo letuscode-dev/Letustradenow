@@ -90,6 +90,7 @@ import {
 } from '../utils/first-decimal-digit-differ';
 import { createFrequencyGroupDiffersStrategy } from '../utils/frequency-group-differs';
 import { createSuddenSurgeDiffersStrategy } from '../utils/sudden-surge-differs';
+import { createDigitFrequencyRiseOverStrategy } from '../utils/digit-frequency-rise-over';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -693,6 +694,20 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
+        },
+        runDigitFrequencyRiseOver: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 2) => {
+            const options = tradeEngine.tradeOptions || {};
+            const types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITOVER') || types.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) {
+                throw new Error('Digit Frequency Rise Over 2 requires Digit Over.');
+            }
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Digit Frequency Rise Over 2 requires a duration in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Digit Frequency Rise Over 2 requires stake as the trade basis.');
+            if (options.prediction != null && Number(options.prediction) !== 2) throw new Error('Digit Frequency Rise Over 2 requires prediction 2.');
+            const strategy = createDigitFrequencyRiseOverStrategy({ symbol: options.symbol, windowSize, duration: options.duration ?? 1 });
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
+                label: 'Digit Frequency Rise Over 2', seedHistory: false });
         },
         runFrequencyGroupDiffers: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, signalMarket = '1HZ75V') => {
             const options = tradeEngine.tradeOptions || {};

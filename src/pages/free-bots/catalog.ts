@@ -4,10 +4,17 @@ import { ANCHOR_TRANSITION_MATRIX_OVER2_XML } from './bots/anchor-transition-mat
 import { FREQUENCY_GROUP_DIFFERS_XML } from './bots/frequency-group-differs';
 import { SUDDEN_SURGE_DIFFERS_XML } from './bots/sudden-surge-differs';
 import { SIX_CONTRACT_LOOP_XML } from './bots/six-contract-loop';
+import { DIGIT_FREQUENCY_RISE_OVER_XML } from './bots/digit-frequency-rise-over';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'digit-frequency-rise-over',
+    title: 'Digit Frequency Rise Over 2',
+    description: 'Trades Digit Over 2 when the previous digit occurs less frequently than the current digit in the rolling tick window. Configure market, duration, stake, window and risk controls.',
+    tags: ['Digit Over 2', 'Configurable tick window', 'Martingale'],
+    xml: DIGIT_FREQUENCY_RISE_OVER_XML,
+}, {
     id: 'anchor-transition-matrix',
     title: 'Anchor Transition Matrix — Most Frequent Successor Reversal',
     description: 'When a digit is an anchor’s most frequent successor, trades Digit Differs on that anchor. Configure market, stake, duration, tick window, take profit, stop loss and martingale before running.',

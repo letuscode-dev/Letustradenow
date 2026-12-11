@@ -78,6 +78,7 @@ it.each([
     ['Anchor Transition Matrix Over 2', 'anchor_transition_matrix_over2_run'],
     ['Digit Frequency Group Pairs', 'frequency_group_differs_run'],
     ['Sudden Surge Differs', 'sudden_surge_differs_run'],
+    ['Digit Frequency Rise Over 2', 'digit_frequency_rise_over_run'],
     ['Six-Contract Loop', 'six_contract_loop_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
@@ -91,6 +92,8 @@ it.each([
                     ? require('../../../../../pages/free-bots/bots/six-contract-loop').SIX_CONTRACT_LOOP_XML
                 : runnerType === 'sudden_surge_differs_run'
                     ? require('../../../../../pages/free-bots/bots/sudden-surge-differs').SUDDEN_SURGE_DIFFERS_XML
+                : runnerType === 'digit_frequency_rise_over_run'
+                    ? require('../../../../../pages/free-bots/bots/digit-frequency-rise-over').DIGIT_FREQUENCY_RISE_OVER_XML
                 : runnerType === 'frequency_group_differs_run'
                     ? require('../../../../../pages/free-bots/bots/frequency-group-differs').FREQUENCY_GROUP_DIFFERS_XML
                 : runnerType === 'anchor_transition_matrix_over2_run'
@@ -125,6 +128,7 @@ it.each([
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
             else if (runnerType === 'six_contract_loop_run') require('../../blocks/Binary/Tick Analysis/six_contract_loop');
             else if (runnerType === 'sudden_surge_differs_run') require('../../blocks/Binary/Tick Analysis/sudden_surge_differs');
+            else if (runnerType === 'digit_frequency_rise_over_run') require('../../blocks/Binary/Tick Analysis/digit_frequency_rise_over');
             else if (runnerType === 'frequency_group_differs_run') {
                 isolatedApiBase = require('../../../services/api/api-base').api_base;
                 require('../../blocks/Binary/Tick Analysis/frequency_group_differs');
@@ -162,6 +166,10 @@ it.each([
         if (runnerType === 'sudden_surge_differs_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runSuddenSurgeDiffers(stake, window, take_profit, stop_loss, martingale, min_occurrences);\n');
+        }
+        if (runnerType === 'digit_frequency_rise_over_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDigitFrequencyRiseOver(stake, window, take_profit, stop_loss, martingale);\n');
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
