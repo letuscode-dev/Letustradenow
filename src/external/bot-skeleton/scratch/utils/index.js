@@ -204,6 +204,9 @@ const ensureFreeBotBlocksRegistered = async block_string => {
     if (block_string.includes('adaptive_conditional_digit_avoidance_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/adaptive_conditional_digit_avoidance'));
     }
+    if (block_string.includes('adaptive_streak_hedge_run')) {
+        imports.push(import('../blocks/Binary/Tick Analysis/adaptive_streak_hedge'));
+    }
     if (block_string.includes('six_contract_loop_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/six_contract_loop'));
     }

@@ -97,6 +97,7 @@ import { createDominantDigitMomentumStrategy } from '../utils/dominant-digit-mom
 import { createDualDigitMomentumStrategy } from '../utils/dual-digit-momentum';
 import { createUnchangedPercentageDiffersStrategy } from '../utils/unchanged-percentage-differs';
 import { createAdaptiveConditionalDigitAvoidanceStrategy } from '../utils/adaptive-conditional-digit-avoidance';
+import { createAdaptiveStreakHedgeStrategy, validateAdaptiveStreakHedgeContracts } from '../utils/adaptive-streak-hedge';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -748,6 +749,31 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
                 strategy, label: 'Adaptive Conditional Digit Avoidance', seedHistory: false });
+        },
+        runAdaptiveStreakHedge: async (totalStake, hedgeAllocation = 70, streakLength = 4, minimumVirtualSignals = 100,
+            takeProfit = 0, stopLoss = 0, consecutiveLossLimit = 0, martingaleMultiplier = 2, martingaleEnabled = false) => {
+            const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || types.length !== 2 || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER') ||
+                types.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) {
+                throw new Error('Adaptive Streak Hedge requires both Digit Over and Digit Under in Trade parameters.');
+            }
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Adaptive Streak Hedge requires a one-tick duration.');
+            if (options.duration != null && Number(options.duration) !== 1) throw new Error('Adaptive Streak Hedge requires a duration of exactly one tick.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Adaptive Streak Hedge requires stake as the trade basis.');
+            if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
+            const symbol = options.symbol?.trim();
+            const strategy = createAdaptiveStreakHedgeStrategy({ symbol, totalStake: options.amount ?? totalStake, hedgeAllocation,
+                streakLength, minimumVirtualSignals, takeProfit, stopLoss, consecutiveLossLimit, martingaleMultiplier, martingaleEnabled });
+            const api = api_base.api, account = api_base.account_info?.loginid || api_base.account_id, currency = api_base.account_info?.currency;
+            if (!api || !account || !currency) throw new Error('Adaptive Streak Hedge requires an authenticated account.');
+            const connection = api.connection;
+            const response = await api.send({ contracts_for: symbol });
+            if (api_base.api !== api || (api_base.account_info?.loginid || api_base.account_id) !== account || api.connection !== connection ||
+                (connection && connection.readyState !== 1)) throw new Error('The account or connection changed while checking contract availability.');
+            if (tradeEngine.$scope?.stopped) return;
+            validateAdaptiveStreakHedgeContracts(response);
+            return runTickDigitBot({ settings: { stake: strategy.config.totalStake, symbols: [symbol] }, strategy,
+                label: 'Adaptive Streak Reversal and Continuation Hedge Bot', seedHistory: false });
         },
         runUnchangedPercentageDiffers: async (stake, windowSize = 100, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
             const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;

@@ -11,10 +11,17 @@ import { DOMINANT_DIGIT_MOMENTUM_XML } from './bots/dominant-digit-momentum';
 import { DUAL_DIGIT_MOMENTUM_XML } from './bots/dual-digit-momentum';
 import { UNCHANGED_PERCENTAGE_DIFFERS_XML } from './bots/unchanged-percentage-differs';
 import { ADAPTIVE_CONDITIONAL_DIGIT_AVOIDANCE_XML } from './bots/adaptive-conditional-digit-avoidance';
+import { ADAPTIVE_STREAK_HEDGE_XML } from './bots/adaptive-streak-hedge';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'adaptive-streak-reversal-continuation-hedge',
+    title: 'Adaptive Streak Reversal and Continuation Hedge Bot',
+    description: 'After four lower- or upper-zone digits, tracks reversal and continuation Under 4 / Over 5 hedges in parallel. A paired one-tick hedge is only bought after at least 100 virtual signals establish a positive 95% confidence-bound EV and fresh quotes still support it.',
+    tags: ['Under 4 + Over 5 hedge', 'Virtual strategy validation', 'One-tick paired execution'],
+    xml: ADAPTIVE_STREAK_HEDGE_XML,
+}, {
     id: 'adaptive-conditional-digit-avoidance',
     title: 'Adaptive Conditional Digit Avoidance',
     description: 'Trades Digit Differs against a least frequent successor when its historical conditional probability and a fresh proposal meet the configured thresholds. For durations above one tick the estimate is based on the next tick.',

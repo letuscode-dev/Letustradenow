@@ -1,5 +1,22 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes the Adaptive Streak hedge with both one-tick digit contracts and martingale disabled', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'adaptive-streak-reversal-continuation-hedge')!;
+    expect(bot.title).toBe('Adaptive Streak Reversal and Continuation Hedge Bot');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TRADETYPE_LIST"]')?.textContent).toBe('overunder');
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('both');
+    expect(doc.querySelector('field[name="DURATIONTYPE_LIST"]')?.textContent).toBe('t');
+    expect(doc.querySelector('value[name="DURATION"] field[name="NUM"]')?.textContent).toBe('1');
+    for (const [id, value] of [['streak_hedge_stake', '1'], ['streak_hedge_allocation', '70'], ['streak_hedge_length', '4'],
+        ['streak_hedge_samples', '100'], ['streak_hedge_profit', '0'], ['streak_hedge_loss', '0'], ['streak_hedge_loss_limit', '0'], ['streak_hedge_multiplier', '2']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="adaptive_streak_hedge_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('streak_hedge_enabled');
+    expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="logic_boolean"] field[name="BOOL"]')?.textContent).toBe('FALSE');
+});
+
 it('publishes Adaptive Conditional Digit Avoidance with the requested defaults', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'adaptive-conditional-digit-avoidance')!;
     expect(bot.title).toBe('Adaptive Conditional Digit Avoidance');

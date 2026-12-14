@@ -128,7 +128,47 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
         settlementMonitors.set(id, monitor);
         return monitor.promise;
     };
-    const runtime = (strategy?.createRuntime || createMirrorRuntime)({ settings, journal, round, strategy, onChange: checkCleanup,
+    const quoteAndBuyPair = async ({ signal, legs }) => {
+        if (!Array.isArray(legs) || legs.length !== 2 || legs.some(leg => !leg || !Number.isFinite(Number(leg.stake)) || Number(leg.stake) <= 0 ||
+            !['DIGITUNDER', 'DIGITOVER'].includes(leg.contractType) || !Number.isInteger(leg.barrier))) {
+            const error = new Error('Invalid paired hedge request');
+            error.code = 'MIRROR_SIGNAL_SKIPPED';
+            throw error;
+        }
+        const skip = reason => {
+            const error = new Error(reason);
+            error.code = 'MIRROR_SIGNAL_SKIPPED';
+            throw error;
+        };
+        let responses;
+        try {
+            responses = await Promise.all(legs.map(leg => request({ proposal: 1, amount: leg.stake, basis: 'stake', contract_type: leg.contractType,
+                barrier: String(leg.barrier), currency, duration: 1, duration_unit: 't', underlying_symbol: signal.symbol })));
+        } catch (error) {
+            skip(error?.message || 'Unable to obtain both current hedge proposals');
+        }
+        const quotes = {};
+        for (let index = 0; index < legs.length; index += 1) {
+            const proposal = responses[index]?.proposal;
+            const price = Number(proposal?.ask_price), payout = Number(proposal?.payout);
+            if (!proposal?.id || !Number.isFinite(price) || price <= 0 || !Number.isFinite(payout) || payout <= 0) {
+                skip('Invalid current hedge proposal');
+            }
+            quotes[legs[index].side] = { id: proposal.id, price, payout, dateStart: proposal.date_start ?? proposal.start_time ?? null };
+        }
+        if (!runtime?.isEnabled?.() || runtime?.isExecutionPaused?.() || (typeof signal.isFresh === 'function' && !signal.isFresh())) {
+            skip('Signal expired while obtaining paired proposals');
+        }
+        const validation = typeof signal.validateQuotes === 'function' ? signal.validateQuotes(quotes) : { approved: true };
+        if (validation === false || validation?.approved === false) skip(validation?.reason || 'Current proposal payouts do not support a positive expected value');
+        // Both buys are dispatched only after both quotes have passed validation.
+        // Results are retained independently so an unmatched execution can be
+        // monitored and safety-stopped rather than silently retried.
+        const purchases = await Promise.allSettled(legs.map(leg => request({ buy: quotes[leg.side].id, price: quotes[leg.side].price })));
+        return { quotes, purchases };
+    };
+    let runtime;
+    runtime = (strategy?.createRuntime || createMirrorRuntime)({ settings, journal, round, strategy, onChange: checkCleanup,
         onPurchase: (buy, signal) => {
             confirmedBuys.set(String(buy.contract_id), buy);
             try {
@@ -172,6 +212,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
                 ...(['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? { barrier: String(barrier) } : {}),
             } });
         },
+        buyPair: quoteAndBuyPair,
         refreshContract: async contractId => {
             if (monitorAll) return monitorContract(contractId);
             const api = getApi();
