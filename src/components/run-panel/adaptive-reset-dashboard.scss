@@ -1,0 +1,12 @@
+.adaptive-reset-dashboard {
+    padding: 1.2rem;
+    border-bottom: 1px solid var(--general-section-1, #ddd);
+    font-size: 1.2rem;
+
+    h3 { font-size: 1.4rem; margin: 0 0 0.8rem; }
+    p { margin: 0.6rem 0; }
+    &__table { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: start; padding: 0.5rem; white-space: nowrap; }
+    &__note { opacity: 0.75; }
+}

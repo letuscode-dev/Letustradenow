@@ -146,11 +146,32 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             const buy = confirmedBuys.get(String(contract.contract_id));
             if (buy) onContract(mirrorContractForDisplay({ account, currency, buy, signal, contract }));
         },
-        buy: ({ barrier, stake, symbol = '1HZ75V', contractType = 'DIGITDIFF', duration = 1, durationUnit = 't' }) => request({ buy: '1', price: stake, parameters: {
-            amount: stake, basis: 'stake', contract_type: contractType, currency,
-            duration, duration_unit: durationUnit, underlying_symbol: symbol,
-            ...(['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? { barrier: String(barrier) } : {}),
-        } }),
+        buy: ({ barrier, stake, symbol = '1HZ75V', contractType = 'DIGITDIFF', duration = 1, durationUnit = 't', signal }) => {
+            if (strategy?.preparePurchase) {
+                return (async () => {
+                    let proposal;
+                    try { proposal = await strategy.preparePurchase({ signal, stake, symbol, duration, durationUnit, currency, request }); }
+                    catch (error) {
+                        const skipped = new Error(error?.message || 'Unable to obtain current proposals');
+                        skipped.code = 'MIRROR_SIGNAL_SKIPPED';
+                        throw skipped;
+                    }
+                    if (!runtime.isEnabled() || runtime.isExecutionPaused() || !strategy.isSignalFresh(signal)) {
+                        strategy.onStaleSignal?.();
+                        const skipped = new Error('Signal expired while obtaining proposals');
+                        skipped.code = 'MIRROR_SIGNAL_SKIPPED';
+                        throw skipped;
+                    }
+                    signal.contractType = proposal.contractType;
+                    return request({ buy: proposal.id, price: proposal.price });
+                })();
+            }
+            return request({ buy: '1', price: stake, parameters: {
+                amount: stake, basis: 'stake', contract_type: contractType, currency,
+                duration, duration_unit: durationUnit, underlying_symbol: symbol,
+                ...(['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? { barrier: String(barrier) } : {}),
+            } });
+        },
         refreshContract: async contractId => {
             if (monitorAll) return monitorContract(contractId);
             const api = getApi();
@@ -213,6 +234,8 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             getInitialTicks: () => getInitialTicks?.(symbol) || [], symbol,
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
             latestHistory: Boolean(strategy?.latestHistory),
+            historyPageSize: strategy?.historyPageSize || 0,
+            abortOnHistoryFailure: Boolean(strategy?.abortOnHistoryFailure),
             requireConsecutiveInitialHistory: Boolean(strategy?.requireConsecutiveInitialHistory),
             initialCachedTicks: strategy?.initialCachedTicks ?? 2, tickInterval: strategy?.tickInterval?.(symbol),
             discardTicksOnDisconnect: Boolean(strategy?.resetOnUnverifiableDisconnect && strategy?.tickInterval?.(symbol) === null),

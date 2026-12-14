@@ -92,6 +92,7 @@ import { createFrequencyGroupDiffersStrategy } from '../utils/frequency-group-di
 import { createSuddenSurgeDiffersStrategy } from '../utils/sudden-surge-differs';
 import { createDigitFrequencyRiseOverStrategy } from '../utils/digit-frequency-rise-over';
 import { createTickExhaustionResetStrategy, validateResetContractsFor } from '../utils/tick-exhaustion-reset';
+import { createAdaptiveResetProbabilityStrategy } from '../utils/adaptive-reset-probability';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -448,6 +449,7 @@ const getBotInterface = tradeEngine => {
             throw new Error('A previous bot session is still active or waiting for its last contract to settle.');
         }
         let session;
+        const dashboardOwner = {};
         const userStop = () => session?.stop('Stopped by user');
         const authorized = () => { session?.attach(); };
         session = createMirrorBotSession({
@@ -458,6 +460,12 @@ const getBotInterface = tradeEngine => {
             account, getAccount, getDemoStatus, currency, settings, strategy,
             round: value => getRoundedNumber(value, currency),
             journal: event => {
+                if (strategy?.dashboardKey && event.statistics) {
+                    const data = { ...event.statistics, reason: event.reason || event.statistics.reason, currency, owner: dashboardOwner };
+                    globalObserver.setState?.({ [strategy.dashboardKey]: data });
+                    globalObserver.emit('adaptive_reset.dashboard', data);
+                    if (event.type === 'matrix_progress') return;
+                }
                 if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted' &&
                     !(strategy?.journalSkippedSignals && event.status === 'skipped')) return;
                 if (strategy?.formatJournal) {
@@ -470,6 +478,10 @@ const getBotInterface = tradeEngine => {
                 if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click');
             },
             onCleanup: () => {
+                if (strategy?.dashboardKey && globalObserver.getState?.(strategy.dashboardKey)?.owner === dashboardOwner) {
+                    globalObserver.setState?.({ [strategy.dashboardKey]: null });
+                    globalObserver.emit('adaptive_reset.dashboard', null);
+                }
                 if (activeTickBotSessions.get(account) === session) activeTickBotSessions.delete(account);
                 if (globalObserver.isRegistered('bot.stop')) globalObserver.unregister('bot.stop', userStop);
                 if (globalObserver.isRegistered('api.authorize')) globalObserver.unregister('api.authorize', authorized);
@@ -695,6 +707,25 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
+        },
+        runAdaptiveResetProbability: async (stake, windowSize = 10000, patternLength = 5, minimumProbability = 75,
+            minimumObservations = 100, margin = 2, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
+            const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.length || types.some(type => !['RESETCALL', 'RESETPUT'].includes(type)))) throw new Error('Adaptive Reset Probability Matrix requires Reset Call/Reset Put.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Adaptive Reset Probability Matrix requires stake as the trade basis.');
+            if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
+            const strategy = createAdaptiveResetProbabilityStrategy({ symbol: options.symbol, windowSize, patternLength, minimumProbability,
+                minimumObservations, margin, duration: options.duration ?? 2, durationUnit: options.duration_unit ?? 'm' });
+            const api = api_base.api, account = api_base.account_info?.loginid || api_base.account_id, connection = api?.connection;
+            if (!api || !account || !api_base.account_info?.currency) throw new Error('Adaptive Reset Probability Matrix requires an authenticated account.');
+            const response = await api.send({ contracts_for: options.symbol.trim() });
+            if (api_base.api !== api || (api_base.account_info?.loginid || api_base.account_id) !== account || api.connection !== connection ||
+                (connection && connection.readyState !== 1)) throw new Error('The account or connection changed while checking contract availability.');
+            if (tradeEngine.$scope?.stopped) return;
+            validateResetContractsFor(response, Number(options.duration ?? 2), options.duration_unit ?? 'm');
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
+                strategy, label: 'Adaptive Reset Probability Matrix', seedHistory: false });
         },
         runTickExhaustionReset: async (stake, movements = 5, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
             const options = tradeEngine.tradeOptions || {};

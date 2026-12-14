@@ -6,10 +6,17 @@ import { SUDDEN_SURGE_DIFFERS_XML } from './bots/sudden-surge-differs';
 import { SIX_CONTRACT_LOOP_XML } from './bots/six-contract-loop';
 import { DIGIT_FREQUENCY_RISE_OVER_XML } from './bots/digit-frequency-rise-over';
 import { TICK_EXHAUSTION_RESET_XML } from './bots/tick-exhaustion-reset';
+import { ADAPTIVE_RESET_PROBABILITY_XML } from './bots/adaptive-reset-probability';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'adaptive-reset-probability',
+    title: 'Adaptive Reset Probability Matrix',
+    description: 'Compares simulated historical Reset outcomes with current proposal payouts. Historical processing time is approximated at the signal tick; entry uses the next tick.',
+    tags: ['Reset Call/Put', 'Simulated probabilities', 'Current proposals'],
+    xml: ADAPTIVE_RESET_PROBABILITY_XML,
+}, {
     id: 'tick-exhaustion-reset',
     title: 'Tick Exhaustion Reset',
     description: 'Buys Reset Call after consecutive falling prices or Reset Put after consecutive rising prices. Configure market, movements, duration, stake, martingale and profit/loss limits; both contracts must be available.',

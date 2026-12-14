@@ -45,6 +45,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         const emit = event => deferredEvents ? deferredEvents.push(event) : journal(event);
         while (nextSettlementIndex < executionOrder.length) {
             const signal = executionOrder[nextSettlementIndex];
+            if (signal.status === 'skipped') { nextSettlementIndex += 1; continue; }
             if (signal.status === 'unconfirmed') {
                 emit({ type: 'settlement_order_incomplete', signal, reason: 'Purchase was rejected or its outcome is unknown; subsequent confirmed results are still recorded.' });
                 nextSettlementIndex += 1;
@@ -209,7 +210,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         };
         let request;
         try {
-            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}), ...(signal.duration ? { duration: signal.duration } : {}), ...(signal.durationUnit ? { durationUnit: signal.durationUnit } : {}) });
+            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}), ...(signal.duration ? { duration: signal.duration } : {}), ...(signal.durationUnit ? { durationUnit: signal.durationUnit } : {}), ...(strategy?.preparePurchase ? { signal } : {}) });
         } catch (error) {
             request = Promise.reject(error);
         }
@@ -264,6 +265,13 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 if (!tracker.settled.has(String(signal.contractId)) && error?.code !== 'MIRROR_CONNECTION_INTERRUPTED') {
                     stop('Could not confirm contract settlement; check account before restarting');
                 }
+            } else if (error?.code === 'MIRROR_SIGNAL_SKIPPED') {
+                earlySettlements.clear();
+                signal.status = 'skipped';
+                signal.reason = error.message;
+                strategy?.recordSkip?.(risk);
+                journal({ type: 'signal', ...signal });
+                flushSettlements();
             } else {
                 earlySettlements.clear();
                 signal.status = 'unconfirmed';
@@ -326,7 +334,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         }
         if (Array.isArray(result)) result.forEach(currentPattern => processPattern(currentPattern, timestamp, executable, symbol));
         else if (pattern) processPattern(pattern, timestamp, executable, symbol);
-        const progress = strategy?.progressEvent?.(detector, risk, { digit, timestamp, executable, available, symbol });
+        const progress = strategy?.progressEvent?.(detector, risk, { digit, timestamp, executable, available, symbol, observedLive });
         if (progress) journal(progress);
     };
 
@@ -379,5 +387,5 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
             else latestBusyTicksByMarket.clear();
             strategy?.invalidateLiveTick?.(detector, symbol, receivedAt);
         }, risk, tracker, signals,
-        isEnabled: () => enabled, pendingBuys: () => pendingBuys, queuedSignals: () => waitingSignals.length };
+        isEnabled: () => enabled, isExecutionPaused: () => executionPaused, pendingBuys: () => pendingBuys, queuedSignals: () => waitingSignals.length };
 };

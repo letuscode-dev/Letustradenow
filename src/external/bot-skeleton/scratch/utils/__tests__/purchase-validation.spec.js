@@ -80,6 +80,7 @@ it.each([
     ['Sudden Surge Differs', 'sudden_surge_differs_run'],
     ['Digit Frequency Rise Over 2', 'digit_frequency_rise_over_run'],
     ['Tick Exhaustion Reset', 'tick_exhaustion_reset_run'],
+    ['Adaptive Reset Probability Matrix', 'adaptive_reset_probability_run'],
     ['Six-Contract Loop', 'six_contract_loop_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
@@ -97,6 +98,8 @@ it.each([
                     ? require('../../../../../pages/free-bots/bots/digit-frequency-rise-over').DIGIT_FREQUENCY_RISE_OVER_XML
                 : runnerType === 'tick_exhaustion_reset_run'
                     ? require('../../../../../pages/free-bots/bots/tick-exhaustion-reset').TICK_EXHAUSTION_RESET_XML
+                : runnerType === 'adaptive_reset_probability_run'
+                    ? require('../../../../../pages/free-bots/bots/adaptive-reset-probability').ADAPTIVE_RESET_PROBABILITY_XML
                 : runnerType === 'frequency_group_differs_run'
                     ? require('../../../../../pages/free-bots/bots/frequency-group-differs').FREQUENCY_GROUP_DIFFERS_XML
                 : runnerType === 'anchor_transition_matrix_over2_run'
@@ -133,6 +136,7 @@ it.each([
             else if (runnerType === 'sudden_surge_differs_run') require('../../blocks/Binary/Tick Analysis/sudden_surge_differs');
             else if (runnerType === 'digit_frequency_rise_over_run') require('../../blocks/Binary/Tick Analysis/digit_frequency_rise_over');
             else if (runnerType === 'tick_exhaustion_reset_run') require('../../blocks/Binary/Tick Analysis/tick_exhaustion_reset');
+            else if (runnerType === 'adaptive_reset_probability_run') require('../../blocks/Binary/Tick Analysis/adaptive_reset_probability');
             else if (runnerType === 'frequency_group_differs_run') {
                 isolatedApiBase = require('../../../services/api/api-base').api_base;
                 require('../../blocks/Binary/Tick Analysis/frequency_group_differs');
@@ -178,6 +182,10 @@ it.each([
         if (runnerType === 'tick_exhaustion_reset_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runTickExhaustionReset(stake, movements, take_profit, stop_loss, martingale, martingale_enabled);\n');
+        }
+        if (runnerType === 'adaptive_reset_probability_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAdaptiveResetProbability(stake, history, pattern, probability, observations, margin, take_profit, stop_loss, martingale, martingale_enabled);\n');
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

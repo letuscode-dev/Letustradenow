@@ -188,6 +188,9 @@ const ensureFreeBotBlocksRegistered = async block_string => {
     if (block_string.includes('tick_exhaustion_reset_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/tick_exhaustion_reset'));
     }
+    if (block_string.includes('adaptive_reset_probability_run')) {
+        imports.push(import('../blocks/Binary/Tick Analysis/adaptive_reset_probability'));
+    }
     if (block_string.includes('six_contract_loop_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/six_contract_loop'));
     }

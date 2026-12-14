@@ -12,6 +12,19 @@ beforeEach(() => {
     api_base.account_id = 'A';
 });
 
+it('validates and starts Adaptive Reset Probability Matrix with the configured settings', async () => {
+    const available = ['RESETCALL', 'RESETPUT'].map(contract_type => ({ contract_type, min_contract_duration: '20s', max_contract_duration: '2h', expiry_type: 'intraday' }));
+    api_base.api = { send: jest.fn().mockResolvedValue({ contracts_for: { available } }) };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['RESETCALL', 'RESETPUT'] },
+        tradeOptions: { symbol: '1HZ75V', amount: 2, duration: 2, duration_unit: 'm', basis: 'stake' } });
+    await bot.runAdaptiveResetProbability(1, 10000, 5, 75, 100, 2, 15, 8, 2, false);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(api_base.api.send).toHaveBeenCalledWith({ contracts_for: '1HZ75V' });
+    expect(settings).toMatchObject({ stake: 2, takeProfit: 15, stopLoss: 8, martingale: 1 });
+    expect(strategy).toMatchObject({ initialHistoryTicks: 10000, historyPageSize: 2000, abortOnHistoryFailure: true });
+});
+
 it.each([true, false])('validates Reset contract availability and starts with martingale enabled=%s', async enabled => {
     const available = ['RESETCALL', 'RESETPUT'].map(contract_type => ({ contract_type, min_contract_duration: '1m', max_contract_duration: '1h', expiry_type: 'intraday' }));
     api_base.api = { send: jest.fn().mockResolvedValue({ contracts_for: { available } }) };

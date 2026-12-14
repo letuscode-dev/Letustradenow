@@ -1,5 +1,19 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes Adaptive Reset Probability Matrix with requested defaults', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'adaptive-reset-probability')!;
+    expect(bot.title).toBe('Adaptive Reset Probability Matrix');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TRADETYPE_LIST"]')?.textContent).toBe('reset');
+    expect(doc.querySelector('field[name="DURATIONTYPE_LIST"]')?.textContent).toBe('m');
+    for (const [id, value] of [['adaptive_reset_history', '10000'], ['adaptive_reset_pattern', '5'], ['adaptive_reset_probability', '75'],
+        ['adaptive_reset_observations', '100'], ['adaptive_reset_margin', '2'], ['adaptive_reset_duration', '2'], ['adaptive_reset_multiplier', '2']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="adaptive_reset_probability_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('adaptive_reset_enabled');
+});
+
 it('publishes Tick Exhaustion Reset with both reset contracts, two minutes and configurable controls', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'tick-exhaustion-reset')!;
     expect(bot.title).toBe('Tick Exhaustion Reset');

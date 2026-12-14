@@ -12,7 +12,7 @@ export const mirrorTickDigit = (quote, pipSize) => {
 };
 
 /** Attach to a Deriv connection; the caller reattaches after reconnection. */
-export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, latestHistory = false, requireConsecutiveInitialHistory = false, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
+export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect, getExistingSubscription = () => null, getInitialTicks = () => [], initialHistoryTicks = 0, latestHistory = false, historyPageSize = 0, abortOnHistoryFailure = false, requireConsecutiveInitialHistory = false, symbol = '1HZ75V', initialCachedTicks = 2, monitorContracts = true, requireFirstTick = false, discardTicksOnDisconnect = false, capturePrecision = false, tickInterval: intervalOverride }) => {
     const tickInterval = intervalOverride === undefined ? (symbol.startsWith('R_') ? 2 : 1) : intervalOverride;
     let subscription = null;
     let tickSubscriptionId = null;
@@ -52,11 +52,31 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
         const version = generation;
         bootstrapQueue.push(tick);
         let timer;
-        const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Initial tick history timed out')), 5000); });
+        const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Initial tick history timed out')), historyPageSize ? 30000 : 5000); });
         const cancelled = new Promise(resolve => { cancelBootstrap = () => resolve(null); });
         bootstrapPromise = Promise.race([
             Promise.resolve().then(async () => {
                 if (!latestHistory) return fetchHistory(tick.epoch - initialHistoryTicks * tickInterval, tick.epoch - tickInterval, precision);
+                if (historyPageSize) {
+                    const pages = [];
+                    let end = tick.epoch - 1, remaining = initialHistoryTicks;
+                    const historyApi = getApi();
+                    while (remaining > 0) {
+                        if (version !== generation || getApi() !== historyApi) throw new Error('Historical bootstrap interrupted');
+                        const response = await historyApi.send({ ticks_history: symbol, end: String(end), count: Math.min(historyPageSize, remaining), style: 'ticks' });
+                        if (version !== generation || getApi() !== historyApi) throw new Error('Historical bootstrap interrupted');
+                        if (response?.error) throw new Error(response.error.message || 'Tick history request failed');
+                        const prices = response?.history?.prices, times = response?.history?.times;
+                        if (!Array.isArray(prices) || !Array.isArray(times) || !prices.length || prices.length !== times.length || prices.length > remaining ||
+                            (response.pip_size != null && Number(response.pip_size) !== Number(precision))) throw new Error('Invalid paginated tick history');
+                        const page = prices.map((quote, index) => ({ epoch: times[index] == null || times[index] === '' ? null : Number(times[index]), quote, digit: mirrorTickDigit(quote, precision) }));
+                        if (!page.every((item, index) => Number.isInteger(item.epoch) && item.epoch <= end && (index === 0 || item.epoch > page[index - 1].epoch))) throw new Error('Ambiguous paginated tick history');
+                        pages.unshift(page);
+                        remaining -= page.length;
+                        end = page[0].epoch - 1;
+                    }
+                    return pages.flat();
+                }
                 const response = await getApi().send({ ticks_history: symbol, end: String(tick.epoch - 1), count: initialHistoryTicks, style: 'ticks' });
                 if (response?.error) throw new Error(response.error.message || 'Tick history request failed');
                 const prices = response?.history?.prices, times = response?.history?.times;
@@ -74,7 +94,10 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
             }
             journal({ type: 'initial_history_ready', count: initialHistoryTicks });
         }).catch(error => {
-            if (version === generation) journal({ type: 'initial_tick_history_unavailable', reason: `${error?.message || String(error)}; collecting live ticks instead` });
+            if (version === generation) {
+                if (abortOnHistoryFailure) stream.fail(`Initial history unavailable: ${error?.message || String(error)}`);
+                else journal({ type: 'initial_tick_history_unavailable', reason: `${error?.message || String(error)}; collecting live ticks instead` });
+            }
         }).finally(() => {
             clearTimeout(timer);
             if (version !== generation) return;
