@@ -21,7 +21,7 @@ export const DOMINANT_DIGIT_MOMENTUM_XML = `<xml xmlns="https://developers.googl
       </block></next></block></next></block></next></block></next></block></statement>
     <statement name="INITIALIZATION">${chain([
         n => set('momentum_stake', num(1), n), n => set('momentum_long', num(100), n), n => set('momentum_short', num(20), n),
-        n => set('momentum_count', num(2), n), n => set('momentum_over', num(80), n), n => set('momentum_min', num(0), n),
+        n => set('momentum_count', num(2), n), n => set('momentum_over', num(70), n), n => set('momentum_min', num(0), n),
         n => set('momentum_duration', num(1), n), n => set('momentum_profit', num(0), n), n => set('momentum_loss', num(0), n),
         n => set('momentum_multiplier', num(2), n), n => set('momentum_enabled', '<block type="logic_boolean"><field name="BOOL">TRUE</field></block>', n),
     ])}</statement>

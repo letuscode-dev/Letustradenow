@@ -1,6 +1,7 @@
 import { api_base } from '../../../api/api-base';
 import { createMirrorBotSession } from '../../utils/mirror-bot-session';
 import getBotInterface from '../BotInterface';
+import { observer } from '../../../../utils/observer';
 
 jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 jest.mock('../../utils/mirror-bot-session', () => ({ createMirrorBotSession: jest.fn() }));
@@ -21,6 +22,28 @@ it.each([true, false])('starts Dominant Digit Momentum with configured risk and 
     const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
     expect(settings).toMatchObject({ stake: 3, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: enabled ? 2 : 1 });
     expect(strategy.initialHistoryTicks).toBe(100);
+});
+
+it('coalesces momentum dashboard updates and cancels pending updates on cleanup', async () => {
+    jest.useFakeTimers();
+    try {
+        api_base.api = { send: jest.fn() };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+        const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+            tradeOptions: { symbol: '1HZ25V', amount: 1, duration: 1, duration_unit: 't', basis: 'stake', prediction: 2 } });
+        await bot.runDominantDigitMomentum(1);
+        const callbacks = createMirrorBotSession.mock.calls[0][0];
+        callbacks.journal({ type: 'matrix_progress', statistics: { overPercent: 65 } });
+        callbacks.journal({ type: 'matrix_progress', statistics: { overPercent: 70 } });
+        expect(observer.emit).not.toHaveBeenCalledWith('dominant_momentum.dashboard', expect.anything());
+        jest.runOnlyPendingTimers();
+        expect(observer.emit).toHaveBeenCalledTimes(1);
+        expect(observer.emit).toHaveBeenCalledWith('dominant_momentum.dashboard', expect.objectContaining({ overPercent: 70 }));
+        callbacks.journal({ type: 'matrix_progress', statistics: { overPercent: 75 } });
+        callbacks.onCleanup();
+        jest.runOnlyPendingTimers();
+        expect(observer.emit).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
 });
 
 it('validates and starts Adaptive Reset Probability Matrix with the configured settings', async () => {

@@ -8,7 +8,7 @@ it('publishes Dominant Digit Anchor Momentum with configurable requested default
     expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITOVER');
     expect(doc.querySelector('value[name="PREDICTION"] field')?.textContent).toBe('2');
     for (const [id, value] of [['momentum_long', '100'], ['momentum_short', '20'], ['momentum_count', '2'],
-        ['momentum_over', '80'], ['momentum_min', '0'], ['momentum_duration', '1'], ['momentum_multiplier', '2']]) {
+        ['momentum_over', '70'], ['momentum_min', '0'], ['momentum_duration', '1'], ['momentum_multiplier', '2']]) {
         expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
     }
     expect(doc.querySelector('block[type="dominant_digit_momentum_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('momentum_enabled');

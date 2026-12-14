@@ -57,6 +57,19 @@ it('applies the momentum threshold inclusively and requires the short-term perce
     expect(state.reason).toBe('Short-term Over 2 percentage below minimum');
 });
 
+it('trades at exactly the default 70% threshold while honoring a higher configured threshold', () => {
+    const digits = [...Array(10).fill(0), 4, 4, 4, 4, 5, 5, 5, 0, 0, 0];
+    for (const [minimumOver, shouldTrade] of [[undefined, true], [71, false]]) {
+        const rule = make({ longWindow: 20, shortWindow: 10, minimumOver });
+        const state = rule.createDetector();
+        digits.forEach((digit, i) => rule.evaluate(state, digit, {}, symbol, i + 1, false, true));
+        const signal = rule.evaluate(state, 4, {}, symbol, 21, true, true);
+        expect(state.overPercent).toBe(70);
+        expect(state.selected).toContain(4);
+        expect(Boolean(signal)).toBe(shouldTrade);
+    }
+});
+
 it.each([{ longWindow: 0 }, { longWindow: 1001 }, { longWindow: 5, shortWindow: 6 }, { shortWindow: 0 },
     { triggerCount: 8 }, { minimumOver: 101 }, { minimumMomentum: -1 }, { duration: 0 }, { triggerCount: true }])('rejects invalid settings %p', settings => {
     expect(() => make(settings)).toThrow();

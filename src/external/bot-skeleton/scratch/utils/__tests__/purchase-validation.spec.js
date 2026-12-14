@@ -194,6 +194,8 @@ it.each([
         if (runnerType === 'dominant_digit_momentum_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDominantDigitMomentum(stake, long, short, count, over, minimum, take_profit, stop_loss, martingale, martingale_enabled);\n');
+            generator.valueToCode = () => '';
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDominantDigitMomentum(null, 100, 20, 2, 70, 0, 0, 0, 2, true);\n');
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

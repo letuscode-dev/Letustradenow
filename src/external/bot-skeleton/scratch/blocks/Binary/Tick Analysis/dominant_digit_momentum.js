@@ -16,5 +16,5 @@ window.Blockly.Blocks.dominant_digit_momentum_run = {
 window.Blockly.JavaScript.javascriptGenerator.forBlock.dominant_digit_momentum_run = block => {
     const generator = window.Blockly.JavaScript.javascriptGenerator;
     const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
-    return `Bot.runDominantDigitMomentum(${read('STAKE', 'null')}, ${read('LONG', '100')}, ${read('SHORT', '20')}, ${read('COUNT', '2')}, ${read('OVER', '80')}, ${read('MINIMUM', '0')}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '2')}, ${read('MARTINGALE_ENABLED', 'true')});\n`;
+    return `Bot.runDominantDigitMomentum(${read('STAKE', 'null')}, ${read('LONG', '100')}, ${read('SHORT', '20')}, ${read('COUNT', '2')}, ${read('OVER', '70')}, ${read('MINIMUM', '0')}, ${read('TAKE_PROFIT', '0')}, ${read('STOP_LOSS', '0')}, ${read('MARTINGALE', '2')}, ${read('MARTINGALE_ENABLED', 'true')});\n`;
 };

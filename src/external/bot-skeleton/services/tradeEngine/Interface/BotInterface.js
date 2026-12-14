@@ -451,6 +451,11 @@ const getBotInterface = tradeEngine => {
         }
         let session;
         const dashboardOwner = {};
+        let dashboardTimer = null, pendingDashboard = null;
+        const publishDashboard = data => {
+            globalObserver.setState?.({ [strategy.dashboardKey]: data });
+            globalObserver.emit(strategy.dashboardEvent || 'adaptive_reset.dashboard', data);
+        };
         const userStop = () => session?.stop('Stopped by user');
         const authorized = () => { session?.attach(); };
         session = createMirrorBotSession({
@@ -463,8 +468,15 @@ const getBotInterface = tradeEngine => {
             journal: event => {
                 if (strategy?.dashboardKey && event.statistics) {
                     const data = { ...event.statistics, reason: event.reason || event.statistics.reason, currency, owner: dashboardOwner };
-                    globalObserver.setState?.({ [strategy.dashboardKey]: data });
-                    globalObserver.emit(strategy.dashboardEvent || 'adaptive_reset.dashboard', data);
+                    if (strategy.deferDashboardUpdates) {
+                        pendingDashboard = data;
+                        if (dashboardTimer === null) dashboardTimer = setTimeout(() => {
+                            dashboardTimer = null;
+                            const latest = pendingDashboard;
+                            pendingDashboard = null;
+                            if (latest) publishDashboard(latest);
+                        }, 0);
+                    } else publishDashboard(data);
                     if (event.type === 'matrix_progress') return;
                 }
                 if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted' &&
@@ -479,6 +491,9 @@ const getBotInterface = tradeEngine => {
                 if (!tradeEngine.$scope.stopped) globalObserver.emit('bot.stop_button_click');
             },
             onCleanup: () => {
+                if (dashboardTimer !== null) clearTimeout(dashboardTimer);
+                dashboardTimer = null;
+                pendingDashboard = null;
                 if (strategy?.dashboardKey && globalObserver.getState?.(strategy.dashboardKey)?.owner === dashboardOwner) {
                     globalObserver.setState?.({ [strategy.dashboardKey]: null });
                     globalObserver.emit(strategy.dashboardEvent || 'adaptive_reset.dashboard', null);
@@ -709,7 +724,7 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
         },
-        runDominantDigitMomentum: async (stake, longWindow = 100, shortWindow = 20, triggerCount = 2, minimumOver = 80,
+        runDominantDigitMomentum: async (stake, longWindow = 100, shortWindow = 20, triggerCount = 2, minimumOver = 70,
             minimumMomentum = 0, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
             const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
             if (types != null && (!Array.isArray(types) || !types.includes('DIGITOVER') || types.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) throw new Error('Dominant Digit Anchor Momentum requires Digit Over.');
