@@ -209,7 +209,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         };
         let request;
         try {
-            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}), ...(signal.duration ? { duration: signal.duration } : {}) });
+            request = buy({ barrier: signal.barrier, stake: signal.stake, ...(strategy?.multiMarket ? { symbol: signal.symbol } : {}), ...(signal.contractType ? { contractType: signal.contractType } : {}), ...(signal.duration ? { duration: signal.duration } : {}), ...(signal.durationUnit ? { durationUnit: signal.durationUnit } : {}) });
         } catch (error) {
             request = Promise.reject(error);
         }
@@ -301,14 +301,14 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         return signal;
     };
 
-    const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt, pipSize = null) => {
+    const tick = (digit, timestamp, executable = true, symbol = '1HZ75V', receivedAt, pipSize = null, quote) => {
         if (!enabled) return;
         // Live stream ticks carry their arrival time even when buffered and
         // analysis-only. Recovered history has no live arrival time.
         const observedLive = receivedAt != null;
         if (receivedAt === undefined) receivedAt = Date.now();
         const available = !executionPaused && !pendingBuys && !tracker.active.size && nextSettlementIndex >= executionOrder.length;
-        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available, receivedAt, pipSize, observedLive);
+        const result = strategy.evaluate(detector, digit, risk, symbol, timestamp, executable, available, receivedAt, pipSize, observedLive, quote);
         const pattern = Array.isArray(result) ? result[0] : result;
         if (strategy?.reuseLatestBusyTickByMarket) {
             // A newer tick invalidates any pending signal for that market,
@@ -368,7 +368,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     const resumeExecution = () => { executionPaused = false; submitNext(); };
 
     return { tick, settle, stop, pauseExecution, resumeExecution,
-        staleBufferedAnalysisOnly: Boolean(strategy?.staleBufferedAnalysisOnly),
+        staleBufferedAnalysisOnly: Boolean(strategy?.staleBufferedAnalysisOnly), captureQuote: Boolean(strategy?.captureQuote),
         resetWindow: symbol => {
             if (symbol) latestBusyTicksByMarket.delete(symbol);
             else latestBusyTicksByMarket.clear();

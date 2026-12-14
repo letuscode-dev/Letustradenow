@@ -175,7 +175,7 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
                     epoch: item?.epoch == null || item.epoch === '' ? null : Number(item.epoch),
                     quote: item?.quote, digit: mirrorTickDigit(item?.quote, pipSize),
                 }));
-                if (previous.length === initialCachedTicks && previous[previous.length - 1].epoch === epoch - tickInterval) stream.seed(previous, initialCachedTicks);
+                if (initialCachedTicks > 0 && previous.length === initialCachedTicks && previous[previous.length - 1].epoch === epoch - tickInterval) stream.seed(previous, initialCachedTicks);
             } catch (error) {
                 journal({ type: 'initial_tick_history_unavailable', reason: error?.message || String(error) });
             }

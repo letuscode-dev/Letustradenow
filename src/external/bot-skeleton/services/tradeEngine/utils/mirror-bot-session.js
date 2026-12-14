@@ -135,7 +135,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
                 const contractType = signal.contractType || 'DIGITDIFF';
                 logConfirmedPurchase(buy, { contractType, market: getMarketName(signal.symbol || '1HZ75V'),
                     barrier: ['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? signal.barrier : undefined,
-                    duration: signal.duration || 1, durationUnit: 't' });
+                    duration: signal.duration || 1, durationUnit: signal.durationUnit || 't' });
             } catch (_) { /* Contract display and monitoring must continue. */ }
             onContract(mirrorContractForDisplay({ account, currency, buy, signal }));
         },
@@ -146,9 +146,9 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             const buy = confirmedBuys.get(String(contract.contract_id));
             if (buy) onContract(mirrorContractForDisplay({ account, currency, buy, signal, contract }));
         },
-        buy: ({ barrier, stake, symbol = '1HZ75V', contractType = 'DIGITDIFF', duration = 1 }) => request({ buy: '1', price: stake, parameters: {
+        buy: ({ barrier, stake, symbol = '1HZ75V', contractType = 'DIGITDIFF', duration = 1, durationUnit = 't' }) => request({ buy: '1', price: stake, parameters: {
             amount: stake, basis: 'stake', contract_type: contractType, currency,
-            duration, duration_unit: 't', underlying_symbol: symbol,
+            duration, duration_unit: durationUnit, underlying_symbol: symbol,
             ...(['DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(contractType) ? { barrier: String(barrier) } : {}),
         } }),
         refreshContract: async contractId => {
@@ -203,7 +203,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
     streams = symbols.map((symbol, index) => {
         const marketRuntime = strategy?.multiMarket ? {
             ...runtime,
-            tick: (digit, epoch, live, receivedAt, pipSize) => runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize),
+            tick: (digit, epoch, live, receivedAt, pipSize, quote) => runtime.tick(digit, epoch, live, symbol, receivedAt, pipSize, quote),
             resetWindow: () => runtime.resetWindow(symbol),
             clearPendingTick: (_unused, receivedAt) => runtime.clearPendingTick(symbol, receivedAt),
         } : runtime;
@@ -214,7 +214,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
             latestHistory: Boolean(strategy?.latestHistory),
             requireConsecutiveInitialHistory: Boolean(strategy?.requireConsecutiveInitialHistory),
-            initialCachedTicks: strategy?.initialCachedTicks || 2, tickInterval: strategy?.tickInterval?.(symbol),
+            initialCachedTicks: strategy?.initialCachedTicks ?? 2, tickInterval: strategy?.tickInterval?.(symbol),
             discardTicksOnDisconnect: Boolean(strategy?.resetOnUnverifiableDisconnect && strategy?.tickInterval?.(symbol) === null),
             capturePrecision: Boolean(strategy?.capturePrecision),
             requireFirstTick: Boolean(strategy?.waitForAllMarkets), monitorContracts: index === 0, onDisconnect });

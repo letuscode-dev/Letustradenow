@@ -1,5 +1,21 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes Tick Exhaustion Reset with both reset contracts, two minutes and configurable controls', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'tick-exhaustion-reset')!;
+    expect(bot.title).toBe('Tick Exhaustion Reset');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TRADETYPE_LIST"]')?.textContent).toBe('reset');
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('both');
+    expect(doc.querySelector('field[name="DURATIONTYPE_LIST"]')?.textContent).toBe('m');
+    for (const [id, value] of [['tick_exhaustion_window', '5'], ['tick_exhaustion_duration', '2'],
+        ['tick_exhaustion_martingale', '2'], ['tick_exhaustion_take_profit', '0'], ['tick_exhaustion_stop_loss', '0']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="logic_boolean"] field[name="BOOL"]')?.textContent).toBe('TRUE');
+    expect(doc.querySelector('block[type="tick_exhaustion_reset_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('tick_exhaustion_enabled');
+});
+
 it('publishes Digit Frequency Rise Over 2 with the requested settings', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'digit-frequency-rise-over')!;
     expect(bot.title).toBe('Digit Frequency Rise Over 2');

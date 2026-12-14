@@ -12,6 +12,50 @@ beforeEach(() => {
     api_base.account_id = 'A';
 });
 
+it.each([true, false])('validates Reset contract availability and starts with martingale enabled=%s', async enabled => {
+    const available = ['RESETCALL', 'RESETPUT'].map(contract_type => ({ contract_type, min_contract_duration: '1m', max_contract_duration: '1h', expiry_type: 'intraday' }));
+    api_base.api = { send: jest.fn().mockResolvedValue({ contracts_for: { available } }) };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['RESETCALL', 'RESETPUT'] },
+        tradeOptions: { symbol: '1HZ75V', amount: 3, duration: 2, duration_unit: 'm', basis: 'stake' } });
+    await bot.runTickExhaustionReset(1, 5, 15, 8, enabled ? 2 : 0, enabled);
+    expect(api_base.api.send).toHaveBeenCalledWith({ contracts_for: '1HZ75V' });
+    expect(createMirrorBotSession.mock.calls[0][0].settings).toMatchObject({ stake: 3, symbols: ['1HZ75V'], takeProfit: 15, stopLoss: 8, martingale: enabled ? 2 : 1 });
+});
+
+it('does not start Reset bot when one required contract or its duration is unavailable', async () => {
+    api_base.api = { send: jest.fn().mockResolvedValue({ contracts_for: { available: [
+        { contract_type: 'RESETCALL', min_contract_duration: '1m', max_contract_duration: '1h', expiry_type: 'intraday' },
+    ] } }) };
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['RESETCALL', 'RESETPUT'] },
+        tradeOptions: { symbol: '1HZ75V', duration: 2, duration_unit: 'm' } });
+    await expect(bot.runTickExhaustionReset(1)).rejects.toThrow('RESETPUT');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
+it('does not start Reset bot if the account changes while contract availability is checked', async () => {
+    let resolveContracts;
+    api_base.api = { send: jest.fn(() => new Promise(resolve => { resolveContracts = resolve; })) };
+    const bot = getBotInterface({ $scope: { stopped: false }, tradeOptions: { symbol: '1HZ75V', duration: 2, duration_unit: 'm' } });
+    const pending = bot.runTickExhaustionReset(1);
+    api_base.account_info = { loginid: 'OTHER', currency: 'USD' };
+    resolveContracts({ contracts_for: { available: [] } });
+    await expect(pending).rejects.toThrow('account or connection changed');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
+it('does not start Reset bot if the user stops while contract availability is checked', async () => {
+    let resolveContracts;
+    api_base.api = { send: jest.fn(() => new Promise(resolve => { resolveContracts = resolve; })) };
+    const scope = { stopped: false };
+    const bot = getBotInterface({ $scope: scope, tradeOptions: { symbol: '1HZ75V', duration: 2, duration_unit: 'm' } });
+    const pending = bot.runTickExhaustionReset(1);
+    scope.stopped = true;
+    resolveContracts({ contracts_for: { available: [] } });
+    await expect(pending).resolves.toBeUndefined();
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
 it('starts Digit Frequency Rise Over 2 with the selected duration and configured controls', async () => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

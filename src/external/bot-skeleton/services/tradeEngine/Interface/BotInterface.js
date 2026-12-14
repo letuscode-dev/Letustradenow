@@ -91,6 +91,7 @@ import {
 import { createFrequencyGroupDiffersStrategy } from '../utils/frequency-group-differs';
 import { createSuddenSurgeDiffersStrategy } from '../utils/sudden-surge-differs';
 import { createDigitFrequencyRiseOverStrategy } from '../utils/digit-frequency-rise-over';
+import { createTickExhaustionResetStrategy, validateResetContractsFor } from '../utils/tick-exhaustion-reset';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -694,6 +695,28 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
+        },
+        runTickExhaustionReset: async (stake, movements = 5, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
+            const options = tradeEngine.tradeOptions || {};
+            const types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.length || types.some(type => !['RESETCALL', 'RESETPUT'].includes(type)))) {
+                throw new Error('Tick Exhaustion Reset requires Reset Call/Reset Put.');
+            }
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Tick Exhaustion Reset requires stake as the trade basis.');
+            if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
+            const strategy = createTickExhaustionResetStrategy({ symbol: options.symbol, movements,
+                duration: options.duration ?? 2, durationUnit: options.duration_unit ?? 'm' });
+            const api = api_base.api, account = api_base.account_info?.loginid || api_base.account_id;
+            const currency = api_base.account_info?.currency, connection = api?.connection;
+            if (!api || !account || !currency) throw new Error('Tick Exhaustion Reset requires an authenticated account.');
+            const response = await api.send({ contracts_for: options.symbol.trim() });
+            if (api_base.api !== api || (api_base.account_info?.loginid || api_base.account_id) !== account ||
+                api.connection !== connection || (connection && connection.readyState !== 1)) throw new Error('The account or connection changed while checking contract availability.');
+            if (tradeEngine.$scope?.stopped) return;
+            validateResetContractsFor(response, Number(options.duration ?? 2), options.duration_unit ?? 'm');
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
+                strategy, label: 'Tick Exhaustion Reset', seedHistory: false });
         },
         runDigitFrequencyRiseOver: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, payoutPercent = 63) => {
             const options = tradeEngine.tradeOptions || {};

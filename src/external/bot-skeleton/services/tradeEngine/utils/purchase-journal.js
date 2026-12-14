@@ -4,6 +4,7 @@ import { log } from './broadcast';
 const CONTRACT_LABELS = {
     DIGITDIFF: 'Digit Differs', DIGITMATCH: 'Digit Matches', DIGITOVER: 'Digit Over', DIGITUNDER: 'Digit Under',
     DIGITEVEN: 'Digit Even', DIGITODD: 'Digit Odd', CALL: 'Rise', PUT: 'Fall',
+    RESETCALL: 'Reset Call', RESETPUT: 'Reset Put',
 };
 const DURATION_UNITS = { t: 'tick', s: 'second', m: 'minute', h: 'hour', d: 'day' };
 const present = value => value !== undefined && value !== null && value !== '';
