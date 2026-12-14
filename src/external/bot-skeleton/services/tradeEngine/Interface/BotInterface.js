@@ -94,6 +94,7 @@ import { createDigitFrequencyRiseOverStrategy } from '../utils/digit-frequency-r
 import { createTickExhaustionResetStrategy, validateResetContractsFor } from '../utils/tick-exhaustion-reset';
 import { createAdaptiveResetProbabilityStrategy } from '../utils/adaptive-reset-probability';
 import { createDominantDigitMomentumStrategy } from '../utils/dominant-digit-momentum';
+import { createDualDigitMomentumStrategy } from '../utils/dual-digit-momentum';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -723,6 +724,19 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
+        },
+        runDualDigitMomentum: async (stake, longWindow = 100, shortWindow = 20, minimumMomentum = 0,
+            takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
+            const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER') || types.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) throw new Error('Dual Digit Momentum requires both Digit Over and Digit Under.');
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Duration must be in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Stake basis is required.');
+            if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
+            const strategy = createDualDigitMomentumStrategy({ symbol: options.symbol, longWindow, shortWindow,
+                minimumMomentum, duration: options.duration ?? 1 });
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
+                strategy, label: 'Dual Digit Momentum — Over 2 & Under 7', seedHistory: false });
         },
         runDominantDigitMomentum: async (stake, longWindow = 100, shortWindow = 20, triggerCount = 2, minimumOver = 70,
             minimumMomentum = 0, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {

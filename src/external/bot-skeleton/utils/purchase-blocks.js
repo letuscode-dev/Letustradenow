@@ -13,6 +13,7 @@ export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'tick_exhaustion_reset_run',
     'adaptive_reset_probability_run',
     'dominant_digit_momentum_run',
+    'dual_digit_momentum_run',
     'six_contract_loop_run',
     'frequency_group_differs_run',
     'three_reference_over_run',

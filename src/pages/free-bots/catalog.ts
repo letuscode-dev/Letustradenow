@@ -8,10 +8,17 @@ import { DIGIT_FREQUENCY_RISE_OVER_XML } from './bots/digit-frequency-rise-over'
 import { TICK_EXHAUSTION_RESET_XML } from './bots/tick-exhaustion-reset';
 import { ADAPTIVE_RESET_PROBABILITY_XML } from './bots/adaptive-reset-probability';
 import { DOMINANT_DIGIT_MOMENTUM_XML } from './bots/dominant-digit-momentum';
+import { DUAL_DIGIT_MOMENTUM_XML } from './bots/dual-digit-momentum';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'dual-digit-momentum',
+    title: 'Dual Digit Momentum — Over 2 & Under 7',
+    description: 'Trades Over 2 on positive-momentum digits 6–9 and Under 7 on positive-momentum digits 0–3. Contract barriers are selected automatically.',
+    tags: ['Digit Over & Under', 'Rolling digit momentum', 'Configurable risk controls'],
+    xml: DUAL_DIGIT_MOMENTUM_XML,
+}, {
     id: 'dominant-digit-momentum',
     title: 'Dominant Digit Anchor Momentum — Over 2',
     description: 'Trades Over 2 when a positive-momentum trigger digit appears and the short-term Over 2 frequency meets the configured threshold.',

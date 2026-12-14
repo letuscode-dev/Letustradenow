@@ -194,6 +194,9 @@ const ensureFreeBotBlocksRegistered = async block_string => {
     if (block_string.includes('dominant_digit_momentum_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/dominant_digit_momentum'));
     }
+    if (block_string.includes('dual_digit_momentum_run')) {
+        imports.push(import('../blocks/Binary/Tick Analysis/dual_digit_momentum'));
+    }
     if (block_string.includes('six_contract_loop_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/six_contract_loop'));
     }
