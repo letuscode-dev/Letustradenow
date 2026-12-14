@@ -10,6 +10,122 @@ it('requests the latest 100 ticks by default', () => {
     expect(make().initialHistoryTicks).toBe(100);
 });
 
+it('loads shorter history pages and accepts ordered Deriv ticks with irregular historical intervals', async () => {
+    const listeners = new Set(), journal = jest.fn();
+    const tick = { msg_type: 'tick', subscription: { id: 'paged' }, tick: { symbol, epoch: 100, quote: 100.08, pip_size: 2 } };
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(async request => {
+            if (request.ticks_history && request.end === '99') return { history: { times: [97, 98, 99], prices: [100.02, 100.03, 100.04] }, pip_size: 2 };
+            if (request.ticks_history && request.end === '96') return { history: { times: [94, 96], prices: [100.00, 100.01] }, pip_size: 2 };
+            if (request.ticks) return tick;
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.buy) return { buy: { contract_id: 100, buy_price: request.price } };
+            return {};
+        }) };
+    const strategy = make({ windowSize: 5 }), create = strategy.createDetector; let detector;
+    strategy.createDetector = () => { detector = create(); return detector; };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: [symbol] }, strategy, journal, onStop: jest.fn() });
+    try {
+        await session.attach(); await flush();
+        expect(api.send).toHaveBeenCalledWith({ ticks_history: symbol, end: '99', count: 5, style: 'ticks' });
+        expect(api.send).toHaveBeenCalledWith({ ticks_history: symbol, end: '96', count: 2, style: 'ticks' });
+        expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'initial_history_ready', count: 5 }));
+        expect(journal).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'initial_tick_history_unavailable' }));
+        expect(detector.window.counts).toEqual([0, 1, 1, 1, 1, 0, 0, 0, 1, 0]);
+        expect(api.send.mock.calls.map(([request]) => request).find(request => request.buy)?.parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2' });
+        listeners.forEach(fn => fn({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 100, status: 'won', profit: '0.2', sell_price: '1.2' } } }));
+    } finally { session.stop(); }
+});
+
+it('retries an invalid initial history response without counting it or triggering a historical trade', async () => {
+    const listeners = new Set(), journal = jest.fn(); let historyCalls = 0;
+    const tick = { msg_type: 'tick', subscription: { id: 'retry' }, tick: { symbol, epoch: 100, quote: 100.08, pip_size: 2 } };
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(async request => {
+            if (request.ticks_history) {
+                historyCalls++;
+                return historyCalls === 1 ? { history: { times: [97, 96], prices: [100.01, 100.02] } }
+                    : { history: { times: [95, 96, 97, 98, 99], prices: [100.00, 100.01, 100.02, 100.03, 100.04] } };
+            }
+            if (request.ticks) return tick;
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.buy) return { buy: { contract_id: 101, buy_price: request.price } };
+            return {};
+        }) };
+    const strategy = make({ windowSize: 5 }), create = strategy.createDetector; let detector;
+    strategy.createDetector = () => { detector = create(); return detector; };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: [symbol] }, strategy, journal, onStop: jest.fn() });
+    try {
+        await session.attach(); await flush();
+        expect(historyCalls).toBe(2);
+        expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'initial_history_retry', attempt: 1 }));
+        expect(detector.revision).toBe(6);
+        expect(detector.window.counts).toEqual([0, 1, 1, 1, 1, 0, 0, 0, 1, 0]);
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
+        listeners.forEach(fn => fn({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 101, status: 'won', profit: '0.2', sell_price: '1.2' } } }));
+    } finally { session.stop(); }
+});
+
+it('analyzes ticks received during initialization in order and only trades the latest fresh tick', async () => {
+    const listeners = new Set(); let resolveHistory;
+    const tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'buffered' },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(request => {
+            if (request.ticks_history) return new Promise(resolve => { resolveHistory = resolve; });
+            if (request.ticks) return Promise.resolve(tick(100, 8));
+            if (request.proposal_open_contract && request.subscribe) return Promise.resolve({ subscription: { id: 'contracts' } });
+            if (request.buy) return Promise.resolve({ buy: { contract_id: 102, buy_price: request.price } });
+            return Promise.resolve({});
+        }) };
+    const strategy = make({ windowSize: 5 }), create = strategy.createDetector; let detector;
+    strategy.createDetector = () => { detector = create(); return detector; };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: [symbol] }, strategy, journal: jest.fn(), onStop: jest.fn() });
+    try {
+        const attaching = session.attach();
+        await flush();
+        expect(resolveHistory).toEqual(expect.any(Function));
+        listeners.forEach(fn => fn({ data: tick(101, 1) }));
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(0);
+        resolveHistory({ history: { times: [95, 96, 97, 98, 99], prices: Array(5).fill(100.04) } });
+        await attaching; await flush();
+        expect(detector.revision).toBe(7);
+        expect(detector.window.counts).toEqual([0, 1, 0, 0, 3, 0, 0, 0, 1, 0]);
+        const buys = api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+        expect(buys).toHaveLength(1);
+        expect(buys[0].parameters).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '7' });
+        listeners.forEach(fn => fn({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 102, status: 'won', profit: '0.2', sell_price: '1.2' } } }));
+    } finally { session.stop(); }
+});
+
+it('stops without trading when all historical initialization attempts fail', async () => {
+    const listeners = new Set(), journal = jest.fn(); let historyCalls = 0;
+    const tick = { msg_type: 'tick', subscription: { id: 'invalid' }, tick: { symbol, epoch: 100, quote: 100.08, pip_size: 2 } };
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(async request => {
+            if (request.ticks_history) { historyCalls++; return { history: { times: [99, 98], prices: [100.01, 100.02] } }; }
+            if (request.ticks) return tick;
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            return {};
+        }) };
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: [symbol] }, strategy: make({ windowSize: 5 }), journal, onStop: jest.fn() });
+    try {
+        await session.attach(); await flush();
+        expect(historyCalls).toBe(3);
+        expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'stream_error', reason: expect.stringContaining('Initial history unavailable') }));
+        expect(session.runtime.isEnabled()).toBe(false);
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(0);
+    } finally { session.stop(); }
+});
+
 it.each([1, 5, 12, 100])('matches independent previous and current rolling calculations for %s ticks', windowSize => {
     const rule = make({ windowSize });
     const state = rule.createDetector(), history = [], risk = rule.createRisk({ stake: 1 });

@@ -23,7 +23,8 @@ export const createDualDigitMomentumStrategy = ({ symbol, windowSize = 100, dura
     return {
         multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
         staleBufferedAnalysisOnly: true, capturePrecision: true, resetOnUnverifiableDisconnect: true,
-        initialHistoryTicks: size, latestHistory: true, requireConsecutiveInitialHistory: true, tickInterval,
+        initialHistoryTicks: size, latestHistory: true, historyPageSize: 1000, historyRetryAttempts: 3,
+        abortOnHistoryFailure: true, requireConsecutiveInitialHistory: false, tickInterval,
         dashboardKey: 'dualDigitMomentumDashboard', dashboardEvent: 'dual_digit_momentum.dashboard', deferDashboardUpdates: true,
         deferProgressStatistics: true,
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0 }),

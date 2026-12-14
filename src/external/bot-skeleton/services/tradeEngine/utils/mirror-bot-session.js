@@ -235,6 +235,7 @@ export const createMirrorBotSession = ({ getApi, account, getAccount, getDemoSta
             initialHistoryTicks: strategy?.initialHistoryTicks || 0,
             latestHistory: Boolean(strategy?.latestHistory),
             historyPageSize: strategy?.historyPageSize || 0,
+            historyRetryAttempts: strategy?.historyRetryAttempts || 1,
             abortOnHistoryFailure: Boolean(strategy?.abortOnHistoryFailure),
             requireConsecutiveInitialHistory: Boolean(strategy?.requireConsecutiveInitialHistory),
             initialCachedTicks: strategy?.initialCachedTicks ?? 2, tickInterval: strategy?.tickInterval?.(symbol),
