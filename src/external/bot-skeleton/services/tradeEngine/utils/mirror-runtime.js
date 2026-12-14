@@ -30,12 +30,16 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     let executionPaused = false;
     let pendingBuys = 0;
     let latestBusyTick = null;
+    let progressTimer = null, pendingProgress = null;
     const latestBusyTicksByMarket = new Map();
     let busyTickSequence = 0;
 
     const stop = reason => {
         if (!enabled) return;
         enabled = false;
+        if (progressTimer !== null) clearTimeout(progressTimer);
+        progressTimer = null;
+        pendingProgress = null;
         latestBusyTick = null;
         latestBusyTicksByMarket.clear();
         while (waitingSignals.length) {
@@ -342,7 +346,15 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
         if (Array.isArray(result)) result.forEach(currentPattern => processPattern(currentPattern, timestamp, executable, symbol));
         else if (pattern) processPattern(pattern, timestamp, executable, symbol);
         const progress = strategy?.progressEvent?.(detector, risk, { digit, timestamp, executable, available, symbol, observedLive });
-        if (progress) journal(progress);
+        if (progress && strategy?.coalesceProgressEvents) {
+            pendingProgress = progress;
+            if (progressTimer === null) progressTimer = setTimeout(() => {
+                progressTimer = null;
+                const latest = pendingProgress;
+                pendingProgress = null;
+                if (enabled && latest) journal(latest);
+            }, 0);
+        } else if (progress) journal(progress);
     };
 
     const processPattern = (pattern, timestamp, executable, symbol) => {

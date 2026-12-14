@@ -51,6 +51,47 @@ it('skips increased frequencies, duplicate epochs, historical signals and a busy
     expect(state.status).toContain('already active');
 });
 
+it('analyzes every tick in a burst while coalescing dashboard progress', () => {
+    jest.useFakeTimers();
+    try {
+        const rule = make({ windowSize: 100 }), create = rule.createDetector, events = [], history = [];
+        let detector;
+        rule.createDetector = () => { detector = create(); return detector; };
+        const runtime = createMirrorRuntime({ strategy: rule, settings: { stake: 1 }, buy: jest.fn(), refreshContract: jest.fn(), journal: event => events.push(event) });
+        runtime.pauseExecution();
+        for (let i = 0; i < 100; i++) { const digit = i % 10; history.push(digit); runtime.tick(digit, i + 1, false, symbol); }
+        for (let i = 0; i < 1000; i++) {
+            const digit = (i * 7 + 3) % 10;
+            history.shift(); history.push(digit);
+            runtime.tick(digit, i + 101, true, symbol, Date.now());
+        }
+        expect(detector.window.counts).toEqual(Array.from({ length: 10 }, (_, digit) => history.filter(value => value === digit).length));
+        expect(events.filter(event => event.type === 'matrix_progress')).toHaveLength(0);
+        expect(jest.getTimerCount()).toBe(1);
+        jest.runOnlyPendingTimers();
+        const progress = events.filter(event => event.type === 'matrix_progress');
+        expect(progress).toHaveLength(1);
+        expect(progress[0].statistics).toMatchObject({ incoming: history[99], outgoing: history[99], status: 'Purchase or contract already active' });
+        runtime.stop('test complete');
+    } finally { jest.useRealTimers(); }
+});
+
+it('does not delay a qualifying buy or deliver pending progress after stopping', () => {
+    jest.useFakeTimers();
+    try {
+        const buy = jest.fn(() => new Promise(() => {})), events = [];
+        const runtime = createMirrorRuntime({ strategy: make({ windowSize: 3 }), settings: { stake: 1 },
+            buy, refreshContract: () => new Promise(() => {}), journal: event => events.push(event) });
+        [7, 2, 3].forEach((digit, i) => runtime.tick(digit, i + 1, false, symbol));
+        runtime.tick(7, 4, true, symbol, Date.now());
+        expect(buy).toHaveBeenCalledTimes(1);
+        expect(buy).toHaveBeenCalledWith(expect.objectContaining({ contractType: 'DIGITDIFF', barrier: 7 }));
+        runtime.stop('test complete');
+        jest.runOnlyPendingTimers();
+        expect(events.filter(event => event.type === 'matrix_progress')).toHaveLength(0);
+    } finally { jest.useRealTimers(); }
+});
+
 it.each([{ windowSize: 0 }, { windowSize: 1001 }, { windowSize: true }, { windowSize: '' }, { windowSize: 1.5 }, { duration: 0 }, { symbol: '' }])('rejects invalid settings %p', settings => {
     expect(() => make(settings)).toThrow();
 });
