@@ -1,5 +1,19 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes Adaptive Conditional Digit Avoidance with the requested defaults', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'adaptive-conditional-digit-avoidance')!;
+    expect(bot.title).toBe('Adaptive Conditional Digit Avoidance');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITDIFF');
+    for (const [id, value] of [['avoidance_history', '1000'], ['avoidance_probability', '95'], ['avoidance_observations', '100'],
+        ['avoidance_margin', '2'], ['avoidance_duration', '1'], ['avoidance_multiplier', '2'], ['avoidance_profit', '0'], ['avoidance_loss', '0']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="adaptive_conditional_digit_avoidance_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('avoidance_enabled');
+    expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="logic_boolean"] field[name="BOOL"]')?.textContent).toBe('TRUE');
+});
+
 it('publishes Unchanged Percentage Digit Differs with configurable requested defaults', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'unchanged-percentage-differs')!;
     expect(bot.title).toBe('Unchanged Percentage — Digit Differs');

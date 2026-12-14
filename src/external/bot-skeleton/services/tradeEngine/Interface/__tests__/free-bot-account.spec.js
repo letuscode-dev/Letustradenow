@@ -13,6 +13,26 @@ beforeEach(() => {
     api_base.account_id = 'A';
 });
 
+it.each([true, false])('starts Adaptive Conditional Digit Avoidance with configured risk and martingale enabled=%s', async enabled => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] },
+        tradeOptions: { symbol: '1HZ25V', amount: 3, duration: 2, duration_unit: 't', basis: 'stake' } });
+    await bot.runAdaptiveConditionalDigitAvoidance(1, 1000, 95, 100, 2, 15, 8, 2, enabled);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toMatchObject({ stake: 3, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: enabled ? 2 : 1 });
+    expect(strategy.initialHistoryTicks).toBe(1000);
+    createMirrorBotSession.mock.calls[0][0].onCleanup();
+});
+
+it('rejects wrong contract type and invalid martingale selection for Adaptive Conditional Digit Avoidance', async () => {
+    const wrongType = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(wrongType.runAdaptiveConditionalDigitAvoidance(1)).rejects.toThrow('requires Digit Differs');
+    const wrongFlag = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITDIFF'] }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(wrongFlag.runAdaptiveConditionalDigitAvoidance(1, 1000, 95, 100, 2, 0, 0, 2, 'false')).rejects.toThrow('true or false');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
 it.each([true, false])('starts Unchanged Percentage Differs with configured risk and martingale enabled=%s', async enabled => {
     api_base.api = { send: jest.fn() };
     createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });

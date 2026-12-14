@@ -84,6 +84,7 @@ it.each([
     ['Dominant Digit Anchor Momentum', 'dominant_digit_momentum_run'],
     ['Dual Digit Momentum', 'dual_digit_momentum_run'],
     ['Unchanged Percentage Digit Differs', 'unchanged_percentage_differs_run'],
+    ['Adaptive Conditional Digit Avoidance', 'adaptive_conditional_digit_avoidance_run'],
     ['Six-Contract Loop', 'six_contract_loop_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
@@ -109,6 +110,8 @@ it.each([
                     ? require('../../../../../pages/free-bots/bots/dual-digit-momentum').DUAL_DIGIT_MOMENTUM_XML
                 : runnerType === 'unchanged_percentage_differs_run'
                     ? require('../../../../../pages/free-bots/bots/unchanged-percentage-differs').UNCHANGED_PERCENTAGE_DIFFERS_XML
+                : runnerType === 'adaptive_conditional_digit_avoidance_run'
+                    ? require('../../../../../pages/free-bots/bots/adaptive-conditional-digit-avoidance').ADAPTIVE_CONDITIONAL_DIGIT_AVOIDANCE_XML
                 : runnerType === 'frequency_group_differs_run'
                     ? require('../../../../../pages/free-bots/bots/frequency-group-differs').FREQUENCY_GROUP_DIFFERS_XML
                 : runnerType === 'anchor_transition_matrix_over2_run'
@@ -149,6 +152,7 @@ it.each([
             else if (runnerType === 'dominant_digit_momentum_run') require('../../blocks/Binary/Tick Analysis/dominant_digit_momentum');
             else if (runnerType === 'dual_digit_momentum_run') require('../../blocks/Binary/Tick Analysis/dual_digit_momentum');
             else if (runnerType === 'unchanged_percentage_differs_run') require('../../blocks/Binary/Tick Analysis/unchanged_percentage_differs');
+            else if (runnerType === 'adaptive_conditional_digit_avoidance_run') require('../../blocks/Binary/Tick Analysis/adaptive_conditional_digit_avoidance');
             else if (runnerType === 'frequency_group_differs_run') {
                 isolatedApiBase = require('../../../services/api/api-base').api_base;
                 require('../../blocks/Binary/Tick Analysis/frequency_group_differs');
@@ -235,6 +239,12 @@ it.each([
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runUnchangedPercentageDiffers(stake, window, take_profit, stop_loss, martingale, martingale_enabled);\n');
             generator.valueToCode = () => '';
             expect(generator.forBlock[runnerType](runner)).toBe('Bot.runUnchangedPercentageDiffers(null, 100, 0, 0, 2, true);\n');
+        }
+        if (runnerType === 'adaptive_conditional_digit_avoidance_run') {
+            generator.valueToCode = (_block, name) => name.toLowerCase();
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAdaptiveConditionalDigitAvoidance(stake, history, probability, observations, margin, take_profit, stop_loss, martingale, martingale_enabled);\n');
+            generator.valueToCode = () => '';
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runAdaptiveConditionalDigitAvoidance(null, 1000, 95, 100, 2, 0, 0, 2, true);\n');
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

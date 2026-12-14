@@ -10,10 +10,17 @@ import { ADAPTIVE_RESET_PROBABILITY_XML } from './bots/adaptive-reset-probabilit
 import { DOMINANT_DIGIT_MOMENTUM_XML } from './bots/dominant-digit-momentum';
 import { DUAL_DIGIT_MOMENTUM_XML } from './bots/dual-digit-momentum';
 import { UNCHANGED_PERCENTAGE_DIFFERS_XML } from './bots/unchanged-percentage-differs';
+import { ADAPTIVE_CONDITIONAL_DIGIT_AVOIDANCE_XML } from './bots/adaptive-conditional-digit-avoidance';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'adaptive-conditional-digit-avoidance',
+    title: 'Adaptive Conditional Digit Avoidance',
+    description: 'Trades Digit Differs against a least frequent successor when its historical conditional probability and a fresh proposal meet the configured thresholds. For durations above one tick the estimate is based on the next tick.',
+    tags: ['Digit Differs', 'Conditional transitions', 'Proposal-based threshold'],
+    xml: ADAPTIVE_CONDITIONAL_DIGIT_AVOIDANCE_XML,
+}, {
     id: 'unchanged-percentage-differs',
     title: 'Unchanged Percentage — Digit Differs',
     description: 'Trades Digit Differs against the incoming digit when its exact occurrence count is unchanged after the rolling window updates. The barrier is selected automatically.',

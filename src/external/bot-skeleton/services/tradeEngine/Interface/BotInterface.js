@@ -96,6 +96,7 @@ import { createAdaptiveResetProbabilityStrategy } from '../utils/adaptive-reset-
 import { createDominantDigitMomentumStrategy } from '../utils/dominant-digit-momentum';
 import { createDualDigitMomentumStrategy } from '../utils/dual-digit-momentum';
 import { createUnchangedPercentageDiffersStrategy } from '../utils/unchanged-percentage-differs';
+import { createAdaptiveConditionalDigitAvoidanceStrategy } from '../utils/adaptive-conditional-digit-avoidance';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -734,6 +735,19 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
+        },
+        runAdaptiveConditionalDigitAvoidance: async (stake, windowSize = 1000, minimumProbability = 95, minimumObservations = 100,
+            margin = 2, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
+            const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITDIFF') || types.some(type => !['DIGITDIFF', 'DIGITMATCH'].includes(type)))) throw new Error('Adaptive Conditional Digit Avoidance requires Digit Differs.');
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Duration must be in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Stake basis is required.');
+            if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
+            const strategy = createAdaptiveConditionalDigitAvoidanceStrategy({ symbol: options.symbol, windowSize, minimumProbability,
+                minimumObservations, margin, duration: options.duration ?? 1 });
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
+                strategy, label: 'Adaptive Conditional Digit Avoidance', seedHistory: false });
         },
         runUnchangedPercentageDiffers: async (stake, windowSize = 100, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
             const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
