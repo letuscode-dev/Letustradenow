@@ -2,10 +2,11 @@ import { createMirrorRiskState } from './mirror-risk';
 import { requireTickDuration } from './tick-duration';
 import { formatTradeEventJournal } from './trade-event-journal';
 
-export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shortWindow = 20, minimumMomentum = 0, duration = 1 }) => {
+export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shortWindow = 20, minimumMomentum = 0, duration = 1, tradeDirection = 'BOTH' }) => {
     const valid = value => value != null && typeof value !== 'boolean' && !(typeof value === 'string' && !value.trim());
     const long = Number(longWindow), short = Number(shortWindow), threshold = Number(minimumMomentum);
     if (typeof symbol !== 'string' || !symbol.trim()) throw new Error('Select a market for Dual Digit Momentum.');
+    if (!['BOTH', 'OVER', 'UNDER'].includes(tradeDirection)) throw new Error('Choose Both, Over 2 only, or Under 7 only.');
     if (![longWindow, shortWindow, minimumMomentum].every(valid) || !Number.isInteger(long) || long < 2 || long > 1000 ||
         !Number.isInteger(short) || short < 1 || short > long || !Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
         throw new Error('Invalid momentum window or threshold settings.');
@@ -14,9 +15,10 @@ export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shor
     const interval = /^1HZ\d+V$/.test(market) ? 1 : /^R_\d+$/.test(market) ? 2 : null;
     const tickInterval = current => current === market ? interval : null;
     const score = (state, digit) => state.shortCounts[digit] * long - state.longCounts[digit] * short;
+    const directionEnabled = digit => digit <= 3 ? tradeDirection !== 'OVER' : digit >= 6 && tradeDirection !== 'UNDER';
     const eligible = (state, digit) => {
         const numerator = score(state, digit);
-        return (digit <= 3 || digit >= 6) && numerator > 0 && 100 * numerator / denominator >= threshold;
+        return directionEnabled(digit) && numerator > 0 && 100 * numerator / denominator >= threshold;
     };
     const reset = state => {
         state.digits = []; state.head = 0; state.longCounts = Array(10).fill(0); state.shortCounts = Array(10).fill(0);
@@ -48,6 +50,7 @@ export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shor
             if (!executable) state.reason = 'Historical or stale tick';
             else if (!available) state.reason = 'Purchase or contract already active';
             else if (digit === 4 || digit === 5) state.reason = 'Digits 4 and 5 do not trigger trades';
+            else if (!directionEnabled(digit)) state.reason = `${digit >= 6 ? 'Over 2' : 'Under 7'} is disabled by the selected trade direction`;
             else {
                 const numerator = score(state, digit), momentum = 100 * numerator / denominator;
                 if (numerator <= 0 || momentum < threshold) {
@@ -80,7 +83,7 @@ export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shor
                 }));
                 state.rowsRevision = state.revision;
             }
-            return { rows: state.cachedRows, reason: state.reason, stake: risk.stake, profit: risk.totalProfit };
+            return { rows: state.cachedRows, tradeDirection, reason: state.reason, stake: risk.stake, profit: risk.totalProfit };
         },
         formatPattern: signal => `Digit ${signal.digit}; momentum ${signal.momentum.toFixed(2)} percentage points`,
         formatJournal: (event, currency) => {

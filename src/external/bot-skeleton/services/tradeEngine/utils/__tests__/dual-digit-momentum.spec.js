@@ -41,6 +41,26 @@ it.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])('applies the correct trigger and barrier
     expect(rows[digit].eligible).toBe(digit !== 4 && digit !== 5);
 });
 
+it.each(['BOTH', 'OVER', 'UNDER'])('only signals enabled directions in %s mode while continuing analysis', mode => {
+    for (const digit of [0, 1, 2, 3, 6, 7, 8, 9]) {
+        const rule = make({ longWindow: 10, shortWindow: 4, tradeDirection: mode });
+        const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
+        Array(10).fill(4).forEach((value, i) => rule.evaluate(state, value, risk, symbol, i + 1, false, true));
+        const signal = rule.evaluate(state, digit, risk, symbol, 11, true, true);
+        const enabled = mode === 'BOTH' || (mode === 'OVER' ? digit >= 6 : digit <= 3);
+        expect(Boolean(signal)).toBe(enabled);
+        if (enabled) expect(signal).toMatchObject({ contractType: digit >= 6 ? 'DIGITOVER' : 'DIGITUNDER', barrier: digit >= 6 ? 2 : 7 });
+        else expect(state.reason).toContain('disabled');
+        const stats = rule.statistics(risk, state);
+        expect(stats.tradeDirection).toBe(mode);
+        expect(stats.rows[digit]).toMatchObject({ long: 10, short: 25, momentum: 15, eligible: enabled });
+    }
+});
+
+it.each(['', 'over', 'INVALID', null, true])('rejects an invalid trade direction %p', tradeDirection => {
+    expect(() => make({ tradeDirection })).toThrow('Choose Both');
+});
+
 it('requires positive momentum and applies a configured minimum inclusively', () => {
     const rule = make({ longWindow: 10, shortWindow: 4, minimumMomentum: 15 });
     const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
@@ -106,6 +126,39 @@ it.each([['lost', -1, 0, 1, 0], ['won', 0.5, 0.5, 0, 1.5]])('stops on the config
     runtime.tick(8, 11, true, symbol); await flush();
     runtime.settle({ contract_id: 55, status: result, profit: String(profit), sell_price: String(sellPrice) });
     expect(runtime.risk.totalProfit).toBe(profit); expect(runtime.isEnabled()).toBe(false);
+});
+
+it.each([['OVER', 1, 8, 'DIGITOVER', '2'], ['UNDER', 8, 1, 'DIGITUNDER', '7']])('buys only the selected %s side through settlement', async (mode, disabled, enabled, type, barrier) => {
+    const listeners = new Set(), tick = (epoch, digit) => ({ msg_type: 'tick', subscription: { id: 'mode-ticks' },
+        tick: { symbol, epoch, quote: 100 + digit / 100, pip_size: 2 } });
+    const history = Array(20).fill(4); let id = 80;
+    const api = { connection: { readyState: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() },
+        onMessage: () => ({ subscribe: fn => { listeners.add(fn); return { unsubscribe: () => listeners.delete(fn) }; } }),
+        send: jest.fn(async request => {
+            if (request.ticks_history) return { history: { prices: history.map(d => 100 + d / 100), times: history.map((_, i) => 80 + i) } };
+            if (request.ticks) return tick(100, disabled);
+            if (request.proposal_open_contract && request.subscribe) return { subscription: { id: 'contracts' } };
+            if (request.buy) return { buy: { contract_id: id++, buy_price: request.price } };
+            return {};
+        }) };
+    const emit = data => listeners.forEach(fn => fn({ data }));
+    const strategy = make({ longWindow: 20, shortWindow: 4, tradeDirection: mode });
+    const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
+        settings: { stake: 1, symbols: [symbol], martingale: 2 }, strategy, journal: jest.fn(), onStop: jest.fn() });
+    try {
+        await session.attach(); await flush();
+        const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
+        expect(buys()).toHaveLength(0);
+        emit(tick(101, enabled)); await flush();
+        expect(buys()[0].parameters).toMatchObject({ contract_type: type, barrier, amount: 1 });
+        emit(tick(102, enabled)); expect(buys()).toHaveLength(1);
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 80, status: 'lost', profit: '-1', sell_price: '0' } });
+        emit(tick(103, disabled)); expect(buys()).toHaveLength(1);
+        emit(tick(104, enabled));
+        expect(buys()[1].parameters).toMatchObject({ contract_type: type, barrier, amount: 2 });
+        await flush();
+        emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 81, status: 'won', profit: '0.2', sell_price: '2.2' } });
+    } finally { session.stop(); }
 });
 
 it('loads history, trades both directions, updates while busy and preserves windows across settlement', async () => {

@@ -24,9 +24,27 @@ it.each([true, false])('starts Dual Digit Momentum with selected risk settings a
     expect(strategy.initialHistoryTicks).toBe(100);
 });
 
-it('rejects a single trade direction for Dual Digit Momentum', async () => {
+it('rejects a single contract type when both trade directions are selected', async () => {
     const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] }, tradeOptions: { symbol: '1HZ25V' } });
-    await expect(bot.runDualDigitMomentum(1)).rejects.toThrow('requires both Digit Over and Digit Under');
+    await expect(bot.runDualDigitMomentum(1)).rejects.toThrow('Trade parameters must include');
+    expect(createMirrorBotSession).not.toHaveBeenCalled();
+});
+
+it.each([['OVER', 'DIGITOVER'], ['UNDER', 'DIGITUNDER']])('starts %s mode with its matching selected contract type', async (mode, type) => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: [type] },
+        tradeOptions: { symbol: '1HZ25V', amount: 1, duration: 1, duration_unit: 't', basis: 'stake' } });
+    await bot.runDualDigitMomentum(1, 10, 4, 0, 0, 0, 2, true, mode);
+    const { strategy } = createMirrorBotSession.mock.calls[0][0], state = strategy.createDetector(), risk = strategy.createRisk({ stake: 1 });
+    Array(10).fill(4).forEach((digit, i) => strategy.evaluate(state, digit, risk, '1HZ25V', i + 1, false, true));
+    expect(strategy.evaluate(state, mode === 'OVER' ? 8 : 1, risk, '1HZ25V', 11, true, true)).toMatchObject({ contractType: type });
+    createMirrorBotSession.mock.calls[0][0].onCleanup();
+});
+
+it.each([['OVER', 'DIGITUNDER'], ['UNDER', 'DIGITOVER']])('rejects %s mode when the selected contract type is %s', async (mode, type) => {
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: [type] }, tradeOptions: { symbol: '1HZ25V' } });
+    await expect(bot.runDualDigitMomentum(1, 100, 20, 0, 0, 0, 2, true, mode)).rejects.toThrow('Trade parameters must include');
     expect(createMirrorBotSession).not.toHaveBeenCalled();
 });
 

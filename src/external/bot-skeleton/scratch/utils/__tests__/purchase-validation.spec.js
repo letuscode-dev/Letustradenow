@@ -203,9 +203,25 @@ it.each([
         }
         if (runnerType === 'dual_digit_momentum_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDualDigitMomentum(stake, long, short, minimum, take_profit, stop_loss, martingale, martingale_enabled);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDualDigitMomentum(stake, long, short, minimum, take_profit, stop_loss, martingale, martingale_enabled, direction);\n');
             generator.valueToCode = () => '';
-            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDualDigitMomentum(null, 100, 20, 0, 0, 0, 2, true);\n');
+            expect(generator.forBlock[runnerType](runner)).toBe('Bot.runDualDigitMomentum(null, 100, 20, 0, 0, 0, 2, true, "BOTH");\n');
+            const selector = workspace.newBlock('dual_digit_momentum_direction');
+            expect(selector.getFieldValue('DIRECTION')).toBe('BOTH');
+            for (const choice of ['BOTH', 'OVER', 'UNDER']) {
+                selector.setFieldValue(choice, 'DIRECTION');
+                expect(generator.forBlock.dual_digit_momentum_direction(selector)[0]).toBe(JSON.stringify(choice));
+            }
+            const legacy = Blockly.utils.xml.textToDom('<xml></xml>'), oldPurchase = purchase.cloneNode(true);
+            oldPurchase.querySelector('block[type="dual_digit_momentum_run"] > value[name="DIRECTION"]')?.remove();
+            legacy.appendChild(oldPurchase);
+            const oldWorkspace = new Blockly.Workspace();
+            try {
+                Blockly.Xml.domToWorkspace(legacy, oldWorkspace);
+                const oldRunner = oldWorkspace.getAllBlocks().find(block => block.type === runnerType);
+                generator.valueToCode = (block, name) => block.getInputTargetBlock(name) ? name.toLowerCase() : '';
+                expect(generator.forBlock[runnerType](oldRunner)).toContain(', "BOTH");');
+            } finally { oldWorkspace.dispose(); }
         }
         if (runnerType === 'six_contract_loop_run') {
             generator.valueToCode = (_block, name) => name.toLowerCase();

@@ -12,6 +12,8 @@ it('publishes Dual Digit Momentum with both directions and configurable defaults
         expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
     }
     expect(doc.querySelector('block[type="dual_digit_momentum_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('dual_momentum_enabled');
+    expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="dual_digit_momentum_direction"] field[name="DIRECTION"]')?.textContent).toBe('BOTH');
+    expect(doc.querySelector('block[type="dual_digit_momentum_run"] value[name="DIRECTION"] field')?.getAttribute('id')).toBe('dual_momentum_direction');
 });
 
 it('publishes Dominant Digit Anchor Momentum with configurable requested defaults', () => {

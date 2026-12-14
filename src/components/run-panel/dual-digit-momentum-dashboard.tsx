@@ -12,6 +12,7 @@ const DualDigitMomentumDashboard = () => {
     if (!stats) return null;
     return <section className='adaptive-reset-dashboard' aria-label='Dual Digit Momentum dashboard'>
         <h3>Dual Digit Momentum — Over 2 &amp; Under 7</h3>
+        <p>Trading: {stats.tradeDirection === 'OVER' ? 'Over 2 only' : stats.tradeDirection === 'UNDER' ? 'Under 7 only' : 'Both Over 2 and Under 7'}</p>
         <p>Trade barriers are selected automatically: Over 2 or Under 7.</p>
         <div className='adaptive-reset-dashboard__table'><table>
             <thead><tr><th>Digit</th><th>Long-term frequency</th><th>Short-term frequency</th><th>Momentum</th><th>Entry eligibility</th></tr></thead>

@@ -45,6 +45,7 @@ it.each([
     ['runAdaptiveResetProbability', [1, 10000, 5, 75, 100, 2, 10, 5, 2, true]],
     ['runDominantDigitMomentum', [1, 100, 20, 2, 80, 0, 10, 5, 2, true]],
     ['runDualDigitMomentum', [1, 100, 20, 0, 10, 5, 2, true]],
+    ['runDualDigitMomentum', [1, 100, 20, 0, 10, 5, 2, true, 'UNDER']],
     ['runSixContractLoop', [2, 3, 10, 5, 2, 'ODD']],
     ['runLastTwoHighUnderEight', [1, 3, 8, 10, 5, 2]],
     ['runThreeReferenceOver', [1, 5, 50, 2, 3, 4, 6, 2]],
