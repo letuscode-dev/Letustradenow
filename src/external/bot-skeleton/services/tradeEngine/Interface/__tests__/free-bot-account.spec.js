@@ -12,6 +12,17 @@ beforeEach(() => {
     api_base.account_id = 'A';
 });
 
+it.each([true, false])('starts Dominant Digit Momentum with configured risk and martingale enabled=%s', async enabled => {
+    api_base.api = { send: jest.fn() };
+    createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+    const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER'] },
+        tradeOptions: { symbol: '1HZ25V', amount: 3, duration: 2, duration_unit: 't', basis: 'stake', prediction: 2 } });
+    await bot.runDominantDigitMomentum(1, 100, 20, 2, 80, 0, 15, 8, 2, enabled);
+    const { settings, strategy } = createMirrorBotSession.mock.calls[0][0];
+    expect(settings).toMatchObject({ stake: 3, symbols: ['1HZ25V'], takeProfit: 15, stopLoss: 8, martingale: enabled ? 2 : 1 });
+    expect(strategy.initialHistoryTicks).toBe(100);
+});
+
 it('validates and starts Adaptive Reset Probability Matrix with the configured settings', async () => {
     const available = ['RESETCALL', 'RESETPUT'].map(contract_type => ({ contract_type, min_contract_duration: '20s', max_contract_duration: '2h', expiry_type: 'intraday' }));
     api_base.api = { send: jest.fn().mockResolvedValue({ contracts_for: { available } }) };

@@ -19,6 +19,7 @@ import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import ThemedScrollbars from '../shared_ui/themed-scrollbars';
 import AdaptiveResetDashboard from './adaptive-reset-dashboard';
+import DominantMomentumDashboard from './dominant-momentum-dashboard';
 
 type TStatisticsTile = {
     content: React.ElementType | string;
@@ -151,6 +152,7 @@ const DrawerContent = ({ active_index, is_drawer_open, active_tour, setActiveTab
             <Tabs active_index={active_index} onTabItemClick={setActiveTabIndex} top>
                 <div id='db-run-panel-tab__summary' label={<Localize i18n_default_text='Summary' />}>
                     <AdaptiveResetDashboard />
+                    <DominantMomentumDashboard />
                     <Summary is_drawer_open={is_drawer_open} />
                 </div>
                 <div id='db-run-panel-tab__transactions' label={<Localize i18n_default_text='Transactions' />}>

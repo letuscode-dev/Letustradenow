@@ -1,5 +1,19 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes Dominant Digit Anchor Momentum with configurable requested defaults', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'dominant-digit-momentum')!;
+    expect(bot.title).toBe('Dominant Digit Anchor Momentum — Over 2');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITOVER');
+    expect(doc.querySelector('value[name="PREDICTION"] field')?.textContent).toBe('2');
+    for (const [id, value] of [['momentum_long', '100'], ['momentum_short', '20'], ['momentum_count', '2'],
+        ['momentum_over', '80'], ['momentum_min', '0'], ['momentum_duration', '1'], ['momentum_multiplier', '2']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="dominant_digit_momentum_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('momentum_enabled');
+});
+
 it('publishes Adaptive Reset Probability Matrix with requested defaults', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'adaptive-reset-probability')!;
     expect(bot.title).toBe('Adaptive Reset Probability Matrix');

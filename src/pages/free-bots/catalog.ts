@@ -7,10 +7,17 @@ import { SIX_CONTRACT_LOOP_XML } from './bots/six-contract-loop';
 import { DIGIT_FREQUENCY_RISE_OVER_XML } from './bots/digit-frequency-rise-over';
 import { TICK_EXHAUSTION_RESET_XML } from './bots/tick-exhaustion-reset';
 import { ADAPTIVE_RESET_PROBABILITY_XML } from './bots/adaptive-reset-probability';
+import { DOMINANT_DIGIT_MOMENTUM_XML } from './bots/dominant-digit-momentum';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'dominant-digit-momentum',
+    title: 'Dominant Digit Anchor Momentum — Over 2',
+    description: 'Trades Over 2 when a positive-momentum trigger digit appears and the short-term Over 2 frequency meets the configured threshold.',
+    tags: ['Digit Over 2', 'Rolling frequency momentum', 'Configurable risk controls'],
+    xml: DOMINANT_DIGIT_MOMENTUM_XML,
+}, {
     id: 'adaptive-reset-probability',
     title: 'Adaptive Reset Probability Matrix',
     description: 'Compares simulated historical Reset outcomes with current proposal payouts. Historical processing time is approximated at the signal tick; entry uses the next tick.',

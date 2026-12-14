@@ -93,6 +93,7 @@ import { createSuddenSurgeDiffersStrategy } from '../utils/sudden-surge-differs'
 import { createDigitFrequencyRiseOverStrategy } from '../utils/digit-frequency-rise-over';
 import { createTickExhaustionResetStrategy, validateResetContractsFor } from '../utils/tick-exhaustion-reset';
 import { createAdaptiveResetProbabilityStrategy } from '../utils/adaptive-reset-probability';
+import { createDominantDigitMomentumStrategy } from '../utils/dominant-digit-momentum';
 import { createSixContractLoopStrategy } from '../utils/six-contract-loop';
 import { evaluateOverZeroGapFilter } from '../utils/gap-filter';
 import { createDetails, getLastDigit } from '../utils/helpers';
@@ -463,7 +464,7 @@ const getBotInterface = tradeEngine => {
                 if (strategy?.dashboardKey && event.statistics) {
                     const data = { ...event.statistics, reason: event.reason || event.statistics.reason, currency, owner: dashboardOwner };
                     globalObserver.setState?.({ [strategy.dashboardKey]: data });
-                    globalObserver.emit('adaptive_reset.dashboard', data);
+                    globalObserver.emit(strategy.dashboardEvent || 'adaptive_reset.dashboard', data);
                     if (event.type === 'matrix_progress') return;
                 }
                 if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted' &&
@@ -480,7 +481,7 @@ const getBotInterface = tradeEngine => {
             onCleanup: () => {
                 if (strategy?.dashboardKey && globalObserver.getState?.(strategy.dashboardKey)?.owner === dashboardOwner) {
                     globalObserver.setState?.({ [strategy.dashboardKey]: null });
-                    globalObserver.emit('adaptive_reset.dashboard', null);
+                    globalObserver.emit(strategy.dashboardEvent || 'adaptive_reset.dashboard', null);
                 }
                 if (activeTickBotSessions.get(account) === session) activeTickBotSessions.delete(account);
                 if (globalObserver.isRegistered('bot.stop')) globalObserver.unregister('bot.stop', userStop);
@@ -707,6 +708,20 @@ const getBotInterface = tradeEngine => {
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
+        },
+        runDominantDigitMomentum: async (stake, longWindow = 100, shortWindow = 20, triggerCount = 2, minimumOver = 80,
+            minimumMomentum = 0, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
+            const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITOVER') || types.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) throw new Error('Dominant Digit Anchor Momentum requires Digit Over.');
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Duration must be in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Stake basis is required.');
+            if (options.prediction != null && Number(options.prediction) !== 2) throw new Error('Prediction barrier must be 2.');
+            if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
+            const strategy = createDominantDigitMomentumStrategy({ symbol: options.symbol, longWindow, shortWindow, triggerCount,
+                minimumOver, minimumMomentum, duration: options.duration ?? 1 });
+            const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
+            return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
+                strategy, label: 'Dominant Digit Anchor Momentum — Over 2', seedHistory: false });
         },
         runAdaptiveResetProbability: async (stake, windowSize = 10000, patternLength = 5, minimumProbability = 75,
             minimumObservations = 100, margin = 2, takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true) => {
