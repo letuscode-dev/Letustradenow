@@ -1,5 +1,18 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes Unchanged Percentage Digit Differs with configurable requested defaults', () => {
+    const bot = FREE_BOTS.find(entry => entry.id === 'unchanged-percentage-differs')!;
+    expect(bot.title).toBe('Unchanged Percentage — Digit Differs');
+    const doc = new DOMParser().parseFromString(bot.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('DIGITDIFF');
+    for (const [id, value] of [['unchanged_window', '100'], ['unchanged_duration', '1'], ['unchanged_multiplier', '2'], ['unchanged_profit', '0'], ['unchanged_loss', '0']]) {
+        expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
+    }
+    expect(doc.querySelector('block[type="unchanged_percentage_differs_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('unchanged_enabled');
+    expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="logic_boolean"] field[name="BOOL"]')?.textContent).toBe('TRUE');
+});
+
 it('publishes Dual Digit Momentum with both directions and configurable defaults', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'dual-digit-momentum')!;
     expect(bot.title).toBe('Dual Digit Momentum — Over 2 & Under 7');

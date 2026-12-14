@@ -9,10 +9,17 @@ import { TICK_EXHAUSTION_RESET_XML } from './bots/tick-exhaustion-reset';
 import { ADAPTIVE_RESET_PROBABILITY_XML } from './bots/adaptive-reset-probability';
 import { DOMINANT_DIGIT_MOMENTUM_XML } from './bots/dominant-digit-momentum';
 import { DUAL_DIGIT_MOMENTUM_XML } from './bots/dual-digit-momentum';
+import { UNCHANGED_PERCENTAGE_DIFFERS_XML } from './bots/unchanged-percentage-differs';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'unchanged-percentage-differs',
+    title: 'Unchanged Percentage — Digit Differs',
+    description: 'Trades Digit Differs against the incoming digit when its exact occurrence count is unchanged after the rolling window updates. The barrier is selected automatically.',
+    tags: ['Digit Differs', 'Rolling digit frequency', 'Configurable risk controls'],
+    xml: UNCHANGED_PERCENTAGE_DIFFERS_XML,
+}, {
     id: 'dual-digit-momentum',
     title: 'Dual Digit Momentum — Over 2 & Under 7',
     description: 'Choose both sides, Over 2 only or Under 7 only. After two different digits increase on consecutive ticks, the second digit triggers Over 2 for 6–9 or Under 7 for 0–3.',

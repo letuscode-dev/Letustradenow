@@ -16,6 +16,7 @@ import './tick_exhaustion_reset';
 import './adaptive_reset_probability';
 import './dominant_digit_momentum';
 import './dual_digit_momentum';
+import './unchanged_percentage_differs';
 import './six_contract_loop';
 import './three_reference_over';
 import './virtual_loss_over';
