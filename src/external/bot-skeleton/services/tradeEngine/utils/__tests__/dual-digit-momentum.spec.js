@@ -34,6 +34,9 @@ it('loads shorter history pages and accepts ordered Deriv ticks with irregular h
         expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'initial_history_ready', count: 5 }));
         expect(journal).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'initial_tick_history_unavailable' }));
         expect(detector.window.counts).toEqual([0, 1, 1, 1, 1, 0, 0, 0, 1, 0]);
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(0);
+        listeners.forEach(fn => fn({ data: { msg_type: 'tick', subscription: { id: 'paged' }, tick: { symbol, epoch: 101, quote: 100.09, pip_size: 2 } } }));
+        await flush();
         expect(api.send.mock.calls.map(([request]) => request).find(request => request.buy)?.parameters).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2' });
         listeners.forEach(fn => fn({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 100, status: 'won', profit: '0.2', sell_price: '1.2' } } }));
     } finally { session.stop(); }
@@ -65,6 +68,10 @@ it('retries an invalid initial history response without counting it or triggerin
         expect(journal).toHaveBeenCalledWith(expect.objectContaining({ type: 'initial_history_retry', attempt: 1 }));
         expect(detector.revision).toBe(6);
         expect(detector.window.counts).toEqual([0, 1, 1, 1, 1, 0, 0, 0, 1, 0]);
+        expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(0);
+        listeners.forEach(fn => fn({ data: { msg_type: 'tick', subscription: { id: 'retry' }, tick: { symbol, epoch: 101, quote: 100.09, pip_size: 2 } } }));
+        await flush();
+        expect(detector.revision).toBe(7);
         expect(api.send.mock.calls.filter(([request]) => request.buy)).toHaveLength(1);
         listeners.forEach(fn => fn({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 101, status: 'won', profit: '0.2', sell_price: '1.2' } } }));
     } finally { session.stop(); }
@@ -129,7 +136,7 @@ it('stops without trading when all historical initialization attempts fail', asy
 it.each([1, 5, 12, 100])('matches independent previous and current rolling calculations for %s ticks', windowSize => {
     const rule = make({ windowSize });
     const state = rule.createDetector(), history = [], risk = rule.createRisk({ stake: 1 });
-    let seed = 321;
+    let seed = 321, lastRise = null;
     for (let i = 0; i < 900; i++) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const digit = (seed >>> 16) % 10, executable = i % 7 !== 0, available = i % 5 !== 0;
@@ -137,12 +144,16 @@ it.each([1, 5, 12, 100])('matches independent previous and current rolling calcu
         const before = history.slice();
         history.push(digit); if (history.length > windowSize) history.shift();
         if (history.length < windowSize) { expect(signal).toBeNull(); continue; }
+        const hadPriorWindow = before.length === windowSize;
+        const increased = hadPriorWindow && history.filter(x => x === digit).length > before.filter(x => x === digit).length;
+        const confirmed = increased && lastRise !== null && lastRise !== digit;
+        if (hadPriorWindow) lastRise = increased ? digit : null;
         const rows = Array.from({ length: 10 }, (_, value) => {
             const current = history.filter(x => x === value).length, previous = before.filter(x => x === value).length;
             const difference = before.length === windowSize ? current - previous : null;
             return { digit: value, previous: difference === null ? null : 100 * previous / windowSize,
                 current: 100 * current / windowSize, momentum: difference === null ? null : 100 * difference / windowSize,
-                eligible: (value <= 3 || value >= 6) && difference > 0,
+                eligible: (value <= 3 || value >= 6) && difference > 0 && confirmed && digit === value,
                 direction: value <= 3 ? 'Under 7' : value >= 6 ? 'Over 2' : null };
         });
         expect(rule.statistics(risk, state).rows).toEqual(rows);
@@ -155,7 +166,8 @@ it.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])('applies the correct trigger and barrier
     const rule = make({ windowSize: 10 });
     const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
     Array(10).fill(4).forEach((item, i) => rule.evaluate(state, item, risk, symbol, i + 1, false, true));
-    const signal = rule.evaluate(state, digit, risk, symbol, 11, true, true);
+    expect(rule.evaluate(state, 5, risk, symbol, 11, true, true)).toBeNull();
+    const signal = rule.evaluate(state, digit, risk, symbol, 12, true, true);
     if (digit === 4 || digit === 5) expect(signal).toBeNull();
     else expect(signal).toMatchObject({ contractType: digit >= 6 ? 'DIGITOVER' : 'DIGITUNDER', barrier: digit >= 6 ? 2 : 7 });
     const rows = rule.statistics(risk, state).rows;
@@ -167,7 +179,8 @@ it.each(['BOTH', 'OVER', 'UNDER'])('only signals enabled directions in %s mode w
         const rule = make({ windowSize: 10, tradeDirection: mode });
         const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
         Array(10).fill(4).forEach((value, i) => rule.evaluate(state, value, risk, symbol, i + 1, false, true));
-        const signal = rule.evaluate(state, digit, risk, symbol, 11, true, true);
+        expect(rule.evaluate(state, 5, risk, symbol, 11, true, true)).toBeNull();
+        const signal = rule.evaluate(state, digit, risk, symbol, 12, true, true);
         const enabled = mode === 'BOTH' || (mode === 'OVER' ? digit >= 6 : digit <= 3);
         expect(Boolean(signal)).toBe(enabled);
         if (enabled) expect(signal).toMatchObject({ contractType: digit >= 6 ? 'DIGITOVER' : 'DIGITUNDER', barrier: digit >= 6 ? 2 : 7 });
@@ -186,14 +199,27 @@ it('requires an actual increase and ignores duplicate or incomplete windows', ()
     const rule = make({ windowSize: 10 });
     const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
     Array(10).fill(4).forEach((digit, i) => rule.evaluate(state, digit, risk, symbol, i + 1, false, true));
-    expect(rule.evaluate(state, 1, risk, symbol, 11, true, true)).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, momentum: 10 });
+    expect(rule.evaluate(state, 5, risk, symbol, 11, true, true)).toBeNull();
     expect(rule.evaluate(state, 1, risk, symbol, 11, true, true)).toBeNull();
+    expect(rule.evaluate(state, 1, risk, symbol, 12, true, true)).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, momentum: 10 });
     const flat = make({ windowSize: 4 });
     const other = flat.createDetector();
     [0, 1, 2, 3].forEach((digit, i) => expect(flat.evaluate(other, digit, risk, symbol, i + 1, true, true)).toBeNull());
     expect(flat.statistics(risk, other).rows.every(row => row.momentum === null && !row.eligible)).toBe(true);
     expect(flat.evaluate(other, 0, risk, symbol, 5, true, true)).toBeNull();
     expect(flat.statistics(risk, other).rows.every(row => row.momentum === 0 && !row.eligible)).toBe(true);
+});
+
+it('requires two different consecutive increases and clears the pattern when no percentage increases', () => {
+    const rule = make({ windowSize: 4 }), state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
+    [4, 4, 4, 4].forEach((digit, i) => rule.evaluate(state, digit, risk, symbol, i + 1, false, true));
+    expect(rule.evaluate(state, 5, risk, symbol, 5, true, true)).toBeNull();
+    expect(rule.evaluate(state, 5, risk, symbol, 6, true, true)).toBeNull();
+    expect(rule.evaluate(state, 7, risk, symbol, 7, true, true)).toMatchObject({ previousIncreasingDigit: 5, digit: 7, contractType: 'DIGITOVER', barrier: 2 });
+    expect(rule.evaluate(state, 4, risk, symbol, 8, true, true)).toBeNull();
+    expect(state.lastIncreasingDigit).toBeNull();
+    expect(rule.evaluate(state, 8, risk, symbol, 9, true, true)).toBeNull();
+    expect(rule.evaluate(state, 1, risk, symbol, 10, true, true)).toMatchObject({ previousIncreasingDigit: 8, digit: 1, contractType: 'DIGITUNDER', barrier: 7 });
 });
 
 it('reuses immutable dashboard rows until the next tick and preserves earlier snapshots', () => {
@@ -205,7 +231,7 @@ it('reuses immutable dashboard rows until the next tick and preserves earlier sn
     const second = rule.statistics(risk, state).rows;
     expect(second).not.toBe(first);
     expect(JSON.stringify(first)).toBe(original);
-    expect(second[7]).toMatchObject({ previous: 0, current: 10, momentum: 10, eligible: true });
+    expect(second[7]).toMatchObject({ previous: 0, current: 10, momentum: 10, eligible: false });
     rule.reset(state);
     expect(rule.statistics(risk, state).rows).toEqual([]);
 });
@@ -244,7 +270,7 @@ it.each([['lost', -1, 0, 1, 0], ['won', 0.5, 0.5, 0, 1.5]])('stops on the config
         buy: jest.fn().mockResolvedValue({ buy: { contract_id: 55, buy_price: 1 } }),
         refreshContract: () => new Promise(() => {}), journal: jest.fn() });
     Array(10).fill(4).forEach((digit, i) => runtime.tick(digit, i + 1, false, symbol));
-    runtime.tick(8, 11, true, symbol); await flush();
+    runtime.tick(8, 11, true, symbol); runtime.tick(9, 12, true, symbol); await flush();
     runtime.settle({ contract_id: 55, status: result, profit: String(profit), sell_price: String(sellPrice) });
     expect(runtime.risk.totalProfit).toBe(profit); expect(runtime.isEnabled()).toBe(false);
 });
@@ -304,22 +330,24 @@ it('loads history, trades both directions, updates while busy and preserves wind
         await session.attach(); await flush();
         const buys = () => api.send.mock.calls.map(([request]) => request).filter(request => request.buy);
         expect(api.send).toHaveBeenCalledWith({ ticks_history: symbol, end: '99', count: 20, style: 'ticks' });
+        expect(buys()).toHaveLength(0);
+        emit(tick(101, 8)); await flush();
         expect(buys()).toHaveLength(1);
         expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbol, barrier: '2', contract_type: 'DIGITOVER', duration: 3, amount: 2 });
         const head = detector.window.head;
-        emit(tick(101, 7)); emit(tick(102, 7));
+        emit(tick(102, 7)); emit(tick(103, 8));
         expect(detector.window.head).toBe((head + 2) % 20); expect(buys()).toHaveLength(1);
         const snapshot = JSON.stringify({ digits: detector.window.digits, head: detector.window.head, counts: detector.window.counts });
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 90, status: 'lost', profit: '-2', sell_price: '0' } });
         expect(JSON.stringify({ digits: detector.window.digits, head: detector.window.head, counts: detector.window.counts })).toBe(snapshot);
         expect(buys()).toHaveLength(1);
-        emit(tick(103, 1));
+        emit(tick(104, 1));
         expect(buys()[1].parameters).toMatchObject({ barrier: '7', contract_type: 'DIGITUNDER', amount: 4 });
         await flush();
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 91, status: 'won', profit: '0.4', sell_price: '4.4' } });
         expect(session.runtime.risk.stake).toBe(2);
         expect(buys()).toHaveLength(2);
-        emit(tick(104, 8));
+        emit(tick(105, 8));
         expect(buys()[2].parameters).toMatchObject({ barrier: '2', contract_type: 'DIGITOVER', amount: 2 });
         await flush();
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 92, status: 'won', profit: '0.2', sell_price: '2.2' } });

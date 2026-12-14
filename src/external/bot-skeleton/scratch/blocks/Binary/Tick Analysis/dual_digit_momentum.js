@@ -9,7 +9,7 @@ window.Blockly.Blocks.dual_digit_momentum_run = {
             previousStatement: null, colour: window.Blockly.Colours.Special1.colour,
             colourSecondary: window.Blockly.Colours.Special1.colourSecondary, colourTertiary: window.Blockly.Colours.Special1.colourTertiary,
             category: window.Blockly.Categories.Before_Purchase,
-            tooltip: localize('Trades Over 2 on digits 6–9 and Under 7 on digits 0–3 when their occurrence percentage increases from the preceding window. The contract barrier is selected automatically.'),
+            tooltip: localize('Waits for two different digits to increase on consecutive ticks. The second digit triggers Over 2 for 6–9 or Under 7 for 0–3; digits 4 and 5 do not trigger a trade.'),
         };
     },
     customContextMenu(menu) { modifyContextMenu(menu); }, restricted_parents: ['before_purchase'],

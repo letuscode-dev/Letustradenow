@@ -13,6 +13,7 @@ const DualDigitMomentumDashboard = () => {
     return <section className='adaptive-reset-dashboard' aria-label='Dual Digit Momentum dashboard'>
         <h3>Dual Digit Momentum — Over 2 &amp; Under 7</h3>
         <p>Trading: {stats.tradeDirection === 'OVER' ? 'Over 2 only' : stats.tradeDirection === 'UNDER' ? 'Under 7 only' : 'Both Over 2 and Under 7'}</p>
+        <p>Consecutive increases: {stats.confirmedPair?.join(' → ') || (stats.lastIncreasingDigit == null ? 'waiting' : `${stats.lastIncreasingDigit} — waiting for a different digit`)}</p>
         <p>Trade barriers are selected automatically: Over 2 or Under 7.</p>
         <div className='adaptive-reset-dashboard__table'><table>
             <thead><tr><th>Digit</th><th>Previous frequency</th><th>Current frequency</th><th>Momentum</th><th>Entry eligibility</th></tr></thead>

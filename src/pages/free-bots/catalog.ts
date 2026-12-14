@@ -15,7 +15,7 @@ import type { FreeBot } from './types';
 export const FREE_BOTS: FreeBot[] = [{
     id: 'dual-digit-momentum',
     title: 'Dual Digit Momentum — Over 2 & Under 7',
-    description: 'Choose both sides, Over 2 only or Under 7 only. Trades when the incoming digit’s percentage increases in the rolling window: digits 6–9 for Over and 0–3 for Under.',
+    description: 'Choose both sides, Over 2 only or Under 7 only. After two different digits increase on consecutive ticks, the second digit triggers Over 2 for 6–9 or Under 7 for 0–3.',
     tags: ['Digit Over & Under', 'Single rolling window', 'Configurable risk controls'],
     xml: DUAL_DIGIT_MOMENTUM_XML,
 }, {

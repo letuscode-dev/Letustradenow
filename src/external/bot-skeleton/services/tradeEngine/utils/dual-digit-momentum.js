@@ -18,6 +18,7 @@ export const createDualDigitMomentumStrategy = ({ symbol, windowSize = 100, dura
     const reset = state => {
         state.window = createRollingDigitFrequency(size);
         state.lastEpoch = null; state.reason = 'Collecting historical ticks';
+        state.lastIncreasingDigit = null; state.confirmedPair = null;
         state.revision = 0; state.rowsRevision = -1; state.cachedRows = [];
     };
     return {
@@ -37,20 +38,20 @@ export const createDualDigitMomentumStrategy = ({ symbol, windowSize = 100, dura
             state.revision++;
             if (!update.ready) { state.reason = 'Collecting historical ticks'; return null; }
             if (!update.hasComparison) { state.reason = 'Waiting for the next tick to compare'; return null; }
+            const difference = state.window.delta(digit), previous = state.lastIncreasingDigit;
+            state.confirmedPair = difference > 0 && previous !== null && previous !== digit ? [previous, digit] : null;
+            state.lastIncreasingDigit = difference > 0 ? digit : null;
             if (!executable) state.reason = 'Historical or stale tick';
             else if (!available) state.reason = 'Purchase or contract already active';
+            else if (difference <= 0) state.reason = 'No digit percentage increased';
+            else if (!state.confirmedPair) state.reason = 'Waiting for two distinct consecutive increasing digits';
             else if (digit === 4 || digit === 5) state.reason = 'Digits 4 and 5 do not trigger trades';
             else if (!directionEnabled(digit)) state.reason = `${digit >= 6 ? 'Over 2' : 'Under 7'} is disabled by the selected trade direction`;
             else {
-                const difference = state.window.delta(digit);
-                if (difference <= 0) {
-                    state.reason = 'No digit percentage increased';
-                    return null;
-                }
                 const isOver = digit >= 6;
-                state.reason = `Digit ${digit} qualifies for ${isOver ? 'Over 2' : 'Under 7'}`;
+                state.reason = `Digits ${previous} and ${digit} increased consecutively; ${digit} qualifies for ${isOver ? 'Over 2' : 'Under 7'}`;
                 return { tickIndex: ++state.signalId, symbol: market, contractType: isOver ? 'DIGITOVER' : 'DIGITUNDER',
-                    barrier: isOver ? 2 : 7, duration: contractDuration, digit, momentum: 100 * difference / size };
+                    barrier: isOver ? 2 : 7, duration: contractDuration, digit, previousIncreasingDigit: previous, momentum: 100 * difference / size };
             }
             return null;
         },
@@ -70,14 +71,15 @@ export const createDualDigitMomentumStrategy = ({ symbol, windowSize = 100, dura
                     const difference = state.window.delta(digit), current = state.window.counts[digit];
                     return { digit, previous: difference === null ? null : 100 * (current - difference) / size,
                         current: 100 * current / size, momentum: difference === null ? null : 100 * difference / size,
-                        eligible: directionEnabled(digit) && difference > 0,
+                        eligible: directionEnabled(digit) && difference > 0 && state.confirmedPair?.[1] === digit,
                         direction: digit <= 3 ? 'Under 7' : digit >= 6 ? 'Over 2' : null };
                 });
                 state.rowsRevision = state.revision;
             }
-            return { rows: state.cachedRows, tradeDirection, reason: state.reason, stake: risk.stake, profit: risk.totalProfit };
+            return { rows: state.cachedRows, tradeDirection, confirmedPair: state.confirmedPair,
+                lastIncreasingDigit: state.lastIncreasingDigit, reason: state.reason, stake: risk.stake, profit: risk.totalProfit };
         },
-        formatPattern: signal => `Digit ${signal.digit}; momentum ${signal.momentum.toFixed(2)} percentage points`,
+        formatPattern: signal => `Digits ${signal.previousIncreasingDigit} and ${signal.digit} increased consecutively; momentum ${signal.momentum.toFixed(2)} percentage points`,
         formatJournal: (event, currency) => {
             const result = formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Dual Digit Momentum — Over 2 & Under 7');
             if (event.type === 'purchase') result.message = result.message.replace('Digit Differs barrier:', `${event.signal.contractType === 'DIGITOVER' ? 'Digit Over' : 'Digit Under'} barrier:`);
