@@ -6,7 +6,14 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
     if (!strategy) throw new Error('A trading strategy is required.');
     const risk = strategy.createRisk(settings);
     const controls = normalizeTradingControls(settings);
-    const journal = event => writeJournal(strategy?.statistics ? { ...event, statistics: event.statistics ?? strategy.statistics(risk, detector) } : event);
+    const journal = event => {
+        if (strategy?.deferProgressStatistics && event.type === 'matrix_progress' && event.statistics == null) {
+            const progress = { ...event };
+            Object.defineProperty(progress, 'statistics', { enumerable: true, get: () => strategy.statistics(risk, detector) });
+            return writeJournal(progress);
+        }
+        return writeJournal(strategy?.statistics ? { ...event, statistics: event.statistics ?? strategy.statistics(risk, detector) } : event);
+    };
     const detector = strategy.createDetector();
     const tracker = createMirrorContractTracker();
     // Journal entries are persisted separately; keep only a bounded recent

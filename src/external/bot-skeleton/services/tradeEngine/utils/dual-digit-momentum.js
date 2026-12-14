@@ -21,12 +21,14 @@ export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shor
     const reset = state => {
         state.digits = []; state.head = 0; state.longCounts = Array(10).fill(0); state.shortCounts = Array(10).fill(0);
         state.lastEpoch = null; state.reason = 'Collecting historical ticks';
+        state.revision = 0; state.rowsRevision = -1; state.cachedRows = [];
     };
     return {
         multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
         staleBufferedAnalysisOnly: true, capturePrecision: true, resetOnUnverifiableDisconnect: true,
         initialHistoryTicks: long, latestHistory: true, requireConsecutiveInitialHistory: true, tickInterval,
         dashboardKey: 'dualDigitMomentumDashboard', dashboardEvent: 'dual_digit_momentum.dashboard', deferDashboardUpdates: true,
+        deferProgressStatistics: true,
         createRisk: settings => ({ ...createMirrorRiskState({ stake: settings.stake }), trades: 0, wins: 0, losses: 0 }),
         createDetector: () => { const state = { signalId: 0 }; reset(state); return state; },
         evaluate(state, digit, _risk, current, epoch, executable, available) {
@@ -41,16 +43,21 @@ export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shor
                 state.head = (state.head + 1) % long;
             } else state.digits.push(digit);
             state.longCounts[digit]++; state.shortCounts[digit]++;
+            state.revision++;
             if (state.digits.length < long) { state.reason = 'Collecting historical ticks'; return null; }
             if (!executable) state.reason = 'Historical or stale tick';
             else if (!available) state.reason = 'Purchase or contract already active';
             else if (digit === 4 || digit === 5) state.reason = 'Digits 4 and 5 do not trigger trades';
-            else if (!eligible(state, digit)) state.reason = 'Digit momentum does not meet the threshold';
             else {
+                const numerator = score(state, digit), momentum = 100 * numerator / denominator;
+                if (numerator <= 0 || momentum < threshold) {
+                    state.reason = 'Digit momentum does not meet the threshold';
+                    return null;
+                }
                 const isOver = digit >= 6;
                 state.reason = `Digit ${digit} qualifies for ${isOver ? 'Over 2' : 'Under 7'}`;
                 return { tickIndex: ++state.signalId, symbol: market, contractType: isOver ? 'DIGITOVER' : 'DIGITUNDER',
-                    barrier: isOver ? 2 : 7, duration: contractDuration, digit, momentum: 100 * score(state, digit) / denominator };
+                    barrier: isOver ? 2 : 7, duration: contractDuration, digit, momentum };
             }
             return null;
         },
@@ -64,11 +71,17 @@ export const createDualDigitMomentumStrategy = ({ symbol, longWindow = 100, shor
             if (outcome.result === 'won') { risk.wins++; risk.stake = risk.initialStake; } else risk.losses++;
         },
         progressEvent: (_state, _risk, tick) => tick.observedLive ? { type: 'matrix_progress' } : null,
-        statistics: (risk, state) => ({ rows: state.digits.length < long ? [] : Array.from({ length: 10 }, (_, digit) => ({
-            digit, long: 100 * state.longCounts[digit] / long, short: 100 * state.shortCounts[digit] / short,
-            momentum: 100 * score(state, digit) / denominator, eligible: eligible(state, digit),
-            direction: digit <= 3 ? 'Under 7' : digit >= 6 ? 'Over 2' : null,
-        })), reason: state.reason, stake: risk.stake, profit: risk.totalProfit }),
+        statistics: (risk, state) => {
+            if (state.rowsRevision !== state.revision) {
+                state.cachedRows = state.digits.length < long ? [] : Array.from({ length: 10 }, (_, digit) => ({
+                    digit, long: 100 * state.longCounts[digit] / long, short: 100 * state.shortCounts[digit] / short,
+                    momentum: 100 * score(state, digit) / denominator, eligible: eligible(state, digit),
+                    direction: digit <= 3 ? 'Under 7' : digit >= 6 ? 'Over 2' : null,
+                }));
+                state.rowsRevision = state.revision;
+            }
+            return { rows: state.cachedRows, reason: state.reason, stake: risk.stake, profit: risk.totalProfit };
+        },
         formatPattern: signal => `Digit ${signal.digit}; momentum ${signal.momentum.toFixed(2)} percentage points`,
         formatJournal: (event, currency) => {
             const result = formatTradeEventJournal({ ...event, statistics: undefined }, currency, 'Dual Digit Momentum — Over 2 & Under 7');

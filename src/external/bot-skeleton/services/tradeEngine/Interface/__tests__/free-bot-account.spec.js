@@ -63,6 +63,28 @@ it('coalesces momentum dashboard updates and cancels pending updates on cleanup'
     } finally { jest.useRealTimers(); }
 });
 
+it('builds dual momentum dashboard data only for the latest queued update and cancels on cleanup', async () => {
+    jest.useFakeTimers();
+    try {
+        api_base.api = { send: jest.fn() };
+        createMirrorBotSession.mockReturnValue({ attach: jest.fn().mockResolvedValue(), finished: Promise.resolve() });
+        const bot = getBotInterface({ $scope: { stopped: false }, options: { contractTypes: ['DIGITOVER', 'DIGITUNDER'] },
+            tradeOptions: { symbol: '1HZ25V', amount: 1, duration: 1, duration_unit: 't', basis: 'stake' } });
+        await bot.runDualDigitMomentum(1);
+        const callbacks = createMirrorBotSession.mock.calls[0][0], getFirst = jest.fn(() => ({ reason: 'old', profit: 0 })),
+            getLast = jest.fn(() => ({ reason: 'latest', profit: 2 }));
+        callbacks.journal({ type: 'matrix_progress', get statistics() { return getFirst(); } });
+        callbacks.journal({ type: 'matrix_progress', get statistics() { return getLast(); } });
+        expect(getFirst).not.toHaveBeenCalled(); expect(getLast).not.toHaveBeenCalled();
+        jest.runOnlyPendingTimers();
+        expect(getFirst).not.toHaveBeenCalled(); expect(getLast).toHaveBeenCalledTimes(1);
+        expect(observer.emit).toHaveBeenCalledWith('dual_digit_momentum.dashboard', expect.objectContaining({ reason: 'latest', profit: 2 }));
+        callbacks.journal({ type: 'matrix_progress', get statistics() { return getFirst(); } });
+        callbacks.onCleanup(); jest.runOnlyPendingTimers();
+        expect(getFirst).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+});
+
 it('validates and starts Adaptive Reset Probability Matrix with the configured settings', async () => {
     const available = ['RESETCALL', 'RESETPUT'].map(contract_type => ({ contract_type, min_contract_duration: '20s', max_contract_duration: '2h', expiry_type: 'intraday' }));
     api_base.api = { send: jest.fn().mockResolvedValue({ contracts_for: { available } }) };

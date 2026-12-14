@@ -53,6 +53,45 @@ it('requires positive momentum and applies a configured minimum inclusively', ()
     expect(flat.statistics(risk, other).rows.every(row => !row.eligible)).toBe(true);
 });
 
+it('reuses immutable dashboard rows until the next tick and preserves earlier snapshots', () => {
+    const rule = make({ longWindow: 10, shortWindow: 4 }), state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
+    Array(10).fill(4).forEach((digit, i) => rule.evaluate(state, digit, risk, symbol, i + 1, false, true));
+    const first = rule.statistics(risk, state).rows, original = JSON.stringify(first);
+    expect(rule.statistics(risk, state).rows).toBe(first);
+    rule.evaluate(state, 7, risk, symbol, 11, true, false);
+    const second = rule.statistics(risk, state).rows;
+    expect(second).not.toBe(first);
+    expect(JSON.stringify(first)).toBe(original);
+    expect(second[7]).toMatchObject({ long: 10, short: 25, momentum: 15, eligible: true });
+    rule.reset(state);
+    expect(rule.statistics(risk, state).rows).toEqual([]);
+});
+
+it('analyzes every tick in a busy burst without eagerly building progress statistics', () => {
+    const rule = make({ longWindow: 100, shortWindow: 20 });
+    const statistics = jest.spyOn(rule, 'statistics'), create = rule.createDetector;
+    let detector;
+    rule.createDetector = () => { detector = create(); return detector; };
+    const events = [], runtime = createMirrorRuntime({ strategy: rule, settings: { stake: 1 },
+        buy: jest.fn(), refreshContract: jest.fn(), journal: event => events.push(event) });
+    runtime.pauseExecution();
+    for (let i = 0; i < 100; i++) runtime.tick(i % 10, i + 1, false, symbol);
+    const history = Array.from({ length: 100 }, (_, i) => i % 10);
+    for (let i = 0; i < 1000; i++) {
+        const digit = (i * 7 + 3) % 10;
+        history.shift(); history.push(digit);
+        runtime.tick(digit, i + 101, true, symbol, Date.now());
+    }
+    expect(statistics).not.toHaveBeenCalled();
+    expect(events.filter(event => event.type === 'matrix_progress')).toHaveLength(1000);
+    const snapshot = events[events.length - 1].statistics;
+    expect(statistics).toHaveBeenCalledTimes(1);
+    expect(snapshot.rows.map(row => row.long)).toEqual(Array.from({ length: 10 }, (_, digit) => history.filter(value => value === digit).length));
+    expect(snapshot.rows.map(row => row.short)).toEqual(Array.from({ length: 10 }, (_, digit) => 5 * history.slice(-20).filter(value => value === digit).length));
+    expect(detector.reason).toBe('Purchase or contract already active');
+    runtime.stop('test complete');
+});
+
 it.each([{ longWindow: 0 }, { longWindow: 1001 }, { longWindow: 5, shortWindow: 6 }, { shortWindow: 0 },
     { minimumMomentum: -1 }, { minimumMomentum: true }, { duration: 0 }])('rejects invalid settings %p', settings => {
     expect(() => make(settings)).toThrow();

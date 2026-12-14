@@ -457,6 +457,15 @@ const getBotInterface = tradeEngine => {
             globalObserver.setState?.({ [strategy.dashboardKey]: data });
             globalObserver.emit(strategy.dashboardEvent || 'adaptive_reset.dashboard', data);
         };
+        const queueDashboard = data => {
+            pendingDashboard = data;
+            if (dashboardTimer === null) dashboardTimer = setTimeout(() => {
+                dashboardTimer = null;
+                const latest = pendingDashboard;
+                pendingDashboard = null;
+                if (latest) publishDashboard(typeof latest === 'function' ? latest() : latest);
+            }, 0);
+        };
         const userStop = () => session?.stop('Stopped by user');
         const authorized = () => { session?.attach(); };
         session = createMirrorBotSession({
@@ -467,17 +476,17 @@ const getBotInterface = tradeEngine => {
             account, getAccount, getDemoStatus, currency, settings, strategy,
             round: value => getRoundedNumber(value, currency),
             journal: event => {
+                if (strategy?.dashboardKey && strategy?.deferProgressStatistics && event.type === 'matrix_progress') {
+                    queueDashboard(() => {
+                        const statistics = event.statistics;
+                        return { ...statistics, reason: event.reason || statistics.reason, currency, owner: dashboardOwner };
+                    });
+                    return;
+                }
                 if (strategy?.dashboardKey && event.statistics) {
                     const data = { ...event.statistics, reason: event.reason || event.statistics.reason, currency, owner: dashboardOwner };
-                    if (strategy.deferDashboardUpdates) {
-                        pendingDashboard = data;
-                        if (dashboardTimer === null) dashboardTimer = setTimeout(() => {
-                            dashboardTimer = null;
-                            const latest = pendingDashboard;
-                            pendingDashboard = null;
-                            if (latest) publishDashboard(latest);
-                        }, 0);
-                    } else publishDashboard(data);
+                    if (strategy.deferDashboardUpdates) queueDashboard(data);
+                    else publishDashboard(data);
                     if (event.type === 'matrix_progress') return;
                 }
                 if (strategy?.suppressSignalJournal && event.type === 'signal' && event.status !== 'submitted' &&
