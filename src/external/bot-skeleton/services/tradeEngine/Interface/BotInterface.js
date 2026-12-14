@@ -734,7 +734,7 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls }, strategy,
                 label: 'Sudden Surge Differs', seedHistory: false });
         },
-        runDualDigitMomentum: async (stake, longWindow = 100, shortWindow = 20, minimumMomentum = 0,
+        runDualDigitMomentum: async (stake, windowSize = 100, _legacyShortWindow = null, _legacyMinimumMomentum = null,
             takeProfit = 0, stopLoss = 0, martingale = 2, martingaleEnabled = true, tradeDirection = 'BOTH') => {
             const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
             if (!['BOTH', 'OVER', 'UNDER'].includes(tradeDirection)) throw new Error('Choose Both, Over 2 only, or Under 7 only.');
@@ -745,8 +745,8 @@ const getBotInterface = tradeEngine => {
             if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Duration must be in ticks.');
             if (options.basis != null && options.basis !== 'stake') throw new Error('Stake basis is required.');
             if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
-            const strategy = createDualDigitMomentumStrategy({ symbol: options.symbol, longWindow, shortWindow,
-                minimumMomentum, duration: options.duration ?? 1, tradeDirection });
+            const strategy = createDualDigitMomentumStrategy({ symbol: options.symbol, windowSize,
+                duration: options.duration ?? 1, tradeDirection });
             const controls = normalizeTradingControls({ takeProfit, stopLoss, martingale: martingaleEnabled ? martingale : 1 });
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
                 strategy, label: 'Dual Digit Momentum — Over 2 & Under 7', seedHistory: false });

@@ -6,22 +6,27 @@ const symbol = '1HZ25V';
 const make = settings => createDualDigitMomentumStrategy({ symbol, ...settings });
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-it.each([[100, 20], [12, 3], [10, 10], [5, 1]])('matches independent rolling calculations for %s/%s windows', (longWindow, shortWindow) => {
-    const rule = make({ longWindow, shortWindow, minimumMomentum: 3 });
+it('requests the latest 100 ticks by default', () => {
+    expect(make().initialHistoryTicks).toBe(100);
+});
+
+it.each([1, 5, 12, 100])('matches independent previous and current rolling calculations for %s ticks', windowSize => {
+    const rule = make({ windowSize });
     const state = rule.createDetector(), history = [], risk = rule.createRisk({ stake: 1 });
     let seed = 321;
     for (let i = 0; i < 900; i++) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const digit = (seed >>> 16) % 10, executable = i % 7 !== 0, available = i % 5 !== 0;
         const signal = rule.evaluate(state, digit, risk, symbol, i + 1, executable, available);
-        history.push(digit); if (history.length > longWindow) history.shift();
-        if (history.length < longWindow) { expect(signal).toBeNull(); continue; }
-        const short = history.slice(-shortWindow);
+        const before = history.slice();
+        history.push(digit); if (history.length > windowSize) history.shift();
+        if (history.length < windowSize) { expect(signal).toBeNull(); continue; }
         const rows = Array.from({ length: 10 }, (_, value) => {
-            const l = history.filter(x => x === value).length, s = short.filter(x => x === value).length;
-            const numerator = s * longWindow - l * shortWindow, momentum = 100 * numerator / (longWindow * shortWindow);
-            return { digit: value, long: 100 * l / longWindow, short: 100 * s / shortWindow, momentum,
-                eligible: (value <= 3 || value >= 6) && numerator > 0 && momentum >= 3,
+            const current = history.filter(x => x === value).length, previous = before.filter(x => x === value).length;
+            const difference = before.length === windowSize ? current - previous : null;
+            return { digit: value, previous: difference === null ? null : 100 * previous / windowSize,
+                current: 100 * current / windowSize, momentum: difference === null ? null : 100 * difference / windowSize,
+                eligible: (value <= 3 || value >= 6) && difference > 0,
                 direction: value <= 3 ? 'Under 7' : value >= 6 ? 'Over 2' : null };
         });
         expect(rule.statistics(risk, state).rows).toEqual(rows);
@@ -31,7 +36,7 @@ it.each([[100, 20], [12, 3], [10, 10], [5, 1]])('matches independent rolling cal
 });
 
 it.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])('applies the correct trigger and barrier for digit %i', digit => {
-    const rule = make({ longWindow: 10, shortWindow: 4 });
+    const rule = make({ windowSize: 10 });
     const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
     Array(10).fill(4).forEach((item, i) => rule.evaluate(state, item, risk, symbol, i + 1, false, true));
     const signal = rule.evaluate(state, digit, risk, symbol, 11, true, true);
@@ -43,7 +48,7 @@ it.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])('applies the correct trigger and barrier
 
 it.each(['BOTH', 'OVER', 'UNDER'])('only signals enabled directions in %s mode while continuing analysis', mode => {
     for (const digit of [0, 1, 2, 3, 6, 7, 8, 9]) {
-        const rule = make({ longWindow: 10, shortWindow: 4, tradeDirection: mode });
+        const rule = make({ windowSize: 10, tradeDirection: mode });
         const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
         Array(10).fill(4).forEach((value, i) => rule.evaluate(state, value, risk, symbol, i + 1, false, true));
         const signal = rule.evaluate(state, digit, risk, symbol, 11, true, true);
@@ -53,7 +58,7 @@ it.each(['BOTH', 'OVER', 'UNDER'])('only signals enabled directions in %s mode w
         else expect(state.reason).toContain('disabled');
         const stats = rule.statistics(risk, state);
         expect(stats.tradeDirection).toBe(mode);
-        expect(stats.rows[digit]).toMatchObject({ long: 10, short: 25, momentum: 15, eligible: enabled });
+        expect(stats.rows[digit]).toMatchObject({ previous: 0, current: 10, momentum: 10, eligible: enabled });
     }
 });
 
@@ -61,20 +66,22 @@ it.each(['', 'over', 'INVALID', null, true])('rejects an invalid trade direction
     expect(() => make({ tradeDirection })).toThrow('Choose Both');
 });
 
-it('requires positive momentum and applies a configured minimum inclusively', () => {
-    const rule = make({ longWindow: 10, shortWindow: 4, minimumMomentum: 15 });
+it('requires an actual increase and ignores duplicate or incomplete windows', () => {
+    const rule = make({ windowSize: 10 });
     const state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
     Array(10).fill(4).forEach((digit, i) => rule.evaluate(state, digit, risk, symbol, i + 1, false, true));
-    expect(rule.evaluate(state, 1, risk, symbol, 11, true, true)).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, momentum: 15 });
+    expect(rule.evaluate(state, 1, risk, symbol, 11, true, true)).toMatchObject({ contractType: 'DIGITUNDER', barrier: 7, momentum: 10 });
     expect(rule.evaluate(state, 1, risk, symbol, 11, true, true)).toBeNull();
-    const flat = make({ longWindow: 4, shortWindow: 4 });
+    const flat = make({ windowSize: 4 });
     const other = flat.createDetector();
     [0, 1, 2, 3].forEach((digit, i) => expect(flat.evaluate(other, digit, risk, symbol, i + 1, true, true)).toBeNull());
-    expect(flat.statistics(risk, other).rows.every(row => !row.eligible)).toBe(true);
+    expect(flat.statistics(risk, other).rows.every(row => row.momentum === null && !row.eligible)).toBe(true);
+    expect(flat.evaluate(other, 0, risk, symbol, 5, true, true)).toBeNull();
+    expect(flat.statistics(risk, other).rows.every(row => row.momentum === 0 && !row.eligible)).toBe(true);
 });
 
 it('reuses immutable dashboard rows until the next tick and preserves earlier snapshots', () => {
-    const rule = make({ longWindow: 10, shortWindow: 4 }), state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
+    const rule = make({ windowSize: 10 }), state = rule.createDetector(), risk = rule.createRisk({ stake: 1 });
     Array(10).fill(4).forEach((digit, i) => rule.evaluate(state, digit, risk, symbol, i + 1, false, true));
     const first = rule.statistics(risk, state).rows, original = JSON.stringify(first);
     expect(rule.statistics(risk, state).rows).toBe(first);
@@ -82,13 +89,13 @@ it('reuses immutable dashboard rows until the next tick and preserves earlier sn
     const second = rule.statistics(risk, state).rows;
     expect(second).not.toBe(first);
     expect(JSON.stringify(first)).toBe(original);
-    expect(second[7]).toMatchObject({ long: 10, short: 25, momentum: 15, eligible: true });
+    expect(second[7]).toMatchObject({ previous: 0, current: 10, momentum: 10, eligible: true });
     rule.reset(state);
     expect(rule.statistics(risk, state).rows).toEqual([]);
 });
 
 it('analyzes every tick in a busy burst without eagerly building progress statistics', () => {
-    const rule = make({ longWindow: 100, shortWindow: 20 });
+    const rule = make({ windowSize: 100 });
     const statistics = jest.spyOn(rule, 'statistics'), create = rule.createDetector;
     let detector;
     rule.createDetector = () => { detector = create(); return detector; };
@@ -106,19 +113,17 @@ it('analyzes every tick in a busy burst without eagerly building progress statis
     expect(events.filter(event => event.type === 'matrix_progress')).toHaveLength(1000);
     const snapshot = events[events.length - 1].statistics;
     expect(statistics).toHaveBeenCalledTimes(1);
-    expect(snapshot.rows.map(row => row.long)).toEqual(Array.from({ length: 10 }, (_, digit) => history.filter(value => value === digit).length));
-    expect(snapshot.rows.map(row => row.short)).toEqual(Array.from({ length: 10 }, (_, digit) => 5 * history.slice(-20).filter(value => value === digit).length));
+    expect(snapshot.rows.map(row => row.current)).toEqual(Array.from({ length: 10 }, (_, digit) => history.filter(value => value === digit).length));
     expect(detector.reason).toBe('Purchase or contract already active');
     runtime.stop('test complete');
 });
 
-it.each([{ longWindow: 0 }, { longWindow: 1001 }, { longWindow: 5, shortWindow: 6 }, { shortWindow: 0 },
-    { minimumMomentum: -1 }, { minimumMomentum: true }, { duration: 0 }])('rejects invalid settings %p', settings => {
+it.each([{ windowSize: 0 }, { windowSize: 1001 }, { windowSize: 1.5 }, { windowSize: true }, { windowSize: '' }, { duration: 0 }])('rejects invalid settings %p', settings => {
     expect(() => make(settings)).toThrow();
 });
 
 it.each([['lost', -1, 0, 1, 0], ['won', 0.5, 0.5, 0, 1.5]])('stops on the configured limit after %s', async (result, profit, takeProfit, stopLoss, sellPrice) => {
-    const rule = make({ longWindow: 10, shortWindow: 4 });
+    const rule = make({ windowSize: 10 });
     const runtime = createMirrorRuntime({ strategy: rule, settings: { stake: 1, takeProfit, stopLoss, martingale: 2 },
         buy: jest.fn().mockResolvedValue({ buy: { contract_id: 55, buy_price: 1 } }),
         refreshContract: () => new Promise(() => {}), journal: jest.fn() });
@@ -142,7 +147,7 @@ it.each([['OVER', 1, 8, 'DIGITOVER', '2'], ['UNDER', 8, 1, 'DIGITUNDER', '7']])(
             return {};
         }) };
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const strategy = make({ longWindow: 20, shortWindow: 4, tradeDirection: mode });
+    const strategy = make({ windowSize: 20, tradeDirection: mode });
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
         settings: { stake: 1, symbols: [symbol], martingale: 2 }, strategy, journal: jest.fn(), onStop: jest.fn() });
     try {
@@ -174,7 +179,7 @@ it('loads history, trades both directions, updates while busy and preserves wind
             return {};
         }) };
     const emit = data => listeners.forEach(fn => fn({ data }));
-    const strategy = make({ longWindow: 20, shortWindow: 4, duration: 3 });
+    const strategy = make({ windowSize: 20, duration: 3 });
     const create = strategy.createDetector; let detector;
     strategy.createDetector = () => { detector = create(); return detector; };
     const session = createMirrorBotSession({ getApi: () => api, getAccount: () => 'CR123', account: 'CR123', currency: 'USD',
@@ -185,12 +190,12 @@ it('loads history, trades both directions, updates while busy and preserves wind
         expect(api.send).toHaveBeenCalledWith({ ticks_history: symbol, end: '99', count: 20, style: 'ticks' });
         expect(buys()).toHaveLength(1);
         expect(buys()[0].parameters).toMatchObject({ underlying_symbol: symbol, barrier: '2', contract_type: 'DIGITOVER', duration: 3, amount: 2 });
-        const head = detector.head;
+        const head = detector.window.head;
         emit(tick(101, 7)); emit(tick(102, 7));
-        expect(detector.head).toBe((head + 2) % 20); expect(buys()).toHaveLength(1);
-        const snapshot = JSON.stringify({ digits: detector.digits, head: detector.head, longCounts: detector.longCounts, shortCounts: detector.shortCounts });
+        expect(detector.window.head).toBe((head + 2) % 20); expect(buys()).toHaveLength(1);
+        const snapshot = JSON.stringify({ digits: detector.window.digits, head: detector.window.head, counts: detector.window.counts });
         emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: 90, status: 'lost', profit: '-2', sell_price: '0' } });
-        expect(JSON.stringify({ digits: detector.digits, head: detector.head, longCounts: detector.longCounts, shortCounts: detector.shortCounts })).toBe(snapshot);
+        expect(JSON.stringify({ digits: detector.window.digits, head: detector.window.head, counts: detector.window.counts })).toBe(snapshot);
         expect(buys()).toHaveLength(1);
         emit(tick(103, 1));
         expect(buys()[1].parameters).toMatchObject({ barrier: '7', contract_type: 'DIGITUNDER', amount: 4 });

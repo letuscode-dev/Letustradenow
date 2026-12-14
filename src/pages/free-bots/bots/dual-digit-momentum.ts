@@ -1,8 +1,8 @@
 import { blockHelpers } from './blocks';
 
 const variables: [string, string][] = [
-    ['dual_momentum_stake', 'Initial stake'], ['dual_momentum_long', 'Long-term ticks'], ['dual_momentum_short', 'Short-term ticks'],
-    ['dual_momentum_min', 'Minimum momentum (percentage points)'], ['dual_momentum_duration', 'Duration in ticks'],
+    ['dual_momentum_stake', 'Initial stake'], ['dual_momentum_long', 'Historical window size'],
+    ['dual_momentum_duration', 'Duration in ticks'],
     ['dual_momentum_profit', 'Take profit (0 disables)'], ['dual_momentum_loss', 'Stop loss (0 disables)'],
     ['dual_momentum_multiplier', 'Martingale multiplier'], ['dual_momentum_enabled', 'Enable martingale'],
     ['dual_momentum_direction', 'Trade direction'],
@@ -20,8 +20,7 @@ export const DUAL_DIGIT_MOMENTUM_XML = `<xml xmlns="https://developers.google.co
       <next><block type="trade_definition_restartonerror" deletable="false" movable="false"><field name="RESTARTONERROR">FALSE</field></block></next>
       </block></next></block></next></block></next></block></next></block></statement>
     <statement name="INITIALIZATION">${chain([
-        n => set('dual_momentum_stake', num(1), n), n => set('dual_momentum_long', num(100), n), n => set('dual_momentum_short', num(20), n),
-        n => set('dual_momentum_min', num(0), n), n => set('dual_momentum_duration', num(1), n),
+        n => set('dual_momentum_stake', num(1), n), n => set('dual_momentum_long', num(100), n), n => set('dual_momentum_duration', num(1), n),
         n => set('dual_momentum_profit', num(0), n), n => set('dual_momentum_loss', num(0), n),
         n => set('dual_momentum_multiplier', num(2), n), n => set('dual_momentum_enabled', '<block type="logic_boolean"><field name="BOOL">TRUE</field></block>', n),
         n => set('dual_momentum_direction', '<block type="dual_digit_momentum_direction"><field name="DIRECTION">BOTH</field></block>', n),
@@ -32,8 +31,8 @@ export const DUAL_DIGIT_MOMENTUM_XML = `<xml xmlns="https://developers.google.co
     </block></statement>
   </block>
   <block type="before_purchase" id="dual_momentum_before" deletable="false" x="0" y="700"><statement name="BEFOREPURCHASE_STACK"><block type="dual_digit_momentum_run">
-    <value name="STAKE">${v('dual_momentum_stake')}</value><value name="LONG">${v('dual_momentum_long')}</value><value name="SHORT">${v('dual_momentum_short')}</value>
-    <value name="MINIMUM">${v('dual_momentum_min')}</value><value name="TAKE_PROFIT">${v('dual_momentum_profit')}</value><value name="STOP_LOSS">${v('dual_momentum_loss')}</value>
+    <value name="STAKE">${v('dual_momentum_stake')}</value><value name="LONG">${v('dual_momentum_long')}</value>
+    <value name="TAKE_PROFIT">${v('dual_momentum_profit')}</value><value name="STOP_LOSS">${v('dual_momentum_loss')}</value>
     <value name="MARTINGALE">${v('dual_momentum_multiplier')}</value><value name="MARTINGALE_ENABLED">${v('dual_momentum_enabled')}</value>
     <value name="DIRECTION">${v('dual_momentum_direction')}</value>
   </block></statement></block><block type="after_purchase" id="dual_momentum_after" x="900" y="60"></block>

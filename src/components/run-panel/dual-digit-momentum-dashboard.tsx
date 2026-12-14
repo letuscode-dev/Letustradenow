@@ -15,9 +15,9 @@ const DualDigitMomentumDashboard = () => {
         <p>Trading: {stats.tradeDirection === 'OVER' ? 'Over 2 only' : stats.tradeDirection === 'UNDER' ? 'Under 7 only' : 'Both Over 2 and Under 7'}</p>
         <p>Trade barriers are selected automatically: Over 2 or Under 7.</p>
         <div className='adaptive-reset-dashboard__table'><table>
-            <thead><tr><th>Digit</th><th>Long-term frequency</th><th>Short-term frequency</th><th>Momentum</th><th>Entry eligibility</th></tr></thead>
+            <thead><tr><th>Digit</th><th>Previous frequency</th><th>Current frequency</th><th>Momentum</th><th>Entry eligibility</th></tr></thead>
             <tbody>{stats.rows?.map((row: any) => <tr key={row.digit}><th scope='row'>{row.digit}</th>
-                <td>{row.long.toFixed(2)}%</td><td>{row.short.toFixed(2)}%</td><td>{row.momentum.toFixed(2)} pp</td>
+                <td>{row.previous == null ? '—' : `${row.previous.toFixed(2)}%`}</td><td>{row.current.toFixed(2)}%</td><td>{row.momentum == null ? '—' : `${row.momentum.toFixed(2)} pp`}</td>
                 <td>{row.eligible ? `Eligible: ${row.direction}` : 'Not eligible'}</td></tr>)}</tbody>
         </table></div>
         <p>Stake: {stats.stake} {stats.currency} · Profit/loss: {stats.profit} {stats.currency}</p>

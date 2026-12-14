@@ -7,13 +7,16 @@ it('publishes Dual Digit Momentum with both directions and configurable defaults
     expect(doc.querySelector('parsererror')).toBeNull();
     expect(doc.querySelector('field[name="TRADETYPE_LIST"]')?.textContent).toBe('overunder');
     expect(doc.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('both');
-    for (const [id, value] of [['dual_momentum_long', '100'], ['dual_momentum_short', '20'], ['dual_momentum_min', '0'],
+    for (const [id, value] of [['dual_momentum_long', '100'],
         ['dual_momentum_duration', '1'], ['dual_momentum_multiplier', '2'], ['dual_momentum_profit', '0'], ['dual_momentum_loss', '0']]) {
         expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
     }
     expect(doc.querySelector('block[type="dual_digit_momentum_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('dual_momentum_enabled');
     expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="dual_digit_momentum_direction"] field[name="DIRECTION"]')?.textContent).toBe('BOTH');
     expect(doc.querySelector('block[type="dual_digit_momentum_run"] value[name="DIRECTION"] field')?.getAttribute('id')).toBe('dual_momentum_direction');
+    expect(doc.querySelector('variable[id="dual_momentum_long"]')?.textContent).toBe('Historical window size');
+    expect(doc.querySelector('variable[id="dual_momentum_short"]')).toBeNull();
+    expect(doc.querySelector('variable[id="dual_momentum_min"]')).toBeNull();
 });
 
 it('publishes Dominant Digit Anchor Momentum with configurable requested defaults', () => {
