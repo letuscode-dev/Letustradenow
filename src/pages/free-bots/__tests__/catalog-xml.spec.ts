@@ -10,9 +10,12 @@ it('publishes the Adaptive Streak hedge with both one-tick digit contracts and m
     expect(doc.querySelector('field[name="DURATIONTYPE_LIST"]')?.textContent).toBe('t');
     expect(doc.querySelector('value[name="DURATION"] field[name="NUM"]')?.textContent).toBe('1');
     for (const [id, value] of [['streak_hedge_stake', '1'], ['streak_hedge_allocation', '70'], ['streak_hedge_length', '4'],
-        ['streak_hedge_samples', '100'], ['streak_hedge_profit', '0'], ['streak_hedge_loss', '0'], ['streak_hedge_loss_limit', '0'], ['streak_hedge_multiplier', '2']]) {
+        ['streak_hedge_profit', '0'], ['streak_hedge_loss', '0'], ['streak_hedge_loss_limit', '0'], ['streak_hedge_multiplier', '2']]) {
         expect(doc.querySelector(`statement[name="INITIALIZATION"] field[id="${id}"]`)?.parentElement?.querySelector('value[name="VALUE"] field[name="NUM"]')?.textContent).toBe(value);
     }
+    expect(doc.querySelector('variable[id="streak_hedge_samples"]')).toBeNull();
+    expect(doc.querySelector('block[type="adaptive_streak_hedge_run"] field[name="STRATEGY_MODE"]')?.textContent).toBe('automatic');
+    expect(doc.querySelector('block[type="adaptive_streak_hedge_run"] field[name="INITIAL_STRATEGY"]')?.textContent).toBe('continuation');
     expect(doc.querySelector('block[type="adaptive_streak_hedge_run"] value[name="MARTINGALE_ENABLED"] field')?.getAttribute('id')).toBe('streak_hedge_enabled');
     expect(doc.querySelector('statement[name="INITIALIZATION"] block[type="logic_boolean"] field[name="BOOL"]')?.textContent).toBe('FALSE');
 });

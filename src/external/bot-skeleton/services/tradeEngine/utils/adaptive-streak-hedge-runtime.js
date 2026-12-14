@@ -7,9 +7,9 @@ const UPPER_ZONE = 'upper';
 const DANGER_ZONE = 'danger';
 const REVERSAL = 'reversal';
 const CONTINUATION = 'continuation';
+const AUTOMATIC = 'automatic';
 const ZONES = [LOWER_ZONE, UPPER_ZONE];
 const STRATEGIES = [REVERSAL, CONTINUATION];
-const CONFIDENCE_Z = 1.96;
 
 const finite = value => Number.isFinite(Number(value));
 const amount = value => finite(value) ? Number(value) : null;
@@ -25,53 +25,32 @@ const hedgeLegsFor = ({ zone, strategy, totalStake, hedgeAllocation }) => {
 };
 
 const newRecord = () => ({
-    signals: 0, wins: 0, losses: 0, netProfit: 0, sumSquares: 0,
-    outcomes: { lower: 0, upper: 0, danger: 0 }, consecutiveLosses: 0, maxConsecutiveLosses: 0,
+    actualHedges: 0, wins: 0, losses: 0, draws: 0, netProfit: 0, totalPayout: 0, totalStake: 0,
+    peakProfit: 0, maxDrawdown: 0, consecutiveLosses: 0, maxConsecutiveLosses: 0,
 });
 
-const virtualProfit = (zone, strategy, outcome, config) => {
-    const legs = hedgeLegsFor({ zone, strategy, totalStake: config.totalStake, hedgeAllocation: config.hedgeAllocation });
-    const under = legs.find(leg => leg.side === 'under').stake;
-    const over = legs.find(leg => leg.side === 'over').stake;
-    // Virtual P/L deliberately uses one unit of net return per winning unit of
-    // stake. Actual entry is separately repriced with current Deriv proposals.
-    if (outcome === LOWER_ZONE) return round(under - over);
-    if (outcome === UPPER_ZONE) return round(over - under);
-    return round(-(under + over));
-};
-
-export const summarizeAdaptiveStreakRecord = record => {
-    const n = record.signals;
-    const expectedValue = n ? record.netProfit / n : null;
-    const variance = n > 1 ? Math.max(0, (record.sumSquares - (record.netProfit ** 2) / n) / (n - 1)) : null;
-    const standardError = variance == null ? null : Math.sqrt(variance / n);
-    const lowerConfidenceEV = standardError == null ? null : expectedValue - CONFIDENCE_Z * standardError;
+export const summarizeActualStreakRecord = record => {
+    const n = record.actualHedges;
     return {
-        signals: n, wins: record.wins, losses: record.losses, winRate: n ? record.wins / n : null,
-        netProfit: round(record.netProfit), expectedValue: expectedValue == null ? null : round(expectedValue),
-        lowerConfidenceEV: lowerConfidenceEV == null ? null : round(lowerConfidenceEV),
+        actualHedges: n, wins: record.wins, losses: record.losses, draws: record.draws, winRate: n ? record.wins / n : null,
+        netProfit: round(record.netProfit), totalPayout: round(record.totalPayout), totalStake: round(record.totalStake),
+        maxDrawdown: round(record.maxDrawdown),
         consecutiveLosses: record.consecutiveLosses, maxConsecutiveLosses: record.maxConsecutiveLosses,
-        outcomes: { ...record.outcomes },
     };
 };
 
-export const selectAdaptiveStreakStrategy = (records, zone, minimumSignals) => {
-    const candidates = STRATEGIES.map(strategy => ({ strategy, stats: summarizeAdaptiveStreakRecord(records[zone][strategy]) }))
-        .filter(({ stats }) => stats.signals >= minimumSignals && stats.lowerConfidenceEV !== null && stats.lowerConfidenceEV > 0);
-    candidates.sort((a, b) => b.stats.lowerConfidenceEV - a.stats.lowerConfidenceEV || b.stats.expectedValue - a.stats.expectedValue ||
-        b.stats.winRate - a.stats.winRate || a.strategy.localeCompare(b.strategy));
-    return candidates[0] || null;
-};
-
-const liveExpectedValue = (record, quotes) => {
-    const under = quotes?.under, over = quotes?.over;
-    if (![under?.price, under?.payout, over?.price, over?.payout].every(finite) || record.signals < 1) return null;
-    const cost = Number(under.price) + Number(over.price);
-    if (cost <= 0) return null;
-    const lower = record.outcomes.lower / record.signals;
-    const upper = record.outcomes.upper / record.signals;
-    const danger = record.outcomes.danger / record.signals;
-    return round(lower * (Number(under.payout) - cost) + upper * (Number(over.payout) - cost) - danger * cost);
+/** Selects from completed paired hedges only; a zero-trade strategy has no score. */
+export const selectActualStreakStrategy = (records, zone, { strategyMode, initialStrategy }) => {
+    if (strategyMode !== AUTOMATIC) return { strategy: strategyMode, reason: 'Configured strategy selection' };
+    const candidates = STRATEGIES.map(strategy => ({ strategy, stats: summarizeActualStreakRecord(records[zone][strategy]) }));
+    const completed = candidates.filter(({ stats }) => stats.actualHedges > 0);
+    if (!completed.length) return { strategy: initialStrategy, reason: 'Configured initial strategy; no completed actual hedge history' };
+    const untested = candidates.find(({ stats }) => stats.actualHedges === 0);
+    if (untested) return { strategy: untested.strategy, reason: 'Automatic mode is collecting its first completed actual hedge for this strategy' };
+    completed.sort((a, b) => b.stats.netProfit - a.stats.netProfit || b.stats.totalPayout - a.stats.totalPayout ||
+        a.stats.maxDrawdown - b.stats.maxDrawdown || b.stats.winRate - a.stats.winRate || a.strategy.localeCompare(b.strategy));
+    if (completed[0].stats.netProfit <= 0) return null;
+    return { strategy: completed[0].strategy, reason: 'Automatic mode selected the strongest completed actual-hedge record' };
 };
 
 const matchedExpiry = confirmed => {
@@ -91,8 +70,8 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
     const records = Object.fromEntries(ZONES.map(zone => [zone, Object.fromEntries(STRATEGIES.map(kind => [kind, newRecord()]))]));
     const state = {
         lastEpoch: null, tickSequence: 0, currentZone: null, streakLength: 0, streakId: 0, firedStreakId: null,
-        pendingVirtual: [], recentDigits: [], active: null, pairId: 0, pending: 0, paused: false, enabled: true,
-        reason: 'Collecting live streak observations', selectedStrategy: null, lastExpectedValue: null, lastQuotes: null,
+        recentDigits: [], active: null, pairId: 0, pending: 0, paused: false, enabled: true,
+        reason: 'Monitoring live digits for a qualifying zone streak', selectedStrategy: null,
     };
     const risk = {
         totalProfit: 0, totalTrades: 0, wins: 0, losses: 0, consecutiveWins: 0, consecutiveLosses: 0,
@@ -106,16 +85,17 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
             ? hedgeLegsFor({ zone: state.currentZone, strategy: state.selectedStrategy, totalStake: risk.nextStake, hedgeAllocation: config.hedgeAllocation }) : null;
         return {
             recentDigits: [...state.recentDigits], currentZone: state.currentZone, streakLength: state.streakLength,
-            streakTarget: config.streakLength, activeStrategy: state.selectedStrategy,
+            streakTarget: config.streakLength, activeStrategy: state.selectedStrategy, strategyMode: config.strategyMode,
+            initialStrategy: config.initialStrategy,
             allocation: { totalStake: risk.nextStake, primaryPercent: config.hedgeAllocation, secondaryPercent: round(100 - config.hedgeAllocation),
-                underStake: state.active?.underStake ?? state.lastQuotes?.under?.price ?? planned?.find(leg => leg.side === 'under')?.stake ?? null,
-                overStake: state.active?.overStake ?? state.lastQuotes?.over?.price ?? planned?.find(leg => leg.side === 'over')?.stake ?? null },
-            strategies: Object.fromEntries(ZONES.map(zone => [zone, Object.fromEntries(STRATEGIES.map(kind => [kind, summarizeAdaptiveStreakRecord(records[zone][kind])]))])),
-            totalProfit: risk.totalProfit, expectedValue: state.lastExpectedValue, consecutiveWins: risk.consecutiveWins,
+                underStake: state.active?.underStake ?? planned?.find(leg => leg.side === 'under')?.stake ?? null,
+                overStake: state.active?.overStake ?? planned?.find(leg => leg.side === 'over')?.stake ?? null },
+            strategies: Object.fromEntries(ZONES.map(zone => [zone, Object.fromEntries(STRATEGIES.map(kind => [kind, summarizeActualStreakRecord(records[zone][kind])]))])),
+            totalProfit: risk.totalProfit, consecutiveWins: risk.consecutiveWins,
             consecutiveLosses: risk.consecutiveLosses, totalTrades: risk.totalTrades, maxDrawdown: risk.maxDrawdown,
             activeHedge: state.active ? { id: state.active.id, status: state.active.status, strategy: state.active.signal.strategy,
                 zone: state.active.signal.zone, expiryVerified: state.active.expiryVerified } : null,
-            quotes: state.lastQuotes, reason: state.reason,
+            reason: state.reason,
         };
     };
     const emit = event => {
@@ -129,25 +109,18 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
         emit({ type: 'stop', reason });
         onStop(reason);
     };
-    const registerVirtualOutcome = (virtual, outcome) => {
-        const record = records[virtual.zone][virtual.strategy];
-        const profit = virtualProfit(virtual.zone, virtual.strategy, outcome, config);
-        record.signals += 1;
+    const recordActualHedge = (hedge, profit) => {
+        const record = records[hedge.signal.zone][hedge.signal.strategy];
+        const legs = [...hedge.legs.values()];
+        record.actualHedges += 1;
         record.netProfit = round(record.netProfit + profit);
-        record.sumSquares += profit ** 2;
-        record.outcomes[outcome] += 1;
+        record.totalPayout = round(record.totalPayout + legs.reduce((total, leg) => total + Number(leg.outcome.payout), 0));
+        record.totalStake = round(record.totalStake + legs.reduce((total, leg) => total + Number(leg.outcome.stake), 0));
+        record.peakProfit = Math.max(record.peakProfit, record.netProfit);
+        record.maxDrawdown = Math.max(record.maxDrawdown, round(record.peakProfit - record.netProfit));
         if (profit > 0) { record.wins += 1; record.consecutiveLosses = 0; }
-        else { record.losses += 1; record.consecutiveLosses += 1; record.maxConsecutiveLosses = Math.max(record.maxConsecutiveLosses, record.consecutiveLosses); }
-    };
-    const resolveVirtualSignals = outcome => {
-        const due = state.pendingVirtual.filter(item => item.targetSequence <= state.tickSequence);
-        state.pendingVirtual = state.pendingVirtual.filter(item => item.targetSequence > state.tickSequence);
-        due.forEach(item => registerVirtualOutcome(item, outcome));
-        return due.length;
-    };
-    const queueVirtualSignals = zone => {
-        STRATEGIES.forEach(strategyName => state.pendingVirtual.push({ zone, strategy: strategyName, streakId: state.streakId,
-            targetSequence: state.tickSequence + 1 }));
+        else if (profit < 0) { record.losses += 1; record.consecutiveLosses += 1; record.maxConsecutiveLosses = Math.max(record.maxConsecutiveLosses, record.consecutiveLosses); }
+        else { record.draws += 1; record.consecutiveLosses = 0; }
     };
     const addSignal = signal => { signals.push(signal); if (signals.length > 1000) signals.shift(); };
     const settle = (contract, beforeDisplay = () => {}) => {
@@ -185,6 +158,10 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
         else { risk.consecutiveWins = 0; risk.consecutiveLosses = 0; }
         if (config.martingaleEnabled) risk.nextStake = profit > 0 ? config.totalStake : round(risk.nextStake * config.martingaleMultiplier);
         else risk.nextStake = config.totalStake;
+        // Partial/mismatched orders affect account P/L and stop the bot, but
+        // never fabricate a strategy result: only completed paired hedges are
+        // eligible to influence Automatic selection.
+        if (!hedge.safetyReason && hedge.legs.size === 2 && hedge.expiryVerified) recordActualHedge(hedge, profit);
         state.active = null;
         const result = profit > 0 ? 'won' : profit < 0 ? 'lost' : 'draw';
         let stopReason = hedge.safetyReason || null;
@@ -207,29 +184,19 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
             }
         });
     };
-    const submit = ({ zone, strategyName, selected }) => {
+    const submit = ({ zone, strategyName, selectionReason }) => {
         const legs = hedgeLegsFor({ zone, strategy: strategyName, totalStake: risk.nextStake, hedgeAllocation: config.hedgeAllocation });
         const pairId = ++state.pairId;
         const signal = { pairId, zone, strategy: strategyName, streakId: state.streakId, sequence: state.tickSequence,
             timestamp: state.lastEpoch, symbol: config.symbol, legs, status: 'submitted', underStake: legs.find(leg => leg.side === 'under').stake,
-            overStake: legs.find(leg => leg.side === 'over').stake, selectedStats: selected.stats,
+            overStake: legs.find(leg => leg.side === 'over').stake,
             isFresh: () => state.enabled && !state.paused && state.tickSequence === signal.sequence && !state.active,
-            validateQuotes: quotes => {
-                const expectedValue = liveExpectedValue(records[zone][strategyName], quotes);
-                state.lastExpectedValue = expectedValue;
-                state.lastQuotes = quotes;
-                if (expectedValue == null || expectedValue <= 0) {
-                    state.reason = 'Current proposal payouts remove the estimated advantage';
-                    return { approved: false, reason: state.reason };
-                }
-                return { approved: true };
-            },
         };
         addSignal(signal);
         state.pending += 1;
         state.selectedStrategy = strategyName;
-        state.reason = 'Obtaining live Under 4 and Over 5 proposals';
-        emit({ type: 'signal', ...signal });
+        state.reason = selectionReason || 'Obtaining live Under 4 and Over 5 proposals';
+        emit({ type: 'signal', ...signal, reason: state.reason });
         Promise.resolve(buyPair({ signal, legs })).then(result => {
             state.pending -= 1;
             const purchases = result?.purchases || [];
@@ -288,7 +255,6 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
         const zone = digitZone(digit);
         state.recentDigits.push(digit);
         if (state.recentDigits.length > 30) state.recentDigits.shift();
-        resolveVirtualSignals(zone);
         if (zone === DANGER_ZONE) {
             state.currentZone = DANGER_ZONE;
             state.streakLength = 0;
@@ -309,35 +275,30 @@ export const createAdaptiveStreakHedgeRuntime = ({ buyPair, refreshContract, jou
             return;
         }
         state.firedStreakId = state.streakId;
-        // Both strategies receive the same pre-outcome signal. The next tick
-        // resolves it; the current tick is never used as its own result.
-        queueVirtualSignals(zone);
-        const selected = selectAdaptiveStreakStrategy(records, zone, config.minimumVirtualSignals);
+        const selected = selectActualStreakStrategy(records, zone, config);
         if (!selected) {
             state.selectedStrategy = null;
-            state.reason = `Virtual evidence for ${zone}-zone streaks is not yet statistically positive`;
-            emit({ type: 'virtual_signal', zone, streakId: state.streakId, reason: state.reason });
+            stop('No positive completed actual-hedge advantage remains in Automatic mode');
             return;
         }
+        state.selectedStrategy = selected.strategy;
         if (!executable || state.paused || state.pending || state.active) {
-            state.selectedStrategy = selected.strategy;
-            state.reason = !executable ? 'Historical or stale tick: virtual signal only' : 'A hedge purchase or settlement is already active';
-            emit({ type: 'virtual_signal', zone, streakId: state.streakId, reason: state.reason });
+            state.reason = !executable ? 'Historical or stale tick: no contract was opened' : 'A hedge purchase or settlement is already active';
+            emitProgress();
             return;
         }
-        submit({ zone, strategyName: selected.strategy, selected });
+        submit({ zone, strategyName: selected.strategy, selectionReason: selected.reason });
     };
     const resetWindow = () => {
         state.currentZone = null;
         state.streakLength = 0;
         state.firedStreakId = null;
-        state.pendingVirtual = [];
-        state.reason = 'Feed reset; streak and unresolved virtual signals cleared';
+        state.reason = 'Feed reset; streak restarted';
         emitProgress();
     };
     return {
         tick, settle, stop, pauseExecution: () => { state.paused = true; }, resumeExecution: () => { state.paused = false; },
         resetWindow, clearPendingTick: resetWindow, tracker, risk, signals, staleBufferedAnalysisOnly: true,
-        isEnabled: () => state.enabled, pendingBuys: () => state.pending, queuedSignals: () => 0,
+        isEnabled: () => state.enabled, isExecutionPaused: () => state.paused, pendingBuys: () => state.pending, queuedSignals: () => 0,
     };
 };

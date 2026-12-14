@@ -19,18 +19,19 @@ const AdaptiveStreakHedgeDashboard = () => {
         <h3>Adaptive Streak Reversal and Continuation Hedge</h3>
         <p>Live digits: <strong>{stats.recentDigits?.length ? stats.recentDigits.join(' ') : 'waiting'}</strong></p>
         <p>Current zone: <strong>{label(stats.currentZone)}</strong> · Streak: <strong>{stats.streakLength || 0}/{stats.streakTarget || 4}</strong> · Active strategy: <strong>{label(stats.activeStrategy)}</strong></p>
+        <p>Selection: {label(stats.strategyMode)} · Automatic starting strategy: {label(stats.initialStrategy)}</p>
         <p>Under 4: {amount(stats.allocation?.underStake)} {stats.currency} · Over 5: {amount(stats.allocation?.overStake)} {stats.currency} · Allocation: {stats.allocation?.primaryPercent ?? 70}:{stats.allocation?.secondaryPercent ?? 30}</p>
         <div className='adaptive-reset-dashboard__table'><table>
-            <thead><tr><th>Streak zone</th><th>Strategy</th><th>Virtual signals</th><th>Win rate</th><th>Virtual net P/L</th><th>Expected value</th><th>95% lower EV</th><th>Loss streak</th></tr></thead>
+            <thead><tr><th>Streak zone</th><th>Strategy</th><th>Actual hedges</th><th>Win rate</th><th>Actual payout</th><th>Actual net P/L</th><th>Drawdown</th><th>Loss streak</th></tr></thead>
             <tbody>{rows.map(row => <tr key={`${row.zone}-${row.strategy}`}>
-                <th scope='row'>{label(row.zone)}</th><td>{label(row.strategy)}</td><td>{row.signals ?? 0}</td><td>{percent(row.winRate)}</td>
-                <td>{amount(row.netProfit)}</td><td>{amount(row.expectedValue)}</td><td>{amount(row.lowerConfidenceEV)}</td><td>{row.consecutiveLosses ?? 0}</td>
+                <th scope='row'>{label(row.zone)}</th><td>{label(row.strategy)}</td><td>{row.actualHedges ?? 0}</td><td>{percent(row.winRate)}</td>
+                <td>{amount(row.totalPayout)}</td><td>{amount(row.netProfit)}</td><td>{amount(row.maxDrawdown)}</td><td>{row.consecutiveLosses ?? 0}</td>
             </tr>)}</tbody>
         </table></div>
-        <p>Hedge P/L: {amount(stats.totalProfit)} {stats.currency} · Current quoted EV: {amount(stats.expectedValue)} {stats.currency} · Trades: {stats.totalTrades ?? 0} · Max drawdown: {amount(stats.maxDrawdown)} {stats.currency}</p>
+        <p>Hedge P/L: {amount(stats.totalProfit)} {stats.currency} · Settled actual trades: {stats.totalTrades ?? 0} · Max drawdown: {amount(stats.maxDrawdown)} {stats.currency}</p>
         <p>Consecutive wins/losses: {stats.consecutiveWins ?? 0}/{stats.consecutiveLosses ?? 0} · Hedge: {stats.activeHedge ? `#${stats.activeHedge.id} ${stats.activeHedge.status}` : 'none'}</p>
         <p>Reason: {stats.reason || 'waiting'}</p>
-        <p className='adaptive-reset-dashboard__note'>Virtual outcomes are resolved only on the next tick. Their normalized P/L validates direction; live EV is repriced from the current Under 4 and Over 5 proposals before either leg is bought.</p>
+        <p className='adaptive-reset-dashboard__note'>Strategy records contain completed actual paired hedges only. Automatic mode stops if both completed records lose their positive advantage; the bot never uses virtual, paper, or simulated trades.</p>
     </section>;
 };
 

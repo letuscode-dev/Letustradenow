@@ -750,7 +750,7 @@ const getBotInterface = tradeEngine => {
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
                 strategy, label: 'Adaptive Conditional Digit Avoidance', seedHistory: false });
         },
-        runAdaptiveStreakHedge: async (totalStake, hedgeAllocation = 70, streakLength = 4, minimumVirtualSignals = 100,
+        runAdaptiveStreakHedge: async (totalStake, hedgeAllocation = 70, streakLength = 4, strategyMode = 'automatic', initialStrategy = 'continuation',
             takeProfit = 0, stopLoss = 0, consecutiveLossLimit = 0, martingaleMultiplier = 2, martingaleEnabled = false) => {
             const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
             if (types != null && (!Array.isArray(types) || types.length !== 2 || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER') ||
@@ -763,7 +763,7 @@ const getBotInterface = tradeEngine => {
             if (typeof martingaleEnabled !== 'boolean') throw new Error('Enable martingale must be true or false.');
             const symbol = options.symbol?.trim();
             const strategy = createAdaptiveStreakHedgeStrategy({ symbol, totalStake: options.amount ?? totalStake, hedgeAllocation,
-                streakLength, minimumVirtualSignals, takeProfit, stopLoss, consecutiveLossLimit, martingaleMultiplier, martingaleEnabled });
+                streakLength, strategyMode, initialStrategy, takeProfit, stopLoss, consecutiveLossLimit, martingaleMultiplier, martingaleEnabled });
             const api = api_base.api, account = api_base.account_info?.loginid || api_base.account_id, currency = api_base.account_info?.currency;
             if (!api || !account || !currency) throw new Error('Adaptive Streak Hedge requires an authenticated account.');
             const connection = api.connection;

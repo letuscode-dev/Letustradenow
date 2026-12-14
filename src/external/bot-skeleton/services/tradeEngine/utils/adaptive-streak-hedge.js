@@ -6,6 +6,7 @@ export const UPPER_ZONE = 'upper';
 export const DANGER_ZONE = 'danger';
 export const REVERSAL = 'reversal';
 export const CONTINUATION = 'continuation';
+export const AUTOMATIC = 'automatic';
 
 const requiredNumber = (value, label, min, max, integer = false) => {
     if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) throw new Error(`${label} is required.`);
@@ -19,6 +20,14 @@ const requiredFlag = (value, label) => {
     return value;
 };
 
+const strategyChoice = (value, label, choices) => {
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is invalid.`);
+    const raw = value.trim().toLowerCase();
+    const normalized = raw === 'auto' ? AUTOMATIC : raw;
+    if (!choices.includes(normalized)) throw new Error(`${label} is invalid.`);
+    return normalized;
+};
+
 const roundStake = value => Math.round((value + Number.EPSILON) * 100) / 100;
 
 export const digitZone = digit => {
@@ -29,14 +38,11 @@ export const digitZone = digit => {
 };
 
 export const normalizeAdaptiveStreakHedgeSettings = ({ totalStake = 1, hedgeAllocation = 70, streakLength = 4,
-    minimumVirtualSignals = 100, takeProfit = 0, stopLoss = 0, consecutiveLossLimit = 0,
+    strategyMode = AUTOMATIC, initialStrategy = CONTINUATION, takeProfit = 0, stopLoss = 0, consecutiveLossLimit = 0,
     martingaleMultiplier = 2, martingaleEnabled = false } = {}) => {
     const stake = requiredNumber(totalStake, 'Total stake', 0.01, 1000000);
     const allocation = requiredNumber(hedgeAllocation, 'Primary hedge allocation', 50, 99.99);
     const length = requiredNumber(streakLength, 'Streak length', 2, 100, true);
-    // One hundred observations is a hard floor: lowering it would make the
-    // confidence test look more certain than its data supports.
-    const minimumSignals = requiredNumber(minimumVirtualSignals, 'Minimum virtual signals', 100, 100000, true);
     const profit = requiredNumber(takeProfit, 'Take profit', 0, 1000000000);
     const loss = requiredNumber(stopLoss, 'Stop loss', 0, 1000000000);
     const lossLimit = requiredNumber(consecutiveLossLimit, 'Consecutive loss limit', 0, 1000000, true);
@@ -45,7 +51,8 @@ export const normalizeAdaptiveStreakHedgeSettings = ({ totalStake = 1, hedgeAllo
         totalStake: stake,
         hedgeAllocation: allocation,
         streakLength: length,
-        minimumVirtualSignals: minimumSignals,
+        strategyMode: strategyChoice(strategyMode, 'Strategy selection', [AUTOMATIC, REVERSAL, CONTINUATION]),
+        initialStrategy: strategyChoice(initialStrategy, 'Initial strategy', [REVERSAL, CONTINUATION]),
         takeProfit: profit,
         stopLoss: loss,
         consecutiveLossLimit: lossLimit,
@@ -107,7 +114,6 @@ export const createAdaptiveStreakHedgeStrategy = options => {
         deferProgressStatistics: true,
         tickInterval: current => /^1HZ\d+V$/.test(current) ? 1 : /^R_\d+$/.test(current) ? 2 : null,
         formatJournal: (event, currency) => {
-            if (event.type === 'virtual_signal') return { message: `Adaptive Streak Hedge | virtual ${event.zone} streak #${event.streakId} recorded${status(event)}`, className: 'journal__text' };
             if (event.type === 'signal') return { message: `Adaptive Streak Hedge | ${event.strategy} selected after ${event.zone} streak #${event.streakId} | Under 4 ${event.underStake} + Over 5 ${event.overStake} ${currency}${status(event)}`, className: 'journal__text' };
             if (event.type === 'purchase') return { message: `Adaptive Streak Hedge | paired hedge #${event.pairId} bought | Under 4 ID ${event.underId}, Over 5 ID ${event.overId}${status(event)}`, className: 'journal__text--success' };
             if (event.type === 'settlement') return { message: `Adaptive Streak Hedge | hedge #${event.pairId} ${event.result.toUpperCase()} | Net ${event.profit} ${currency} | Session ${event.totalProfit} ${currency}${status(event)}`, className: event.profit > 0 ? 'journal__text--success' : event.profit < 0 ? 'journal__text--error' : 'journal__text' };

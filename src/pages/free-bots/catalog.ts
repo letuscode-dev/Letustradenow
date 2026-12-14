@@ -18,8 +18,8 @@ import type { FreeBot } from './types';
 export const FREE_BOTS: FreeBot[] = [{
     id: 'adaptive-streak-reversal-continuation-hedge',
     title: 'Adaptive Streak Reversal and Continuation Hedge Bot',
-    description: 'After four lower- or upper-zone digits, tracks reversal and continuation Under 4 / Over 5 hedges in parallel. A paired one-tick hedge is only bought after at least 100 virtual signals establish a positive 95% confidence-bound EV and fresh quotes still support it.',
-    tags: ['Under 4 + Over 5 hedge', 'Virtual strategy validation', 'One-tick paired execution'],
+    description: 'Immediately buys a paired one-tick Under 4 / Over 5 hedge after a lower- or upper-zone streak. Choose Reversal, Continuation, or Automatic; Automatic learns only from completed actual paired hedges.',
+    tags: ['Under 4 + Over 5 hedge', 'Actual-trade strategy selection', 'One-tick paired execution'],
     xml: ADAPTIVE_STREAK_HEDGE_XML,
 }, {
     id: 'adaptive-conditional-digit-avoidance',
