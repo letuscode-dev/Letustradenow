@@ -1,0 +1,1073 @@
+{
+  "source": "wss://api.derivws.com/trading/v1/options/ws/public",
+  "symbol": "1HZ75V",
+  "fetched_at_utc": "2026-12-09T08:31:55.915Z",
+  "pip_size": 2,
+  "total_ticks": 50000,
+  "first_epoch": 1796755112,
+  "last_epoch": 1796805111,
+  "data_sha256": "f53e490e2cbe6d981db69753278bf485b5047b79e500bbc04848e5fb46b1664a",
+  "proposals": [
+    {
+      "barrier": "0",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "1",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "2",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "3",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "4",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "5",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "6",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "7",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "8",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    },
+    {
+      "barrier": "9",
+      "ask_price": 1,
+      "payout": 1.09,
+      "spot_time": 1796805111
+    }
+  ],
+  "payoutCents": 109,
+  "stakeCents": 100,
+  "warmupTicks": 1000,
+  "assumptions": "One tick settlement, zero latency, settlement processed before new signal, no trading constraints; baseline uses matched signal opportunities.",
+  "results": [
+    {
+      "windowSize": 100,
+      "strategy": {
+        "trades": 48999,
+        "wins": 44137,
+        "losses": 4862,
+        "currentWin": 4,
+        "currentLoss": 0,
+        "maxWin": 73,
+        "maxLoss": 5,
+        "equity": -88967,
+        "peak": 54,
+        "maxDrawdown": 89057,
+        "grossProfit": 397233,
+        "grossLoss": 486200,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4356
+          },
+          {
+            "trades": 4956,
+            "wins": 4445
+          },
+          {
+            "trades": 4873,
+            "wins": 4368
+          },
+          {
+            "trades": 4936,
+            "wins": 4449
+          },
+          {
+            "trades": 4882,
+            "wins": 4413
+          },
+          {
+            "trades": 4899,
+            "wins": 4453
+          },
+          {
+            "trades": 4860,
+            "wins": 4376
+          },
+          {
+            "trades": 4971,
+            "wins": 4472
+          },
+          {
+            "trades": 4749,
+            "wins": 4267
+          },
+          {
+            "trades": 5033,
+            "wins": 4538
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4842,
+            "wins": 4382
+          },
+          {
+            "trades": 4899,
+            "wins": 4420
+          },
+          {
+            "trades": 4818,
+            "wins": 4323
+          },
+          {
+            "trades": 4873,
+            "wins": 4403
+          },
+          {
+            "trades": 4856,
+            "wins": 4391
+          },
+          {
+            "trades": 4825,
+            "wins": 4365
+          },
+          {
+            "trades": 4965,
+            "wins": 4435
+          },
+          {
+            "trades": 5020,
+            "wins": 4526
+          },
+          {
+            "trades": 4730,
+            "wins": 4261
+          },
+          {
+            "trades": 5171,
+            "wins": 4631
+          }
+        ]
+      },
+      "baseline": {
+        "trades": 48999,
+        "wins": 44032,
+        "losses": 4967,
+        "currentWin": 4,
+        "currentLoss": 0,
+        "maxWin": 72,
+        "maxLoss": 5,
+        "equity": -100412,
+        "peak": 45,
+        "maxDrawdown": 100570,
+        "grossProfit": 396288,
+        "grossLoss": 496700,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4326
+          },
+          {
+            "trades": 4956,
+            "wins": 4442
+          },
+          {
+            "trades": 4873,
+            "wins": 4416
+          },
+          {
+            "trades": 4936,
+            "wins": 4451
+          },
+          {
+            "trades": 4882,
+            "wins": 4398
+          },
+          {
+            "trades": 4899,
+            "wins": 4412
+          },
+          {
+            "trades": 4860,
+            "wins": 4362
+          },
+          {
+            "trades": 4971,
+            "wins": 4451
+          },
+          {
+            "trades": 4749,
+            "wins": 4229
+          },
+          {
+            "trades": 5033,
+            "wins": 4545
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4991,
+            "wins": 4502
+          },
+          {
+            "trades": 4832,
+            "wins": 4329
+          },
+          {
+            "trades": 4929,
+            "wins": 4477
+          },
+          {
+            "trades": 4917,
+            "wins": 4387
+          },
+          {
+            "trades": 4869,
+            "wins": 4400
+          },
+          {
+            "trades": 4953,
+            "wins": 4460
+          },
+          {
+            "trades": 4755,
+            "wins": 4270
+          },
+          {
+            "trades": 4961,
+            "wins": 4468
+          },
+          {
+            "trades": 4812,
+            "wins": 4310
+          },
+          {
+            "trades": 4980,
+            "wins": 4429
+          }
+        ]
+      }
+    },
+    {
+      "windowSize": 250,
+      "strategy": {
+        "trades": 48999,
+        "wins": 44172,
+        "losses": 4827,
+        "currentWin": 5,
+        "currentLoss": 0,
+        "maxWin": 90,
+        "maxLoss": 5,
+        "equity": -85152,
+        "peak": 32,
+        "maxDrawdown": 85587,
+        "grossProfit": 397548,
+        "grossLoss": 482700,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4355
+          },
+          {
+            "trades": 4956,
+            "wins": 4479
+          },
+          {
+            "trades": 4873,
+            "wins": 4366
+          },
+          {
+            "trades": 4936,
+            "wins": 4482
+          },
+          {
+            "trades": 4882,
+            "wins": 4412
+          },
+          {
+            "trades": 4899,
+            "wins": 4398
+          },
+          {
+            "trades": 4860,
+            "wins": 4371
+          },
+          {
+            "trades": 4971,
+            "wins": 4479
+          },
+          {
+            "trades": 4749,
+            "wins": 4291
+          },
+          {
+            "trades": 5033,
+            "wins": 4539
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4775,
+            "wins": 4326
+          },
+          {
+            "trades": 5025,
+            "wins": 4518
+          },
+          {
+            "trades": 4858,
+            "wins": 4392
+          },
+          {
+            "trades": 4959,
+            "wins": 4473
+          },
+          {
+            "trades": 4801,
+            "wins": 4321
+          },
+          {
+            "trades": 4809,
+            "wins": 4343
+          },
+          {
+            "trades": 4850,
+            "wins": 4375
+          },
+          {
+            "trades": 5020,
+            "wins": 4508
+          },
+          {
+            "trades": 4495,
+            "wins": 4048
+          },
+          {
+            "trades": 5407,
+            "wins": 4868
+          }
+        ]
+      },
+      "baseline": {
+        "trades": 48999,
+        "wins": 44143,
+        "losses": 4856,
+        "currentWin": 3,
+        "currentLoss": 0,
+        "maxWin": 85,
+        "maxLoss": 4,
+        "equity": -88313,
+        "peak": 400,
+        "maxDrawdown": 88927,
+        "grossProfit": 397287,
+        "grossLoss": 485600,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4363
+          },
+          {
+            "trades": 4956,
+            "wins": 4475
+          },
+          {
+            "trades": 4873,
+            "wins": 4374
+          },
+          {
+            "trades": 4936,
+            "wins": 4457
+          },
+          {
+            "trades": 4882,
+            "wins": 4386
+          },
+          {
+            "trades": 4899,
+            "wins": 4410
+          },
+          {
+            "trades": 4860,
+            "wins": 4389
+          },
+          {
+            "trades": 4971,
+            "wins": 4487
+          },
+          {
+            "trades": 4749,
+            "wins": 4278
+          },
+          {
+            "trades": 5033,
+            "wins": 4524
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4870,
+            "wins": 4367
+          },
+          {
+            "trades": 4841,
+            "wins": 4358
+          },
+          {
+            "trades": 4958,
+            "wins": 4499
+          },
+          {
+            "trades": 4968,
+            "wins": 4469
+          },
+          {
+            "trades": 4804,
+            "wins": 4351
+          },
+          {
+            "trades": 4909,
+            "wins": 4412
+          },
+          {
+            "trades": 4951,
+            "wins": 4445
+          },
+          {
+            "trades": 4915,
+            "wins": 4437
+          },
+          {
+            "trades": 4916,
+            "wins": 4465
+          },
+          {
+            "trades": 4867,
+            "wins": 4340
+          }
+        ]
+      }
+    },
+    {
+      "windowSize": 500,
+      "strategy": {
+        "trades": 48999,
+        "wins": 44162,
+        "losses": 4837,
+        "currentWin": 5,
+        "currentLoss": 0,
+        "maxWin": 89,
+        "maxLoss": 5,
+        "equity": -86242,
+        "peak": 0,
+        "maxDrawdown": 86580,
+        "grossProfit": 397458,
+        "grossLoss": 483700,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4350
+          },
+          {
+            "trades": 4956,
+            "wins": 4429
+          },
+          {
+            "trades": 4873,
+            "wins": 4383
+          },
+          {
+            "trades": 4936,
+            "wins": 4455
+          },
+          {
+            "trades": 4882,
+            "wins": 4423
+          },
+          {
+            "trades": 4899,
+            "wins": 4398
+          },
+          {
+            "trades": 4860,
+            "wins": 4421
+          },
+          {
+            "trades": 4971,
+            "wins": 4477
+          },
+          {
+            "trades": 4749,
+            "wins": 4287
+          },
+          {
+            "trades": 5033,
+            "wins": 4539
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4931,
+            "wins": 4428
+          },
+          {
+            "trades": 5125,
+            "wins": 4630
+          },
+          {
+            "trades": 4665,
+            "wins": 4229
+          },
+          {
+            "trades": 4973,
+            "wins": 4473
+          },
+          {
+            "trades": 4862,
+            "wins": 4365
+          },
+          {
+            "trades": 4845,
+            "wins": 4387
+          },
+          {
+            "trades": 4678,
+            "wins": 4208
+          },
+          {
+            "trades": 5206,
+            "wins": 4692
+          },
+          {
+            "trades": 4190,
+            "wins": 3778
+          },
+          {
+            "trades": 5524,
+            "wins": 4972
+          }
+        ]
+      },
+      "baseline": {
+        "trades": 48999,
+        "wins": 44018,
+        "losses": 4981,
+        "currentWin": 1,
+        "currentLoss": 0,
+        "maxWin": 82,
+        "maxLoss": 5,
+        "equity": -101938,
+        "peak": 99,
+        "maxDrawdown": 102046,
+        "grossProfit": 396162,
+        "grossLoss": 498100,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4371
+          },
+          {
+            "trades": 4956,
+            "wins": 4437
+          },
+          {
+            "trades": 4873,
+            "wins": 4354
+          },
+          {
+            "trades": 4936,
+            "wins": 4414
+          },
+          {
+            "trades": 4882,
+            "wins": 4381
+          },
+          {
+            "trades": 4899,
+            "wins": 4432
+          },
+          {
+            "trades": 4860,
+            "wins": 4385
+          },
+          {
+            "trades": 4971,
+            "wins": 4442
+          },
+          {
+            "trades": 4749,
+            "wins": 4283
+          },
+          {
+            "trades": 5033,
+            "wins": 4519
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4985,
+            "wins": 4484
+          },
+          {
+            "trades": 4890,
+            "wins": 4399
+          },
+          {
+            "trades": 4927,
+            "wins": 4417
+          },
+          {
+            "trades": 4963,
+            "wins": 4450
+          },
+          {
+            "trades": 4887,
+            "wins": 4402
+          },
+          {
+            "trades": 4918,
+            "wins": 4436
+          },
+          {
+            "trades": 4796,
+            "wins": 4326
+          },
+          {
+            "trades": 4829,
+            "wins": 4314
+          },
+          {
+            "trades": 4822,
+            "wins": 4324
+          },
+          {
+            "trades": 4982,
+            "wins": 4466
+          }
+        ]
+      }
+    },
+    {
+      "windowSize": 750,
+      "strategy": {
+        "trades": 48999,
+        "wins": 44169,
+        "losses": 4830,
+        "currentWin": 5,
+        "currentLoss": 0,
+        "maxWin": 96,
+        "maxLoss": 4,
+        "equity": -85479,
+        "peak": 0,
+        "maxDrawdown": 85909,
+        "grossProfit": 397521,
+        "grossLoss": 483000,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4344
+          },
+          {
+            "trades": 4956,
+            "wins": 4443
+          },
+          {
+            "trades": 4873,
+            "wins": 4380
+          },
+          {
+            "trades": 4936,
+            "wins": 4440
+          },
+          {
+            "trades": 4882,
+            "wins": 4428
+          },
+          {
+            "trades": 4899,
+            "wins": 4413
+          },
+          {
+            "trades": 4860,
+            "wins": 4404
+          },
+          {
+            "trades": 4971,
+            "wins": 4497
+          },
+          {
+            "trades": 4749,
+            "wins": 4289
+          },
+          {
+            "trades": 5033,
+            "wins": 4531
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4906,
+            "wins": 4446
+          },
+          {
+            "trades": 4901,
+            "wins": 4440
+          },
+          {
+            "trades": 4732,
+            "wins": 4289
+          },
+          {
+            "trades": 4854,
+            "wins": 4351
+          },
+          {
+            "trades": 4877,
+            "wins": 4391
+          },
+          {
+            "trades": 4899,
+            "wins": 4436
+          },
+          {
+            "trades": 4939,
+            "wins": 4445
+          },
+          {
+            "trades": 4933,
+            "wins": 4439
+          },
+          {
+            "trades": 4329,
+            "wins": 3898
+          },
+          {
+            "trades": 5629,
+            "wins": 5034
+          }
+        ]
+      },
+      "baseline": {
+        "trades": 48999,
+        "wins": 44149,
+        "losses": 4850,
+        "currentWin": 29,
+        "currentLoss": 0,
+        "maxWin": 78,
+        "maxLoss": 4,
+        "equity": -87659,
+        "peak": 9,
+        "maxDrawdown": 87929,
+        "grossProfit": 397341,
+        "grossLoss": 485000,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4355
+          },
+          {
+            "trades": 4956,
+            "wins": 4477
+          },
+          {
+            "trades": 4873,
+            "wins": 4338
+          },
+          {
+            "trades": 4936,
+            "wins": 4462
+          },
+          {
+            "trades": 4882,
+            "wins": 4387
+          },
+          {
+            "trades": 4899,
+            "wins": 4422
+          },
+          {
+            "trades": 4860,
+            "wins": 4365
+          },
+          {
+            "trades": 4971,
+            "wins": 4510
+          },
+          {
+            "trades": 4749,
+            "wins": 4272
+          },
+          {
+            "trades": 5033,
+            "wins": 4561
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4914,
+            "wins": 4440
+          },
+          {
+            "trades": 4910,
+            "wins": 4408
+          },
+          {
+            "trades": 4897,
+            "wins": 4407
+          },
+          {
+            "trades": 4846,
+            "wins": 4392
+          },
+          {
+            "trades": 4856,
+            "wins": 4391
+          },
+          {
+            "trades": 4948,
+            "wins": 4455
+          },
+          {
+            "trades": 5040,
+            "wins": 4541
+          },
+          {
+            "trades": 4850,
+            "wins": 4361
+          },
+          {
+            "trades": 4882,
+            "wins": 4410
+          },
+          {
+            "trades": 4856,
+            "wins": 4344
+          }
+        ]
+      }
+    },
+    {
+      "windowSize": 1000,
+      "strategy": {
+        "trades": 48999,
+        "wins": 44127,
+        "losses": 4872,
+        "currentWin": 28,
+        "currentLoss": 0,
+        "maxWin": 89,
+        "maxLoss": 5,
+        "equity": -90057,
+        "peak": 0,
+        "maxDrawdown": 90331,
+        "grossProfit": 397143,
+        "grossLoss": 487200,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4352
+          },
+          {
+            "trades": 4956,
+            "wins": 4455
+          },
+          {
+            "trades": 4873,
+            "wins": 4394
+          },
+          {
+            "trades": 4936,
+            "wins": 4456
+          },
+          {
+            "trades": 4882,
+            "wins": 4425
+          },
+          {
+            "trades": 4899,
+            "wins": 4394
+          },
+          {
+            "trades": 4860,
+            "wins": 4398
+          },
+          {
+            "trades": 4971,
+            "wins": 4469
+          },
+          {
+            "trades": 4749,
+            "wins": 4272
+          },
+          {
+            "trades": 5033,
+            "wins": 4512
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4863,
+            "wins": 4368
+          },
+          {
+            "trades": 4574,
+            "wins": 4159
+          },
+          {
+            "trades": 4674,
+            "wins": 4228
+          },
+          {
+            "trades": 5281,
+            "wins": 4774
+          },
+          {
+            "trades": 4826,
+            "wins": 4317
+          },
+          {
+            "trades": 4856,
+            "wins": 4393
+          },
+          {
+            "trades": 5131,
+            "wins": 4615
+          },
+          {
+            "trades": 4827,
+            "wins": 4351
+          },
+          {
+            "trades": 4277,
+            "wins": 3832
+          },
+          {
+            "trades": 5690,
+            "wins": 5090
+          }
+        ]
+      },
+      "baseline": {
+        "trades": 48999,
+        "wins": 43942,
+        "losses": 5057,
+        "currentWin": 6,
+        "currentLoss": 0,
+        "maxWin": 88,
+        "maxLoss": 5,
+        "equity": -110222,
+        "peak": 44,
+        "maxDrawdown": 110426,
+        "grossProfit": 395478,
+        "grossLoss": 505700,
+        "reference": [
+          {
+            "trades": 4840,
+            "wins": 4321
+          },
+          {
+            "trades": 4956,
+            "wins": 4422
+          },
+          {
+            "trades": 4873,
+            "wins": 4329
+          },
+          {
+            "trades": 4936,
+            "wins": 4436
+          },
+          {
+            "trades": 4882,
+            "wins": 4427
+          },
+          {
+            "trades": 4899,
+            "wins": 4383
+          },
+          {
+            "trades": 4860,
+            "wins": 4355
+          },
+          {
+            "trades": 4971,
+            "wins": 4479
+          },
+          {
+            "trades": 4749,
+            "wins": 4222
+          },
+          {
+            "trades": 5033,
+            "wins": 4568
+          }
+        ],
+        "barrier": [
+          {
+            "trades": 4891,
+            "wins": 4361
+          },
+          {
+            "trades": 5014,
+            "wins": 4525
+          },
+          {
+            "trades": 4968,
+            "wins": 4446
+          },
+          {
+            "trades": 4822,
+            "wins": 4326
+          },
+          {
+            "trades": 4855,
+            "wins": 4348
+          },
+          {
+            "trades": 4899,
+            "wins": 4378
+          },
+          {
+            "trades": 4732,
+            "wins": 4249
+          },
+          {
+            "trades": 4955,
+            "wins": 4443
+          },
+          {
+            "trades": 4854,
+            "wins": 4370
+          },
+          {
+            "trades": 5009,
+            "wins": 4496
+          }
+        ]
+      }
+    }
+  ]
+}

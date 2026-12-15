@@ -12,10 +12,17 @@ import { DUAL_DIGIT_MOMENTUM_XML } from './bots/dual-digit-momentum';
 import { UNCHANGED_PERCENTAGE_DIFFERS_XML } from './bots/unchanged-percentage-differs';
 import { ADAPTIVE_CONDITIONAL_DIGIT_AVOIDANCE_XML } from './bots/adaptive-conditional-digit-avoidance';
 import { ADAPTIVE_STREAK_HEDGE_XML } from './bots/adaptive-streak-hedge';
+import { ODD_DIGIT_OVER_XML } from './bots/odd-digit-over';
 import type { FreeBot } from './types';
 
 /** Bots currently published in the Free Bots tab. */
 export const FREE_BOTS: FreeBot[] = [{
+    id: 'odd-digit-over-2',
+    title: 'Digit Over 2 Odd Digit Trigger',
+    description: 'Buys Digit Over 2 on each eligible odd live digit, with configurable stake, duration and risk limits.',
+    tags: ['Digit Over 2', 'Odd digit trigger', 'One active contract'],
+    xml: ODD_DIGIT_OVER_XML,
+}, {
     id: 'adaptive-streak-reversal-continuation-hedge',
     title: 'Adaptive Streak Reversal and Continuation Hedge Bot',
     description: 'Immediately buys a paired one-tick Under 4 / Over 5 hedge after a lower- or upper-zone streak. Choose Reversal, Continuation, or Automatic; Automatic learns only from completed actual paired hedges.',

@@ -12,6 +12,7 @@ import './anchor_transition_matrix';
 import './frequency_group_differs';
 import './sudden_surge_differs';
 import './digit_frequency_rise_over';
+import './odd_digit_over';
 import './tick_exhaustion_reset';
 import './adaptive_reset_probability';
 import './dominant_digit_momentum';

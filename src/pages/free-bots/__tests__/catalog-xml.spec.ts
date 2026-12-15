@@ -1,5 +1,15 @@
 import { FREE_BOTS } from '../catalog';
 
+it('publishes the odd digit trigger with two tick duration and bounded recovery defaults', () => {
+    const bot = FREE_BOTS.find(item => item.id === 'odd-digit-over-2');
+    expect(bot).toBeDefined();
+    const doc = new DOMParser().parseFromString(bot!.xml, 'text/xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('value[name="DURATION"] field[name="NUM"]')?.textContent).toBe('2');
+    expect(doc.querySelector('value[name="PREDICTION"] field[name="NUM"]')?.textContent).toBe('2');
+    expect(doc.querySelector('block[type="odd_digit_over_run"]')).toBeTruthy();
+});
+
 it('publishes the Adaptive Streak hedge with both one-tick digit contracts and martingale disabled', () => {
     const bot = FREE_BOTS.find(entry => entry.id === 'adaptive-streak-reversal-continuation-hedge')!;
     expect(bot.title).toBe('Adaptive Streak Reversal and Continuation Hedge Bot');

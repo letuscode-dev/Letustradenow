@@ -186,6 +186,9 @@ const ensureFreeBotBlocksRegistered = async block_string => {
     if (block_string.includes('digit_frequency_rise_over_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/digit_frequency_rise_over'));
     }
+    if (block_string.includes('odd_digit_over_run')) {
+        imports.push(import('../blocks/Binary/Tick Analysis/odd_digit_over'));
+    }
     if (block_string.includes('tick_exhaustion_reset_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/tick_exhaustion_reset'));
     }

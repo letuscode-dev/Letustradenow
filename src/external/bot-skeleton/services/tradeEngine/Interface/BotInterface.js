@@ -91,6 +91,7 @@ import {
 import { createFrequencyGroupDiffersStrategy } from '../utils/frequency-group-differs';
 import { createSuddenSurgeDiffersStrategy } from '../utils/sudden-surge-differs';
 import { createDigitFrequencyRiseOverStrategy } from '../utils/digit-frequency-rise-over';
+import { createOddDigitOverStrategy } from '../utils/odd-digit-over';
 import { createTickExhaustionResetStrategy, validateResetContractsFor } from '../utils/tick-exhaustion-reset';
 import { createAdaptiveResetProbabilityStrategy } from '../utils/adaptive-reset-probability';
 import { createDominantDigitMomentumStrategy } from '../utils/dominant-digit-momentum';
@@ -857,6 +858,17 @@ const getBotInterface = tradeEngine => {
             validateResetContractsFor(response, Number(options.duration ?? 2), options.duration_unit ?? 'm');
             return runTickDigitBot({ settings: { stake: options.amount ?? stake, symbols: [options.symbol.trim()], ...controls },
                 strategy, label: 'Tick Exhaustion Reset', seedHistory: false });
+        },
+        runOddDigitOver: async (stake, takeProfit = 0, stopLoss = 0, martingaleEnabled = false, multiplier = 2, maxSteps = 5, maxStake = 16) => {
+            const options = tradeEngine.tradeOptions || {}, types = tradeEngine.options?.contractTypes;
+            if (types != null && (!Array.isArray(types) || !types.includes('DIGITOVER') || types.some(type => !['DIGITOVER', 'DIGITUNDER'].includes(type)))) throw new Error('Odd Digit Over 2 requires Digit Over.');
+            if (options.duration_unit != null && options.duration_unit !== 't') throw new Error('Duration must be in ticks.');
+            if (options.basis != null && options.basis !== 'stake') throw new Error('Stake basis is required.');
+            if (options.prediction != null && Number(options.prediction) !== 2) throw new Error('Barrier must be 2.');
+            const strategy = createOddDigitOverStrategy({ symbol: options.symbol, stake: options.amount ?? stake, duration: options.duration ?? 2,
+                takeProfit, stopLoss, martingaleEnabled, multiplier, maxSteps, maxStake });
+            return runTickDigitBot({ settings: { stake: strategy.config.stake, symbols: [strategy.config.symbol], takeProfit: strategy.config.takeProfit,
+                stopLoss: strategy.config.stopLoss, martingale: 1 }, strategy, label: 'Odd Digit Over 2', seedHistory: false });
         },
         runDigitFrequencyRiseOver: async (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, payoutPercent = 63) => {
             const options = tradeEngine.tradeOptions || {};

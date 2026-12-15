@@ -109,3 +109,11 @@ not Next.js config:
 
 When assembled by the App Builder, these are configured for you (logo upload, color,
 font, and app name are injected at deploy time).
+
+## Digit Over 2 Odd Digit Trigger
+
+In Free Bots, select **Digit Over 2 Odd Digit Trigger**, load it into Bot Builder, choose a supported market and connect a Deriv demo or real account. Set the duration in Trade parameters (default two ticks) and adjust the initial stake (default 0.50), take profit, stop loss, Martingale toggle, multiplier (default 2), maximum steps and maximum stake in the initialization blocks. The standard Run and Stop controls operate the bot. A limit of zero disables take profit or stop loss; Martingale is off by default.
+
+The bot reads the market's displayed tick precision and buys a Digit Over 2 contract after an odd live digit when no contract is active. It ignores signals while a purchase or contract is outstanding. After a loss, enabled Martingale multiplies the last stake, subject to the configured step, maximum stake and stop-loss exposure limits; a win resets the stake. Every recovery still requires a fresh odd digit. The session stops if the next stake would breach a limit. Trading uses actual account contracts; no simulated contracts are generated.
+
+The bot uses the application's authenticated WebSocket and rechecks confirmed open contracts on reconnection before resuming. If a purchase is unconfirmed when the connection fails, it stops and requires the account to be checked before restarting. The run panel shows live digits, trade results, risk settings and signal-to-purchase-confirmation latency. Deriv may reject a stake or market that is unavailable to the selected account.

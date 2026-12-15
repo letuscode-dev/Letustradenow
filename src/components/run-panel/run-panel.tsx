@@ -24,6 +24,7 @@ import DualDigitMomentumDashboard from './dual-digit-momentum-dashboard';
 import UnchangedPercentageDashboard from './unchanged-percentage-dashboard';
 import ConditionalAvoidanceDashboard from './conditional-avoidance-dashboard';
 import AdaptiveStreakHedgeDashboard from './adaptive-streak-hedge-dashboard';
+import OddDigitOverDashboard from './odd-digit-over-dashboard';
 
 type TStatisticsTile = {
     content: React.ElementType | string;
@@ -161,6 +162,7 @@ const DrawerContent = ({ active_index, is_drawer_open, active_tour, setActiveTab
                     <UnchangedPercentageDashboard />
                     <ConditionalAvoidanceDashboard />
                     <AdaptiveStreakHedgeDashboard />
+                    <OddDigitOverDashboard />
                     <Summary is_drawer_open={is_drawer_open} />
                 </div>
                 <div id='db-run-panel-tab__transactions' label={<Localize i18n_default_text='Transactions' />}>
