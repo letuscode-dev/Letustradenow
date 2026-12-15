@@ -52,6 +52,17 @@ describe('Free bot purchase validation', () => {
             expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
         }
     });
+    it('requires the odd-digit runner to be enabled inside purchase conditions', () => {
+        const runner = makeBlock('odd_digit_over_run', { isDescendantOf: type => type === 'before_purchase' });
+        const workspace = makeWorkspace(runner);
+        window.Blockly = { derivWorkspace: workspace };
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(true);
+        runner.disabled = true;
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
+        runner.disabled = false;
+        runner.isDescendantOf = () => false;
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
+    });
 });
 
 it('accepts the new runner as a purchase block only inside purchase conditions', () => {
@@ -79,6 +90,7 @@ it.each([
     ['Digit Frequency Group Pairs', 'frequency_group_differs_run'],
     ['Sudden Surge Differs', 'sudden_surge_differs_run'],
     ['Digit Frequency Rise Over 2', 'digit_frequency_rise_over_run'],
+    ['Odd Digit Over 2', 'odd_digit_over_run'],
     ['Tick Exhaustion Reset', 'tick_exhaustion_reset_run'],
     ['Adaptive Reset Probability Matrix', 'adaptive_reset_probability_run'],
     ['Dominant Digit Anchor Momentum', 'dominant_digit_momentum_run'],
@@ -88,7 +100,9 @@ it.each([
     ['Six-Contract Loop', 'six_contract_loop_run'],
 ])('loads the %s purchase stack in Blockly and passes required-block validation', (_label, runnerType) => {
     const Blockly = require('blockly');
-    const templateXml = runnerType === 'third_tick_anchor_differs_run'
+    const templateXml = runnerType === 'odd_digit_over_run'
+        ? require('../../../../../pages/free-bots/bots/odd-digit-over').ODD_DIGIT_OVER_XML
+        : runnerType === 'third_tick_anchor_differs_run'
         ? require('../../../../../pages/free-bots/bots/third-tick-anchor-differs').THIRD_TICK_ANCHOR_DIFFERS_XML
         : runnerType === 'three_reference_over_run'
             ? require('../../../../../pages/free-bots/bots/three-reference-over').THREE_REFERENCE_OVER_XML
@@ -141,7 +155,8 @@ it.each([
     let isolatedApiBase;
     try {
         jest.isolateModules(() => {
-            if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
+            if (runnerType === 'odd_digit_over_run') require('../../blocks/Binary/Tick Analysis/odd_digit_over');
+            else if (runnerType === 'third_tick_anchor_differs_run') require('../../blocks/Binary/Tick Analysis/third_tick_anchor_differs');
             else if (runnerType === 'three_reference_over_run') require('../../blocks/Binary/Tick Analysis/three_reference_over');
             else if (runnerType === 'last_two_high_under_eight_run') require('../../blocks/Binary/Tick Analysis/last_two_high_under_eight');
             else if (runnerType === 'six_contract_loop_run') require('../../blocks/Binary/Tick Analysis/six_contract_loop');
