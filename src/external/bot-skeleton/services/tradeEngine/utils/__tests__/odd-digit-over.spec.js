@@ -1,6 +1,6 @@
-import { createOddDigitOverStrategy } from '../odd-digit-over';
-import { createMirrorRuntime } from '../mirror-runtime';
 import { mirrorTickDigit } from '../mirror-deriv-stream';
+import { createMirrorRuntime } from '../mirror-runtime';
+import { createOddDigitOverStrategy } from '../odd-digit-over';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 const setup = (options = {}) => {
@@ -47,4 +47,50 @@ it('stops at the Martingale step limit and validates initial exposure', () => {
     const risk = strategy.createRisk();
     strategy.applySettlement(risk, { result: 'lost', profit: -0.5, stake: 0.5 }, value => value);
     expect(risk.stopReason).toMatch(/steps/);
+});
+
+it('submits fresh odd ticks immediately while coalescing dashboard updates and respects settlement locks', async () => {
+    jest.useFakeTimers();
+    try {
+        const strategy = createOddDigitOverStrategy({ symbol: '1HZ75V', martingaleEnabled: true });
+        const journal = jest.fn();
+        let id = 0;
+        const buy = jest.fn(async ({ stake }) => ({ buy: { contract_id: ++id, buy_price: stake } }));
+        const runtime = createMirrorRuntime({ strategy, settings: { stake: 0.5 }, buy,
+            refreshContract: () => Promise.resolve({}), journal });
+        runtime.tick(2, 1, true, '1HZ75V');
+        runtime.tick(4, 2, true, '1HZ75V');
+        runtime.tick(3, 3, true, '1HZ75V');
+        expect(buy).toHaveBeenCalledTimes(1);
+        expect(journal.mock.calls.filter(([event]) => event.type === 'matrix_progress')).toHaveLength(0);
+        expect(journal.mock.calls.filter(([event]) => event.type === 'signal')).toHaveLength(0);
+        await flush();
+        runtime.tick(7, 4, true, '1HZ75V');
+        expect(buy).toHaveBeenCalledTimes(1);
+        runtime.settle({ contract_id: 1, status: 'lost', profit: -0.5, sell_price: 0 });
+        runtime.tick(8, 5, true, '1HZ75V');
+        expect(buy).toHaveBeenCalledTimes(1);
+        runtime.tick(9, 6, true, '1HZ75V');
+        expect(buy).toHaveBeenCalledTimes(2);
+        expect(buy.mock.calls[1][0].stake).toBe(1);
+        jest.advanceTimersByTime(100);
+        expect(journal.mock.calls.filter(([event]) => event.type === 'matrix_progress')).toHaveLength(1);
+        await flush();
+        runtime.settle({ contract_id: 2, status: 'won', profit: 0.5, sell_price: 1.5 });
+        runtime.stop('Test completed');
+    } finally { jest.useRealTimers(); }
+});
+
+it('enforces stop loss immediately without waiting for a dashboard update', async () => {
+    jest.useFakeTimers();
+    try {
+        const { runtime, buy, onStop } = setup({ stopLoss: 0.5 });
+        runtime.tick(1, 1, true, '1HZ75V');
+        await flush();
+        runtime.settle({ contract_id: '1', status: 'lost', profit: -0.5, sell_price: 0 });
+        runtime.tick(3, 2, true, '1HZ75V');
+        expect(buy).toHaveBeenCalledTimes(1);
+        expect(onStop).toHaveBeenCalledTimes(1);
+        expect(runtime.isEnabled()).toBe(false);
+    } finally { jest.useRealTimers(); }
 });

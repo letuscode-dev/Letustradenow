@@ -1,6 +1,20 @@
 import { createMirrorDerivStream, mirrorTickDigit } from '../mirror-deriv-stream';
 
 describe('Deriv mirror stream', () => {
+    it('skips cached history when disabled and processes the first tick', async () => {
+        const runtime = { tick: jest.fn(), resetWindow: jest.fn(), stop: jest.fn(), settle: jest.fn() };
+        const first = { msg_type: 'tick', subscription: { id: 's' }, tick: { symbol: '1HZ75V', epoch: 1, quote: 1.23, pip_size: 2 } };
+        const api = { connection: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
+            onMessage: () => ({ subscribe: () => ({ unsubscribe: jest.fn() }) }), send: jest.fn().mockResolvedValue(first) };
+        const getInitialTicks = jest.fn();
+        const stream = createMirrorDerivStream({ runtime, getApi: () => api, journal: jest.fn(), onDisconnect: jest.fn(),
+            initialCachedTicks: 0, getInitialTicks });
+        try {
+            await stream.attach();
+            expect(getInitialTicks).not.toHaveBeenCalled();
+            expect(runtime.tick).toHaveBeenCalledWith(3, 1, true);
+        } finally { stream.detach(); }
+    });
     it.each([
         ['1HZ25V', 1, 10, [6, 7, 8, 9], true],
         ['1HZ25V', 1, 10, [5, 7, 8, 9], false],

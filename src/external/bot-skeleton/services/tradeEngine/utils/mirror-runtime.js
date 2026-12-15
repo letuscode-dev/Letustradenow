@@ -353,7 +353,7 @@ export const createMirrorRuntime = ({ settings, buy, refreshContract, journal: w
                 const latest = pendingProgress;
                 pendingProgress = null;
                 if (enabled && latest) journal(latest);
-            }, 0);
+            }, Number.isFinite(strategy?.progressIntervalMs) && strategy.progressIntervalMs > 0 ? strategy.progressIntervalMs : 0);
         } else if (progress) journal(progress);
     };
 

@@ -209,18 +209,20 @@ export const createMirrorDerivStream = ({ runtime, getApi, journal, onDisconnect
                 startBootstrap(tick, pipSize);
                 return;
             }
-            try {
-                const cached = getInitialTicks();
-                const list = Array.isArray(cached) ? cached : [];
-                let end = list.length;
-                while (end > 0 && list[end - 1]?.epoch != null && Number(list[end - 1].epoch) >= epoch) end -= 1;
-                const previous = list.slice(Math.max(0, end - initialCachedTicks), end).map(item => ({
-                    epoch: item?.epoch == null || item.epoch === '' ? null : Number(item.epoch),
-                    quote: item?.quote, digit: mirrorTickDigit(item?.quote, pipSize),
-                }));
-                if (initialCachedTicks > 0 && previous.length === initialCachedTicks && previous[previous.length - 1].epoch === epoch - tickInterval) stream.seed(previous, initialCachedTicks);
-            } catch (error) {
-                journal({ type: 'initial_tick_history_unavailable', reason: error?.message || String(error) });
+            if (initialCachedTicks > 0) {
+                try {
+                    const cached = getInitialTicks();
+                    const list = Array.isArray(cached) ? cached : [];
+                    let end = list.length;
+                    while (end > 0 && list[end - 1]?.epoch != null && Number(list[end - 1].epoch) >= epoch) end -= 1;
+                    const previous = list.slice(Math.max(0, end - initialCachedTicks), end).map(item => ({
+                        epoch: item?.epoch == null || item.epoch === '' ? null : Number(item.epoch),
+                        quote: item?.quote, digit: mirrorTickDigit(item?.quote, pipSize),
+                    }));
+                    if (previous.length === initialCachedTicks && previous[previous.length - 1].epoch === epoch - tickInterval) stream.seed(previous, initialCachedTicks);
+                } catch (error) {
+                    journal({ type: 'initial_tick_history_unavailable', reason: error?.message || String(error) });
+                }
             }
         }
         if (bootstrapPromise) bootstrapQueue.push(tick);

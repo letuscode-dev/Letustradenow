@@ -22,6 +22,7 @@ export const createOddDigitOverStrategy = ({ symbol, stake = 0.5, duration = 2, 
         config, multiMarket: true, skipBusySignals: true, monitorAllContracts: true, bufferEarlySettlements: true,
         staleBufferedAnalysisOnly: true, capturePrecision: true, captureQuote: true, resetOnUnverifiableDisconnect: true,
         prioritizeExecution: true, coalesceProgressEvents: true, deferProgressStatistics: true, deferDashboardUpdates: true,
+        progressIntervalMs: 100, suppressSubmittedSignalJournal: true, initialCachedTicks: 0,
         dashboardKey: 'oddDigitOverDashboard', dashboardEvent: 'odd_digit_over.dashboard',
         // Each live tick stands alone; gaps do not require historical replay.
         tickInterval: () => null,
