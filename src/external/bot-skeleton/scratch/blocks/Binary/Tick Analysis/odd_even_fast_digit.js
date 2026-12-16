@@ -15,6 +15,25 @@ window.Blockly.Blocks.odd_even_fast_digit = {
 window.Blockly.JavaScript.javascriptGenerator.forBlock.odd_even_fast_digit = () =>
     ['Bot.getCachedLastDigit()', window.Blockly.JavaScript.javascriptGenerator.ORDER_ATOMIC];
 
+window.Blockly.Blocks.odd_even_streak = {
+    init() { this.jsonInit(this.definition()); },
+    definition() {
+        return { message0: localize('Last %1 digits are %2'),
+            args0: [{ type: 'input_value', name: 'COUNT', check: 'Number' },
+                { type: 'field_dropdown', name: 'PARITY', options: [[localize('Even'), 'EVEN'], [localize('Odd'), 'ODD']] }],
+            output: 'Boolean', outputShape: window.Blockly.OUTPUT_SHAPE_ROUND, colour: window.Blockly.Colours.Base.colour,
+            colourSecondary: window.Blockly.Colours.Base.colourSecondary, colourTertiary: window.Blockly.Colours.Base.colourTertiary,
+            category: window.Blockly.Categories.Tick_Analysis,
+            tooltip: localize('Matches 1 to 1000 consecutive digits using the market precision.') };
+    },
+    customContextMenu(menu) { modifyContextMenu(menu); },
+};
+window.Blockly.JavaScript.javascriptGenerator.forBlock.odd_even_streak = block => {
+    const generator = window.Blockly.JavaScript.javascriptGenerator;
+    const count = generator.valueToCode(block, 'COUNT', generator.ORDER_NONE) || '0';
+    return [`Bot.matchesOddEvenStreak(${block.getFieldValue('PARITY') === 'ODD' ? 1 : 0}, ${count})`, generator.ORDER_FUNCTION_CALL];
+};
+
 window.Blockly.Blocks.odd_even_transition = {
     init() { this.jsonInit(this.definition()); },
     definition() {

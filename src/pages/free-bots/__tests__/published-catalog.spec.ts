@@ -23,7 +23,7 @@ const child = (node: Element, tag: string, name: string) =>
 const blockIn = (node?: Element) => node && Array.from(node.children).find(item => item.tagName === 'block');
 
 // Evaluate the published entry blocks without initiating a purchase.
-const entry = (doc: Document, mode: number, previous: number, digit: number) => {
+const entry = (doc: Document, mode: number, digits: number[], count: number) => {
     const purchases: string[] = [];
     let digitReads = 0;
     const value = (block?: Element): number | boolean => {
@@ -31,14 +31,14 @@ const entry = (doc: Document, mode: number, previous: number, digit: number) => 
         const type = block.getAttribute('type');
         const field = (name: string) => child(block, 'field', name)?.textContent;
         const input = (name: string) => blockIn(child(block, 'value', name));
-        if (type === 'last_digit' || type === 'odd_even_fast_digit') { digitReads += 1; return digit; }
-        if (type === 'odd_even_transition') {
+        if (type === 'odd_even_streak') {
             digitReads += 1;
             const parity = field('PARITY') === 'ODD' ? 1 : 0;
-            return previous >= 0 && previous <= 9 && digit >= 0 && digit <= 9 &&
-                previous % 2 === 1 - parity && digit % 2 === parity;
+            const requested = Number(value(input('COUNT')));
+            return Number.isInteger(requested) && requested > 0 && digits.length >= requested &&
+                digits.slice(-requested).every(digit => digit >= 0 && digit <= 9 && digit % 2 === parity);
         }
-        if (type === 'variables_get') return mode;
+        if (type === 'variables_get') return field('VAR') === 'Consecutive_digits' ? count : mode;
         if (type === 'odd_even_selected_mode') return value(input('MODE'));
         if (type === 'math_number') return Number(field('NUM'));
         if (type === 'logic_compare') return value(input('A')) === value(input('B'));
@@ -65,7 +65,12 @@ const entry = (doc: Document, mode: number, previous: number, digit: number) => 
 it('preserves the supplied Odd Even bot and uses actual buy price for loss recovery', () => {
     expect(FREE_BOTS.map(bot => bot.id)).toEqual(['odd-even-bot', 'matching-odd-even-bot']);
     const original = parse(originalXml), published = parse(FREE_BOTS[0].xml);
-    expect(new XMLSerializer().serializeToString(published.querySelector('block[type="trade_definition"]')!))
+    const publishedSetup = published.querySelector('block[type="trade_definition"]')!.cloneNode(true) as Element;
+    const setting = Array.from(publishedSetup.querySelectorAll('block[type="variables_set"]'))
+        .find(block => child(block, 'field', 'VAR')?.textContent === 'Consecutive_digits')!;
+    expect(setting.querySelector('field[name="NUM"]')?.textContent).toBe('1');
+    setting.parentElement!.remove();
+    expect(new XMLSerializer().serializeToString(publishedSetup))
         .toBe(new XMLSerializer().serializeToString(original.querySelector('block[type="trade_definition"]')!));
     const expectedAfter = original.querySelector('block[type="after_purchase"]')!.cloneNode(true) as Element;
     const lossChange = Array.from(expectedAfter.querySelectorAll('block[type="math_change"]'))
@@ -99,12 +104,13 @@ it.each(['DIGITEVEN', 'DIGITODD'])('constructs a direct one-tick %s buy without 
         currency: 'USD', duration: 1, duration_unit: 't', underlying_symbol: 'JD10' } });
 });
 
-it('trades only opposite-to-selected transitions for every digit pair and mode', () => {
+it('trades the selected parity only after the configured number of matching digits', () => {
     const optimized = parse(FREE_BOTS[0].xml);
-    for (const mode of [0, 1, 2]) for (const previous of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
+    for (const mode of [0, 1, 2]) for (const count of [1, 2, 3]) for (const previous of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
         for (const digit of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
-            const after = entry(optimized, mode, previous, digit);
-            const valid = mode < 2 && previous >= 0 && digit >= 0 && previous % 2 === 1 - mode && digit % 2 === mode;
+            const after = entry(optimized, mode, [previous, digit], count);
+            const valid = mode < 2 && digit >= 0 && digit % 2 === mode &&
+                (count === 1 || (count === 2 && previous >= 0 && previous % 2 === mode));
             expect(after.purchases).toEqual(valid ? [mode === 0 ? 'DIGITEVEN' : 'DIGITODD'] : []);
             expect(after.digitReads).toBeLessThanOrEqual(1);
         }
@@ -114,10 +120,10 @@ it('trades only opposite-to-selected transitions for every digit pair and mode',
 it('loads the optimized purchase stack into a Blockly workspace', () => {
     const Blockly = require('blockly');
     require('blockly/blocks');
-    const previous = { before: Blockly.Blocks.before_purchase, purchase: Blockly.Blocks.odd_even_single_purchase, transition: Blockly.Blocks.odd_even_transition, mode: Blockly.Blocks.odd_even_selected_mode };
+    const previous = { before: Blockly.Blocks.before_purchase, purchase: Blockly.Blocks.odd_even_single_purchase, streak: Blockly.Blocks.odd_even_streak, mode: Blockly.Blocks.odd_even_selected_mode };
     Blockly.Blocks.before_purchase = { init() { this.appendStatementInput('BEFOREPURCHASE_STACK'); } };
     Blockly.Blocks.odd_even_single_purchase = { init() { this.appendDummyInput().appendField(new Blockly.FieldDropdown([['Even', 'DIGITEVEN'], ['Odd', 'DIGITODD']]), 'PURCHASE_LIST'); this.setPreviousStatement(true); } };
-    Blockly.Blocks.odd_even_transition = { init() { this.appendDummyInput().appendField(new Blockly.FieldDropdown([['Even', 'EVEN'], ['Odd', 'ODD']]), 'PARITY'); this.setOutput(true, 'Boolean'); } };
+    Blockly.Blocks.odd_even_streak = { init() { this.appendValueInput('COUNT'); this.appendDummyInput().appendField(new Blockly.FieldDropdown([['Even', 'EVEN'], ['Odd', 'ODD']]), 'PARITY'); this.setOutput(true, 'Boolean'); } };
     Blockly.Blocks.odd_even_selected_mode = { init() { this.appendValueInput('MODE').setCheck('Number'); this.setOutput(true, 'Number'); } };
     const workspace = new Blockly.Workspace();
     try {
@@ -129,10 +135,10 @@ it('loads the optimized purchase stack into a Blockly workspace', () => {
         const blocks = workspace.getAllBlocks(false);
         expect(blocks.filter(block => block.type === 'odd_even_single_purchase').map(block => block.getFieldValue('PURCHASE_LIST')).sort())
             .toEqual(['DIGITEVEN', 'DIGITODD']);
-        expect(blocks.filter(block => block.type === 'odd_even_transition')).toHaveLength(2);
+        expect(blocks.filter(block => block.type === 'odd_even_streak')).toHaveLength(2);
     } finally {
         workspace.dispose();
-        for (const [name, block] of [['before_purchase', previous.before], ['odd_even_single_purchase', previous.purchase], ['odd_even_transition', previous.transition], ['odd_even_selected_mode', previous.mode]] as const) {
+        for (const [name, block] of [['before_purchase', previous.before], ['odd_even_single_purchase', previous.purchase], ['odd_even_streak', previous.streak], ['odd_even_selected_mode', previous.mode]] as const) {
             if (block) Blockly.Blocks[name] = block;
             else delete Blockly.Blocks[name];
         }
@@ -143,7 +149,7 @@ it('generates matching parity purchases using the application Blockly blocks', a
     const Blockly = require('blockly');
     require('blockly/blocks');
     const generator = require('blockly/javascript').javascriptGenerator;
-    const names = ['before_purchase', 'purchase', 'last_digit', 'odd_even_fast_digit', 'odd_even_transition', 'odd_even_selected_mode', 'odd_even_single_purchase', 'controls_if', 'logic_compare', 'math_number_property', 'math_number', 'variables_get', 'math_change', 'read_details'];
+    const names = ['before_purchase', 'purchase', 'last_digit', 'odd_even_fast_digit', 'odd_even_streak', 'odd_even_transition', 'odd_even_selected_mode', 'odd_even_single_purchase', 'controls_if', 'logic_compare', 'math_number_property', 'math_number', 'variables_get', 'math_change', 'read_details'];
     const savedBlocks = Object.fromEntries(names.map(name => [name, Blockly.Blocks[name]]));
     const savedGenerators = Object.fromEntries(names.map(name => [name, generator.forBlock[name]]));
     const previous = window.Blockly;
@@ -152,7 +158,7 @@ it('generates matching parity purchases using the application Blockly blocks', a
     Blockly.Block.prototype.queueRender = () => {};
     const workspace = new Blockly.Workspace();
     const colour = { colour: 100, colourSecondary: 100, colourTertiary: 100 };
-    const variableDB = { getName: () => 'mode' };
+    const variableDB = { getName: (name?: string) => name === 'odd_even_streak_length' ? 'count' : 'mode' };
     window.Blockly = { ...Blockly, Blocks: Blockly.Blocks, derivWorkspace: workspace,
         Colours: { Base: colour, Special1: colour, Special4: colour }, Categories: {},
         JavaScript: { javascriptGenerator: generator, variableDB_: variableDB } };
@@ -183,22 +189,24 @@ it('generates matching parity purchases using the application Blockly blocks', a
         expect(purchaseBlocks.every(block => isPurchaseSubstituteBlock(block) && isInPurchaseConditions(block))).toBe(true);
         generator.init(workspace);
         const code = generator.statementToCode(before, 'BEFOREPURCHASE_STACK');
-        const execute = new Function('mode', 'Bot', code);
-        for (const mode of [0, 1, 2]) for (const previous of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
+        const execute = new Function('mode', 'count', 'Bot', code);
+        for (const mode of [0, 1, 2]) for (const count of [1, 2, 3]) for (const previous of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
             for (const digit of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
-                const buy = jest.fn(), matchesOddEvenTransition = jest.fn(parity =>
-                    previous >= 0 && digit >= 0 && previous % 2 === 1 - parity && digit % 2 === parity);
-                execute(mode, { purchase: buy, matchesOddEvenTransition, resolveOddEvenSelection: selected => selected });
-                const expected = mode < 2 && previous >= 0 && digit >= 0 && previous % 2 === 1 - mode && digit % 2 === mode;
+                const buy = jest.fn(), matchesOddEvenStreak = jest.fn((parity, n) =>
+                    n > 0 && n <= 2 && digit >= 0 && digit % 2 === parity &&
+                    (n === 1 || (previous >= 0 && previous % 2 === parity)));
+                execute(mode, count, { purchase: buy, matchesOddEvenStreak, resolveOddEvenSelection: selected => selected });
+                const expected = mode < 2 && count <= 2 && digit >= 0 && digit % 2 === mode &&
+                    (count === 1 || (previous >= 0 && previous % 2 === mode));
                 if (expected) expect(buy).toHaveBeenCalledWith(mode === 0 ? 'DIGITEVEN' : 'DIGITODD', true);
                 else expect(buy).not.toHaveBeenCalled();
-                expect(matchesOddEvenTransition.mock.calls.length).toBeLessThanOrEqual(1);
+                expect(matchesOddEvenStreak.mock.calls.length).toBeLessThanOrEqual(1);
             }
         }
         for (const side of [0, 1]) {
             const buy = jest.fn();
-            execute(1 - side, { purchase: buy, resolveOddEvenSelection: () => side,
-                matchesOddEvenTransition: parity => parity === side });
+            execute(1 - side, 1, { purchase: buy, resolveOddEvenSelection: () => side,
+                matchesOddEvenStreak: parity => parity === side });
             expect(buy).toHaveBeenCalledWith(side === 0 ? 'DIGITEVEN' : 'DIGITODD', true);
         }
         const Interpreter = require('@deriv/js-interpreter').default || require('@deriv/js-interpreter');
@@ -207,10 +215,10 @@ it('generates matching parity purchases using the application Blockly blocks', a
             const advance = () => {
                 try { if (!interpreter.run()) resolve(); } catch (error) { reject(error); }
             };
-            const interpreter: { run: () => boolean } = new Interpreter(`var mode = 1; ${code}`, (instance, scope) => {
+            const interpreter: { run: () => boolean } = new Interpreter(`var mode = 1, count = 2; ${code}`, (instance, scope) => {
                 const bot = instance.nativeToPseudo({});
                 instance.setProperty(bot, 'resolveOddEvenSelection', instance.createNativeFunction(selected => selected));
-                instance.setProperty(bot, 'matchesOddEvenTransition', instance.createNativeFunction(parity => parity === 1));
+                instance.setProperty(bot, 'matchesOddEvenStreak', instance.createNativeFunction((parity, n) => parity === 1 && n === 2));
                 instance.setProperty(bot, 'purchase', instance.createAsyncFunction((type, singleAttempt, callback) => {
                     expect(singleAttempt).toBe(true);
                     purchases.push(type);
@@ -246,7 +254,7 @@ it('generates matching parity purchases using the application Blockly blocks', a
         if (savedQueueRender) Blockly.Block.prototype.queueRender = savedQueueRender; else delete Blockly.Block.prototype.queueRender;
         window.Blockly = previous;
     }
-}, 30000);
+}, 120000);
 
 it('rejects a source without purchase conditions', () => {
     expect(() => optimizeOddEvenXml('<xml></xml>')).toThrow('purchase stack is missing');

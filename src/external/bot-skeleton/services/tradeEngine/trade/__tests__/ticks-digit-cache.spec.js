@@ -32,6 +32,73 @@ it('reads the current digit synchronously from the cache and rejects uncertain p
     } finally { format.mockRestore(); }
 });
 
+it('checks the chosen parity and streak length using only the latest digits', () => {
+    const ticks = [1, 3, 5, 2, 4, 6].map((digit, index) => ({ epoch: index + 1, quote: 100 + digit / 100 }));
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITEVEN', 'DIGITODD'] };
+    const getCachedTicks = jest.fn(() => ticks);
+    engine.$scope = { ticksService: { getCachedTicks } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    expect(engine.matchesOddEvenStreak(0, 1)).toBe(true);
+    expect(engine.matchesOddEvenStreak(0, 2)).toBe(true);
+    expect(engine.matchesOddEvenStreak(0, 3)).toBe(true);
+    expect(engine.matchesOddEvenStreak(0, 4)).toBe(false);
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(false);
+    ticks.push({ epoch: 7, quote: 100.09 });
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(true);
+    expect(engine.matchesOddEvenStreak(1, 2)).toBe(false);
+    for (const invalid of [0, -1, 1.5, 1001, NaN, null, '', true]) expect(engine.matchesOddEvenStreak(1, invalid)).toBe(false);
+    expect(engine.matchesOddEvenStreak(1, 8)).toBe(false);
+    engine.options.contractTypes = ['DIGITEVEN'];
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(false);
+    engine.options.contractTypes = ['DIGITODD'];
+    delete api_base.pip_sizes.JD10;
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(false);
+    expect(getCachedTicks).toHaveBeenCalled();
+});
+
+it('requires the entire streak to follow any discarded tick or connection change', () => {
+    const ticks = [{ epoch: 1, quote: 1.01 }, { epoch: 2, quote: 1.03 }, { epoch: 3, quote: 1.05 }];
+    let discarded;
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITODD'] };
+    engine.$scope = { ticksService: { getCachedTicks: () => ticks, getLastDiscardedTickEpoch: () => discarded } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    expect(engine.matchesOddEvenStreak(1, 3)).toBe(true);
+    discarded = 2;
+    expect(engine.matchesOddEvenStreak(1, 2)).toBe(false);
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(true);
+    api_base.api.connection = { readyState: 1 };
+    ticks.push({ epoch: 4, quote: 1.07 });
+    expect(engine.matchesOddEvenStreak(1, 2)).toBe(false);
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(true);
+    ticks.push({ epoch: 5, quote: 1.09 });
+    expect(engine.matchesOddEvenStreak(1, 2)).toBe(true);
+    api_base.api.connection.readyState = 3;
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(false);
+    api_base.api.connection.readyState = 1;
+    ticks.push({ epoch: 6, quote: 1.01 });
+    expect(engine.matchesOddEvenStreak(1, 2)).toBe(false);
+    expect(engine.matchesOddEvenStreak(1, 1)).toBe(true);
+    ticks.push({ epoch: 7, quote: 1.03 });
+    expect(engine.matchesOddEvenStreak(1, 2)).toBe(true);
+});
+
+it('handles the full cached streak limit and rejects malformed ticks', () => {
+    const ticks = Array.from({ length: 1000 }, (_, index) => ({ epoch: index + 1, quote: 1.02 }));
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITEVEN'] };
+    engine.$scope = { ticksService: { getCachedTicks: () => ticks } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    expect(engine.matchesOddEvenStreak(0, 1000)).toBe(true);
+    ticks[10].quote = 1.03;
+    expect(engine.matchesOddEvenStreak(0, 1000)).toBe(false);
+    ticks[10].quote = 1.02; ticks[10].epoch = ticks[11].epoch;
+    expect(engine.matchesOddEvenStreak(0, 1000)).toBe(false);
+    ticks[10].epoch = 11; ticks[999].quote = NaN;
+    expect(engine.matchesOddEvenStreak(0, 1)).toBe(false);
+});
+
 it('matches only an opposite-to-selected two-tick transition with known precision', () => {
     const ticks = [{ epoch: 1, quote: 100.01 }, { epoch: 2, quote: 100.02 }];
     const Engine = Ticks(class {}), engine = new Engine();

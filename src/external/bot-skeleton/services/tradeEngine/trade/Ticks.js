@@ -152,6 +152,51 @@ export default Engine =>
             return mode === 0 || mode === 1 ? mode : -1;
         }
 
+        matchesOddEvenStreak(parity, requestedCount) {
+            if (parity !== 0 && parity !== 1) return false;
+            if (requestedCount == null || typeof requestedCount === 'boolean' ||
+                (typeof requestedCount === 'string' && !requestedCount.trim())) return false;
+            const count = Number(requestedCount);
+            if (!Number.isInteger(count) || count < 1 || count > 1000) return false;
+            const type = parity === 0 ? 'DIGITEVEN' : 'DIGITODD';
+            if (!Array.isArray(this.options?.contractTypes) || !this.options.contractTypes.includes(type)) return false;
+            const service = this.$scope.ticksService;
+            const ticks = service.getCachedTicks(this.symbol);
+            if (!Array.isArray(ticks) || ticks.length < count) return false;
+            const first = ticks.length - count, current = ticks[ticks.length - 1];
+            if (current?.epoch == null || current.epoch === '' || !Number.isInteger(Number(current.epoch)) || Number(current.epoch) < 0) return false;
+            const currentEpoch = Number(current.epoch);
+            const connection = api_base.api?.connection;
+            let source = this.oddEvenStreakSource;
+            if (connection && typeof connection.readyState === 'number' && connection.readyState !== 1) {
+                this.oddEvenStreakSource = { symbol: this.symbol, connection, wasClosed: true, minimumEpoch: null };
+                return false;
+            }
+            if (!source) {
+                source = this.oddEvenStreakSource = { symbol: this.symbol, connection, minimumEpoch: null };
+            } else if (source.symbol !== this.symbol || source.connection !== connection || source.wasClosed) {
+                source = this.oddEvenStreakSource = { symbol: this.symbol, connection, minimumEpoch: currentEpoch };
+            }
+            const discardedEpoch = service.getLastDiscardedTickEpoch?.(this.symbol);
+            const livePip = api_base.pip_sizes?.[this.symbol], cachedPip = service.pipSizes?.[this.symbol];
+            const pip = validTickPrecision(livePip) ? Number(livePip) : validTickPrecision(cachedPip) ? Number(cachedPip) : null;
+            if (pip === null) return false;
+            let laterEpoch = Infinity;
+            for (let i = ticks.length - 1; i >= first; i -= 1) {
+                const tick = ticks[i];
+                if (tick?.epoch == null || tick.epoch === '' || !Number.isInteger(Number(tick.epoch))) return false;
+                const epoch = Number(tick.epoch);
+                if (epoch < 0 || epoch >= laterEpoch || (discardedEpoch != null && epoch <= Number(discardedEpoch)) ||
+                    (source.minimumEpoch !== null && epoch < source.minimumEpoch)) return false;
+                const quote = tickQuote(tick);
+                if (quote === null || (pip === 0 && !Number.isInteger(quote))) return false;
+                const digit = cachedTickDigit(tick, pip);
+                if (!Number.isInteger(digit) || digit < 0 || digit > 9 || digit % 2 !== parity) return false;
+                laterEpoch = epoch;
+            }
+            return true;
+        }
+
         matchesOddEvenTransition(parity) {
             if (parity !== 0 && parity !== 1) return false;
             const contractType = parity === 0 ? 'DIGITEVEN' : 'DIGITODD';

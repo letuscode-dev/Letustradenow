@@ -712,6 +712,7 @@ const getBotInterface = tradeEngine => {
             ? tradeEngine.purchase(contract_type, true) : tradeEngine.purchase(contract_type),
         getCachedLastDigit: () => tradeEngine.getCachedLastDigit(),
         resolveOddEvenSelection: mode => tradeEngine.resolveOddEvenSelection(mode),
+        matchesOddEvenStreak: (parity, count) => tradeEngine.matchesOddEvenStreak(parity, count),
         matchesOddEvenTransition: parity => tradeEngine.matchesOddEvenTransition(parity),
         getMatchingOddEvenPair: () => tradeEngine.getMatchingOddEvenPair(),
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),

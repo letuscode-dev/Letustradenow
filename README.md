@@ -112,9 +112,9 @@ font, and app name are injected at deploy time).
 
 ## Odd Even Bot
 
-Select **Odd Even Bot** in Free Bots and load it into Bot Builder. Choose a supported market and connect a Deriv demo or real account. The supplied trading parameters and recovery settings remain configurable in the workspace. If both contract types are enabled, set `Even_Or_Odd??_For_Even(0)_For_Odd(1)` to `0` for Digit Even or `1` for Digit Odd; selecting a single contract type uses that type.
+Select **Odd Even Bot** in Free Bots and load it into Bot Builder. Choose a supported market and connect a Deriv demo or real account. The supplied trading parameters and recovery settings remain configurable in the workspace. If both contract types are enabled, set `Even_Or_Odd??_For_Even(0)_For_Odd(1)` to `0` for Digit Even or `1` for Digit Odd; selecting a single contract type uses that type. Set `Consecutive_digits` to the number of consecutive matching digits required, from 1 to 1000; the default is 1.
 
-The bot buys Digit Even when an odd last digit is followed by an even last digit, or Digit Odd when an even last digit is followed by an odd last digit. It uses the market's price precision and the latest two cached ticks. It waits for another tick if the signal is absent and for a fresh pair after a connection change. The shared feed discards ticks with duplicate timestamps; after a discarded update, the bot waits for two retained ticks so it does not mistake a non-consecutive pair for a signal. Markets with multiple ticks in the same second may therefore produce missed signals. The existing purchase and recovery safeguards remain in effect.
+The bot buys Digit Even after the configured number of even digits, or Digit Odd after the configured number of odd digits. It uses the market's price precision and waits for a fresh streak after a connection change. The shared feed discards ticks with duplicate timestamps; after a discarded update, the bot waits for a streak of retained ticks so it does not mistake non-consecutive digits for a signal. Markets with multiple ticks in the same second may therefore produce missed signals. The existing purchase and recovery safeguards remain in effect.
 
 ## Matching Pair Odd Even Bot
 

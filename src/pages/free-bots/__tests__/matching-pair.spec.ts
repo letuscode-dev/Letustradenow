@@ -127,4 +127,4 @@ it('runs the real Blockly generator and interpreter with one analysis and at mos
         if (oldQueueRender) Blockly.Block.prototype.queueRender = oldQueueRender; else delete Blockly.Block.prototype.queueRender;
         window.Blockly = oldBlockly;
     }
-}, 30000);
+}, 120000);

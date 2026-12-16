@@ -1,4 +1,4 @@
-import { ODD_EVEN_XML } from './odd-even';
+import { ODD_EVEN_TEMPLATE_XML } from './odd-even';
 
 // Reuse the supplied bot's trade setup and recovery rules, but compute the
 // matching pair once per signal and select the corresponding contract.
@@ -32,4 +32,4 @@ export const createMatchingOddEvenXml = (xml: string) => {
     return `${prefix.replace(oldInitialization, catchTick).replace(oldVariable, signalVariable)}${stack}\n${xml.slice(end)}`;
 };
 
-export const MATCHING_ODD_EVEN_XML = createMatchingOddEvenXml(ODD_EVEN_XML);
+export const MATCHING_ODD_EVEN_XML = createMatchingOddEvenXml(ODD_EVEN_TEMPLATE_XML);
