@@ -71,6 +71,14 @@ describe('Free bot purchase validation', () => {
         block.disabled = true;
         expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
     });
+    it('recognizes the Matching Pair Over Under purchase in purchase conditions', () => {
+        const block = makeBlock('matching_over_under_purchase', { isDescendantOf: type => type === 'before_purchase' });
+        const workspace = makeWorkspace(block);
+        window.Blockly = { derivWorkspace: workspace };
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(true);
+        block.disabled = true;
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
+    });
 });
 
 it('accepts the new runner as a purchase block only inside purchase conditions', () => {

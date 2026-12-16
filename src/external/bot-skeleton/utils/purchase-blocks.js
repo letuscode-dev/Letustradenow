@@ -1,6 +1,7 @@
 export const PURCHASE_SUBSTITUTE_BLOCK_TYPES = [
     'purchase',
     'odd_even_single_purchase',
+    'matching_over_under_purchase',
     'override_contract_type_purchase',
     'apollo_purchase',
     'apollo_purchase2',

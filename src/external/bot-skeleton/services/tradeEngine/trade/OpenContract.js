@@ -44,6 +44,7 @@ export default Engine =>
                 this.contractId = '';
                 clearTimeout(this.transaction_recovery_timeout);
                 this.updateTotals(contract);
+                this.recordMatchingOverUnderSettlement?.(contract);
                 // Allow Adaptive Digit Gap to signal the next Differs.
                 releaseAdaptiveDigitGapActiveTrade(this.adaptiveDigitGapState);
                 releaseIncreasingDigitGapActiveTrade(this.increasingDigitGapState);

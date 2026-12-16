@@ -38,6 +38,7 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
 
         this.initArgs = args;
         this.options = options;
+        this.matchingOverUnderRisk = null;
         this.catchEveryTick = false;
         resetWatchTick();
         this.onlyUpsDownsTip = '';

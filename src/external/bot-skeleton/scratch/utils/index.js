@@ -210,12 +210,15 @@ const ensureFreeBotBlocksRegistered = async block_string => {
     if (block_string.includes('adaptive_streak_hedge_run')) {
         imports.push(import('../blocks/Binary/Tick Analysis/adaptive_streak_hedge'));
     }
-    if (block_string.includes('odd_even_fast_digit') || block_string.includes('odd_even_streak') || block_string.includes('odd_even_transition') || block_string.includes('odd_even_matching_pair') ||
+    if (block_string.includes('odd_even_fast_digit') || block_string.includes('odd_even_streak') || block_string.includes('odd_even_transition') || block_string.includes('odd_even_matching_pair') || block_string.includes('matching_over_under_pair') ||
         block_string.includes('odd_even_selected_mode') || block_string.includes('odd_even_single_purchase')) {
         imports.push(import('../blocks/Binary/Tick Analysis/odd_even_fast_digit'));
         imports.push(import('../blocks/Binary/Before Purchase/odd_even_single_purchase'));
     }
-    if (block_string.includes('odd_even_matching_pair') || block_string.includes('odd_even_streak')) {
+    if (block_string.includes('matching_over_under_purchase')) {
+        imports.push(import('../blocks/Binary/Before Purchase/matching_over_under_purchase'));
+    }
+    if (block_string.includes('matching_over_under_pair') || block_string.includes('odd_even_matching_pair') || block_string.includes('odd_even_streak')) {
         imports.push(import('../blocks/Binary/Before Purchase/set_catch_every_tick'));
     }
     if (block_string.includes('six_contract_loop_run')) {

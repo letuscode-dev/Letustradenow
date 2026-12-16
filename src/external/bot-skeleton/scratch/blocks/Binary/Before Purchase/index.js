@@ -7,6 +7,7 @@ import './apollo_purchase';
 import './apollo_purchase2';
 import './purchase';
 import './odd_even_single_purchase';
+import './matching_over_under_purchase';
 import './ask_price';
 import './payout';
 import './set_catch_every_tick';

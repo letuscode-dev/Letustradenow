@@ -715,6 +715,11 @@ const getBotInterface = tradeEngine => {
         matchesOddEvenStreak: (parity, count) => tradeEngine.matchesOddEvenStreak(parity, count),
         matchesOddEvenTransition: parity => tradeEngine.matchesOddEvenTransition(parity),
         getMatchingOddEvenPair: () => tradeEngine.getMatchingOddEvenPair(),
+        getMatchingOverUnderPair: () => tradeEngine.getMatchingOverUnderPair(),
+        purchaseMatchingOverUnder: type => tradeEngine.purchaseMatchingOverUnder(type),
+        configureMatchingOverUnderRisk: (stopLoss, martingale, multiplier, stake) =>
+            tradeEngine.configureMatchingOverUnderRisk(stopLoss, martingale, multiplier, stake),
+        matchingOverUnderMayContinue: () => tradeEngine.matchingOverUnderMayContinue(),
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),

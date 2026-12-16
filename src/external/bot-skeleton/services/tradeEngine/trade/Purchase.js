@@ -1,3 +1,4 @@
+import { getDecimalPlaces } from '@/components/shared';
 import { getLocalizedErrorMessage } from '@/constants/backend-error-messages';
 import { createError } from '../../../utils/error';
 import { api_base } from '../../api/api-base';
@@ -31,6 +32,7 @@ import {
     openLongAbsenceReturnActiveTrade,
     releaseLongAbsenceReturnActiveTrade,
 } from '../utils/long-absence-return-differs';
+import { createMatchingOverUnderRisk, matchingOverUnderProfit, matchingOverUnderStake } from '../utils/matching-over-under-risk';
 import { getPurchaseMarketName, logConfirmedPurchase } from '../utils/purchase-journal';
 import {
     createRiseFallHedgeState,
@@ -271,6 +273,91 @@ export default Engine =>
             )
                 .then(response => this.handlePurchaseSuccess(response, contract_type, { parameters: trade_option.parameters }))
                 .catch(error => this.resetPurchaseAttemptOnError(error));
+        }
+
+        configureMatchingOverUnderRisk(stopLoss, martingale, multiplier, baseStake) {
+            this.matchingOverUnderRisk = null;
+            try {
+                this.matchingOverUnderRisk = createMatchingOverUnderRisk(stopLoss, martingale, multiplier, baseStake);
+            } catch (error) {
+                error.code = 'ContractCreationFailure';
+                throw error;
+            }
+        }
+
+        matchingOverUnderMayContinue() {
+            try {
+                const risk = this.matchingOverUnderRisk;
+                const profit = matchingOverUnderProfit(risk);
+                return risk.stopLoss === 0 || profit > -risk.stopLoss + 1e-9;
+            } catch (error) {
+                error.code = 'ContractCreationFailure';
+                throw error;
+            }
+        }
+
+        recordMatchingOverUnderSettlement(contract) {
+            const risk = this.matchingOverUnderRisk;
+            if (!risk || contract?.contract_id == null || this.last_buy?.contract_id == null ||
+                String(contract.contract_id) !== String(this.last_buy.contract_id) ||
+                String(contract.contract_id) === String(risk.lastSettledId)) return;
+            const buy = Number(contract.buy_price), sell = Number(contract.sell_price);
+            if (contract.buy_price == null || contract.sell_price == null || !Number.isFinite(buy) || buy <= 0 || !Number.isFinite(sell) || sell < 0) {
+                risk.settlementError = true;
+                return;
+            }
+            risk.realizedProfit += sell - buy;
+            risk.lastSettledId = contract.contract_id;
+        }
+
+        purchaseMatchingOverUnder(contract_type) {
+            const rejectConfiguration = message => {
+                const error = new Error(message);
+                error.code = 'ContractCreationFailure';
+                return Promise.reject(error);
+            };
+            if (!['DIGITOVER', 'DIGITUNDER'].includes(contract_type)) {
+                return rejectConfiguration('Matching Pair requires Digit Over 2 or Digit Under 7.');
+            }
+            const types = this.options?.contractTypes;
+            if (!Array.isArray(types) || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER')) {
+                return rejectConfiguration('Matching Pair requires both Digit Over and Digit Under.');
+            }
+            if (this.tradeOptions?.basis !== 'stake') {
+                return rejectConfiguration('Matching Pair requires a stake-based trade.');
+            }
+            if (this.is_proposal_subscription_required) {
+                return rejectConfiguration('Matching Pair requires direct stake purchases; remove payout-based blocks.');
+            }
+            if (!this.canAttemptPurchase(contract_type)) return Promise.resolve();
+            try {
+                const risk = this.matchingOverUnderRisk;
+                const profit = matchingOverUnderProfit(risk);
+                const amount = matchingOverUnderStake(risk, this.data?.contract, this.tradeOptions.amount,
+                    getDecimalPlaces(this.tradeOptions.currency));
+                if (!Number.isFinite(amount) || amount <= 0) throw new Error('Matching Pair stake must be positive.');
+                if (risk.stopLoss > 0 && profit - amount < -risk.stopLoss - 1e-9) {
+                    throw new Error('The next stake would exceed the Matching Pair stop loss.');
+                }
+                this.markPurchaseAttempt();
+                const build = (type, options) => tradeOptionToBuy(type, {
+                    ...options, amount, prediction: type === 'DIGITOVER' ? 2 : 7,
+                    barrierOffset: undefined, secondBarrierOffset: undefined,
+                });
+                this.tradeOptions.amount = amount;
+                return this.purchaseDirect(contract_type, build, undefined, true).then(result => {
+                    risk.lastContractId = this.last_buy?.contract_id ?? null;
+                    if (risk.lastContractId == null) {
+                        const error = new Error('Missing Matching Pair purchase confirmation; check the account before restarting.');
+                        error.code = 'ContractCreationFailure';
+                        throw error;
+                    }
+                    return result;
+                });
+            } catch (error) {
+                this.resetPurchaseAttempt();
+                return rejectConfiguration(error?.message || 'Unable to prepare the Matching Pair purchase.');
+            }
         }
 
         purchaseOverrideContractType(contract_type) {

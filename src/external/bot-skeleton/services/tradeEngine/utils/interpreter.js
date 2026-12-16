@@ -131,6 +131,11 @@ const Interpreter = () => {
             'purchase',
             createAsync(js_interpreter, bot_interface.purchase)
         );
+        js_interpreter.setProperty(
+            pseudo_bot_interface,
+            'purchaseMatchingOverUnder',
+            createAsync(js_interpreter, bot_interface.purchaseMatchingOverUnder)
+        );
         js_interpreter.setProperty(pseudo_bot_interface, 'runThirdTickAnchorDiffers', createAsync(js_interpreter, bot_interface.runThirdTickAnchorDiffers));
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrix', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrix));
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrixLeast', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrixLeast));

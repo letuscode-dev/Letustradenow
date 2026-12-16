@@ -165,6 +165,24 @@ it('returns the parity of identical digits only and requires both contracts', ()
     expect(engine.getMatchingOddEvenPair()).toBe(-1);
 });
 
+it('selects Over or Under for identical digits only when both types are enabled', () => {
+    const ticks = [{ epoch: 1, quote: 100 }, { epoch: 2, quote: 100 }];
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITOVER', 'DIGITUNDER'] };
+    const getCachedTicks = jest.fn(() => ticks);
+    engine.$scope = { ticksService: { getCachedTicks } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    for (let previous = 0; previous < 10; previous += 1) for (let current = 0; current < 10; current += 1) {
+        ticks[0].quote = 100 + previous / 100; ticks[1].quote = 100 + current / 100;
+        expect(engine.getMatchingOverUnderPair()).toBe(previous === current ? current % 2 : -1);
+    }
+    expect(getCachedTicks).toHaveBeenCalledTimes(100);
+    engine.options.contractTypes = ['DIGITOVER'];
+    expect(engine.getMatchingOverUnderPair()).toBe(-1);
+    engine.options.contractTypes = ['DIGITEVEN', 'DIGITODD'];
+    expect(engine.getMatchingOverUnderPair()).toBe(-1);
+});
+
 it('waits for a clean matching pair after a feed gap or connection change', () => {
     const ticks = [{ epoch: 1, quote: 1.03 }, { epoch: 2, quote: 1.03 }];
     let discardedEpoch = 1;

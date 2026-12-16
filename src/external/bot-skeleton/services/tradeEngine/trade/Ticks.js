@@ -211,6 +211,13 @@ export default Engine =>
             return pair === 0 ? 0 : pair === 3 ? 1 : -1;
         }
 
+        getMatchingOverUnderPair() {
+            const types = this.options?.contractTypes;
+            if (!Array.isArray(types) || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER')) return -1;
+            const pair = this.getOddEvenPair(true);
+            return pair === 0 ? 0 : pair === 3 ? 1 : -1;
+        }
+
         // Encode the previous and current digit parities as two bits. A single
         // synchronous cache read serves both the transition and matching bots.
         getOddEvenPair(requireIdentical = false) {

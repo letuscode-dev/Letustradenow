@@ -80,3 +80,7 @@ window.Blockly.Blocks.odd_even_matching_pair = {
 };
 window.Blockly.JavaScript.javascriptGenerator.forBlock.odd_even_matching_pair = () =>
     ['Bot.getMatchingOddEvenPair()', window.Blockly.JavaScript.javascriptGenerator.ORDER_FUNCTION_CALL];
+
+window.Blockly.Blocks.matching_over_under_pair = { ...window.Blockly.Blocks.odd_even_matching_pair };
+window.Blockly.JavaScript.javascriptGenerator.forBlock.matching_over_under_pair = () =>
+    ['Bot.getMatchingOverUnderPair()', window.Blockly.JavaScript.javascriptGenerator.ORDER_FUNCTION_CALL];
