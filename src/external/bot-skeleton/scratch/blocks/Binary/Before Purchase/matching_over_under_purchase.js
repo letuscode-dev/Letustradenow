@@ -26,21 +26,22 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.matching_over_under_purch
 
 window.Blockly.Blocks.matching_over_under_setup = {
     init() {
-        this.jsonInit({ message0: localize('Matching Pair risk: stop loss %1 Martingale %2 multiplier %3 base stake %4'),
+        this.jsonInit({ message0: localize('Matching Pair risk: stop loss %1 Martingale %2 multiplier %3 base stake %4 markets %5'),
             args0: [{ type: 'input_value', name: 'STOP', check: 'Number' },
                 { type: 'input_value', name: 'MARTINGALE', check: 'Boolean' },
                 { type: 'input_value', name: 'MULTIPLIER', check: 'Number' },
-                { type: 'input_value', name: 'BASE', check: 'Number' }],
+                { type: 'input_value', name: 'BASE', check: 'Number' },
+                { type: 'input_value', name: 'MARKETS', check: 'String' }],
             previousStatement: null, nextStatement: null, colour: window.Blockly.Colours.Base.colour,
             colourSecondary: window.Blockly.Colours.Base.colourSecondary, colourTertiary: window.Blockly.Colours.Base.colourTertiary,
-            tooltip: localize('Zero disables the monetary stop loss. Martingale off retains the existing recovery formula.') });
+            tooltip: localize('Enter ALL, CURRENT, or comma-separated Volatility symbols. Zero disables stop loss; Martingale off retains the existing recovery formula.') });
     },
     customContextMenu(menu) { modifyContextMenu(menu); },
 };
 window.Blockly.JavaScript.javascriptGenerator.forBlock.matching_over_under_setup = block => {
     const generator = window.Blockly.JavaScript.javascriptGenerator;
     const read = (name, fallback) => generator.valueToCode(block, name, generator.ORDER_NONE) || fallback;
-    return `Bot.configureMatchingOverUnderRisk(${read('STOP', '0')}, ${read('MARTINGALE', 'false')}, ${read('MULTIPLIER', '2')}, ${read('BASE', '0')});\n`;
+    return `Bot.configureMatchingOverUnderRisk(${read('STOP', '0')}, ${read('MARTINGALE', 'false')}, ${read('MULTIPLIER', '2')}, ${read('BASE', '0')});\nBot.startMatchingOverUnderScan(${read('MARKETS', "'ALL'")});\n`;
 };
 
 window.Blockly.Blocks.matching_over_under_continue = {

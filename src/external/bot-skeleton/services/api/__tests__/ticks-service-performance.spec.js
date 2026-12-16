@@ -89,6 +89,21 @@ it('shares a pending subscription attempt for the same market', async () => {
     await first;
 });
 
+it('requests only the needed tick history for a short scan subscription', async () => {
+    api_base.api = { send: jest.fn(async () => ({ history: { times: [1, 2], prices: [10, 11] } })) };
+    await expect(service.requestTicks({ symbol: 'R_50', style: 'ticks', count: 2 })).resolves.toHaveLength(2);
+    expect(api_base.api.send).toHaveBeenCalledWith(expect.objectContaining({ ticks_history: 'R_50', count: 2, subscribe: 1 }));
+});
+
+it('detaches a scan listener without removing other market listeners', () => {
+    const first = jest.fn(), second = jest.fn();
+    service.tickListeners = service.tickListeners.setIn(['R_50', 'scan'], first).setIn(['R_50', 'other'], second);
+    service.detachTickListener('R_50', 'scan');
+    service.updateTicksAndCallListeners('R_50', [{ epoch: 1, quote: 1 }], { live: true });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+});
+
 it('tracks scan freshness until the tip becomes stale and notices a new tick', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(10000);
     service.updateTicksAndCallListeners('R_50', [{ epoch: 1, quote: 10 }]);
@@ -115,6 +130,7 @@ it('updates live tick snapshots in order without mutating earlier snapshots or n
     expect(current[999]).toEqual({ epoch: 1001, quote: 1000 });
     expect(old[0].epoch).toBe(1);
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(current, { live: true });
     receive({ data: { msg_type: 'tick', tick: { symbol: 'R_50', id: 'feed', epoch: 1001, quote: 1000 } } });
     expect(listener).toHaveBeenCalledTimes(1);
     expect(service.getLastDiscardedTickEpoch('R_50')).toBe(1001);

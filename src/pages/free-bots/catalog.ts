@@ -12,7 +12,7 @@ export const FREE_BOTS: FreeBot[] = [{
 }, {
     id: 'matching-odd-even-bot',
     title: 'Matching Pair Over 2 Under 7 Bot',
-    description: 'Automatically buys Over 2 after two identical even digits or Under 7 after two identical odd digits. Keep both contract types enabled.',
-    tags: ['Over 2 / Under 7', 'Identical digits', 'Configurable recovery'],
+    description: 'Scans selected Volatility markets and buys Over 2 after identical even digits or Under 7 after identical odd digits. One contract at a time.',
+    tags: ['Over 2 / Under 7', 'Multi-market scan', 'Configurable recovery'],
     xml: MATCHING_ODD_EVEN_XML,
 }];

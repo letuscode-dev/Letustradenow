@@ -8,6 +8,8 @@ import { api_base } from '../../api/api-base';
 import { quietGapPipReady } from '../utils/pip-size';
 import { getDirection, getLastDigit } from '../utils/helpers';
 import { expectPositiveInteger } from '../utils/sanitize';
+import { isCurrentMatchingSignal } from '../utils/matching-over-under-signal';
+import { resolveMirrorMarkets } from '../utils/volatility-markets';
 import * as constants from './state/constants';
 
 let tickListenerKey;
@@ -65,6 +67,7 @@ export default Engine =>
                     key: tickListenerKey,
                 });
                 const callback = ticks => {
+                    if (this.matchingOverUnderScan) return;
                     if (this.is_proposal_subscription_required) {
                         this.checkProposalReady();
                     }
@@ -214,14 +217,106 @@ export default Engine =>
         getMatchingOverUnderPair() {
             const types = this.options?.contractTypes;
             if (!Array.isArray(types) || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER')) return -1;
+            const scan = this.matchingOverUnderScan;
+            if (scan) {
+                const signal = scan.pending;
+                scan.pending = null;
+                scan.armed = null;
+                if (!signal || scan.stopped || api_base.api !== scan.api || api_base.api?.connection !== scan.connection ||
+                    api_base.account_info?.loginid !== scan.account || this.$scope.stopped) return -1;
+                if (!isCurrentMatchingSignal(this.$scope.ticksService, signal)) return -1;
+                scan.armed = signal;
+                return signal.parity;
+            }
             const pair = this.getOddEvenPair(true);
             return pair === 0 ? 0 : pair === 3 ? 1 : -1;
         }
 
+        async startMatchingOverUnderScan(markets) {
+            const api = api_base.api, connection = api?.connection, account = api_base.account_info?.loginid;
+            if (!api || !connection || connection.readyState !== 1 || !account) {
+                const error = new Error('Connect to an account before starting the volatility scan.');
+                error.code = 'ContractCreationFailure'; throw error;
+            }
+            const types = this.options?.contractTypes;
+            if (!Array.isArray(types) || !types.includes('DIGITOVER') || !types.includes('DIGITUNDER')) {
+                const error = new Error('Select both Digit Over and Digit Under before starting the volatility scan.');
+                error.code = 'ContractCreationFailure'; throw error;
+            }
+            const scan = { api, connection, account, pending: null, armed: null, stopped: false,
+                ready: false, sources: new Map(), seen: new Map(), keys: [], sequence: 0 };
+            this.matchingOverUnderScan = scan;
+            const fail = message => {
+                if (scan.stopped || this.$scope.stopped) return;
+                scan.stopped = true; scan.pending = null; scan.armed = null;
+                this.$scope.observer.emit('Error', { code: 'ContractCreationFailure', message });
+            };
+            scan.onClose = () => fail('Volatility scan disconnected. Check the account and open contracts before restarting.');
+            connection.addEventListener?.('close', scan.onClose);
+            try {
+                const selected = String(markets ?? 'ALL').trim().toUpperCase();
+                const symbols = selected === 'CURRENT' ? [this.options.symbol] : await resolveMirrorMarkets(selected, api, ['DIGITOVER', 'DIGITUNDER']);
+                if (!symbols.length || symbols.some(symbol => !symbol)) throw new Error('Select at least one market.');
+                scan.symbols = symbols;
+                const monitor = async symbol => {
+                    const callback = (ticks, metadata) => {
+                        if (!metadata?.live || !scan.ready || scan.stopped || this.$scope.stopped) return;
+                        if (api_base.api !== api || api_base.api?.connection !== connection || connection.readyState !== 1 ||
+                            api_base.account_info?.loginid !== account) {
+                            fail('The account or connection changed during the volatility scan. Check the account before restarting.');
+                            return;
+                        }
+                        const last = getLast(ticks);
+                        if (!last) return;
+                        const previousLive = scan.seen.get(symbol);
+                        scan.seen.set(symbol, Number(last.epoch));
+                        if (previousLive == null) return;
+                        const previous = ticks[ticks.length - 2];
+                        if (!previous || Number(previous.epoch) !== previousLive) return;
+                        const state = this.store.getState();
+                        if (state.scope !== constants.BEFORE_PURCHASE || !state.proposalsReady ||
+                            this.is_purchase_attempt_in_progress || scan.pending || scan.armed) return;
+                        const pair = this.getOddEvenPair(true, symbol, scan.sources);
+                        if (pair !== 0 && pair !== 3) return;
+                        scan.pending = { symbol, previousEpoch: Number(previous.epoch), previousQuote: Number(previous.quote),
+                            epoch: Number(last.epoch), quote: Number(last.quote), parity: pair === 0 ? 0 : 1 };
+                        this.store.dispatch({ type: constants.NEW_TICK, payload: `matching-scan-${++scan.sequence}` });
+                    };
+                    const key = await this.$scope.ticksService.monitor({ symbol, callback, count: 2 });
+                    if (scan.stopped || this.$scope.stopped) {
+                        this.$scope.ticksService.detachTickListener?.(symbol, key);
+                        return;
+                    }
+                    scan.keys.push({ symbol, key });
+                };
+                for (let i = 0; i < symbols.length; i += 5) {
+                    await Promise.all(symbols.slice(i, i + 5).map(monitor));
+                    if (scan.stopped || this.$scope.stopped || api_base.api !== api || connection.readyState !== 1 ||
+                        api_base.account_info?.loginid !== account) throw new Error('The volatility scan was interrupted during setup.');
+                }
+                scan.ready = true;
+            } catch (error) {
+                scan.stopped = true;
+                connection.removeEventListener?.('close', scan.onClose);
+                scan.keys.forEach(({ symbol, key }) => this.$scope.ticksService.detachTickListener?.(symbol, key));
+                const failure = new Error(error?.message || 'Could not start the volatility scan.');
+                failure.code = 'ContractCreationFailure'; throw failure;
+            }
+        }
+
+        stopMatchingOverUnderScan() {
+            const scan = this.matchingOverUnderScan;
+            if (!scan) return;
+            scan.stopped = true; scan.pending = null; scan.armed = null;
+            scan.connection?.removeEventListener?.('close', scan.onClose);
+            scan.keys.forEach(({ symbol, key }) => this.$scope.ticksService.detachTickListener?.(symbol, key));
+            this.matchingOverUnderScan = null;
+        }
+
         // Encode the previous and current digit parities as two bits. A single
         // synchronous cache read serves both the transition and matching bots.
-        getOddEvenPair(requireIdentical = false) {
-            const ticks = this.$scope.ticksService.getCachedTicks(this.symbol);
+        getOddEvenPair(requireIdentical = false, symbol = this.symbol, sources = null) {
+            const ticks = this.$scope.ticksService.getCachedTicks(symbol);
             if (!Array.isArray(ticks) || ticks.length < 2) return -1;
             const previous = ticks[ticks.length - 2], current = ticks[ticks.length - 1];
             if (previous?.epoch == null || current?.epoch == null || previous.epoch === '' || current.epoch === '' ||
@@ -229,18 +324,19 @@ export default Engine =>
                 Number(previous.epoch) < 0 || Number(previous.epoch) >= Number(current.epoch)) return -1;
             // A discarded live update makes the cached pair non-consecutive. Wait
             // until both cached ticks occur after that update before trading.
-            const discardedEpoch = this.$scope.ticksService.getLastDiscardedTickEpoch?.(this.symbol);
+            const discardedEpoch = this.$scope.ticksService.getLastDiscardedTickEpoch?.(symbol);
             if (discardedEpoch != null && Number(previous.epoch) <= Number(discardedEpoch)) return -1;
-            const connection = api_base.api?.connection, source = this.oddEvenTickSource;
+            const connection = api_base.api?.connection, source = sources ? sources.get(symbol) : this.oddEvenTickSource;
+            const setSource = value => { if (sources) sources.set(symbol, value); else this.oddEvenTickSource = value; };
             if (connection && typeof connection.readyState === 'number' && connection.readyState !== 1) {
-                this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: null, wasClosed: true };
+                setSource({ symbol, connection, blockedEpoch: null, wasClosed: true });
                 return -1;
             }
-            if (source && (source.symbol !== this.symbol || source.connection !== connection)) {
-                this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: Number(current.epoch) };
+            if (source && (source.symbol !== symbol || source.connection !== connection)) {
+                setSource({ symbol, connection, blockedEpoch: Number(current.epoch) });
                 return -1;
             }
-            if (!source) this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: null };
+            if (!source) setSource({ symbol, connection, blockedEpoch: null });
             else if (source.wasClosed) {
                 source.wasClosed = false;
                 source.blockedEpoch = Number(current.epoch);
@@ -250,7 +346,7 @@ export default Engine =>
                 if (Number(previous.epoch) < source.blockedEpoch) return -1;
                 source.blockedEpoch = null;
             }
-            const livePip = api_base.pip_sizes?.[this.symbol], cachedPip = this.$scope.ticksService.pipSizes?.[this.symbol];
+            const livePip = api_base.pip_sizes?.[symbol], cachedPip = this.$scope.ticksService.pipSizes?.[symbol];
             const pip = validTickPrecision(livePip) ? Number(livePip) : validTickPrecision(cachedPip) ? Number(cachedPip) : null;
             if (pip === null) return -1;
             const previousQuote = tickQuote(previous), currentQuote = tickQuote(current);

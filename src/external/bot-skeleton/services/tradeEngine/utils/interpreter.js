@@ -136,6 +136,11 @@ const Interpreter = () => {
             'purchaseMatchingOverUnder',
             createAsync(js_interpreter, bot_interface.purchaseMatchingOverUnder)
         );
+        js_interpreter.setProperty(
+            pseudo_bot_interface,
+            'startMatchingOverUnderScan',
+            createAsync(js_interpreter, bot_interface.startMatchingOverUnderScan)
+        );
         js_interpreter.setProperty(pseudo_bot_interface, 'runThirdTickAnchorDiffers', createAsync(js_interpreter, bot_interface.runThirdTickAnchorDiffers));
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrix', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrix));
         js_interpreter.setProperty(pseudo_bot_interface, 'runAnchorTransitionMatrixLeast', createAsync(js_interpreter, bot_interface.runAnchorTransitionMatrixLeast));
@@ -547,6 +552,7 @@ const Interpreter = () => {
             try {
                 $scope.stopped = true;
                 $scope.is_error_triggered = false;
+                bot.tradeEngine.stopMatchingOverUnderScan?.();
                 globalObserver.emit('bot.stop');
                 const { ticksService } = $scope;
                 // Unsubscribe previous ticks_history subscription

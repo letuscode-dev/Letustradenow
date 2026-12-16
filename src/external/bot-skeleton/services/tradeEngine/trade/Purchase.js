@@ -33,6 +33,7 @@ import {
     releaseLongAbsenceReturnActiveTrade,
 } from '../utils/long-absence-return-differs';
 import { createMatchingOverUnderRisk, matchingOverUnderProfit, matchingOverUnderStake } from '../utils/matching-over-under-risk';
+import { isCurrentMatchingSignal } from '../utils/matching-over-under-signal';
 import { getPurchaseMarketName, logConfirmedPurchase } from '../utils/purchase-journal';
 import {
     createRiseFallHedgeState,
@@ -331,6 +332,17 @@ export default Engine =>
             }
             if (!this.canAttemptPurchase(contract_type)) return Promise.resolve();
             try {
+                const scan = this.matchingOverUnderScan;
+                let targetSymbol = this.tradeOptions.symbol;
+                if (scan) {
+                    const signal = scan.armed;
+                    scan.armed = null;
+                    if (scan.stopped || !signal || signal.parity !== (contract_type === 'DIGITOVER' ? 0 : 1) ||
+                        api_base.api !== scan.api || api_base.api?.connection !== scan.connection || scan.connection.readyState !== 1 ||
+                        api_base.account_info?.loginid !== scan.account || this.$scope.stopped ||
+                        !isCurrentMatchingSignal(this.$scope.ticksService, signal)) return Promise.resolve();
+                    targetSymbol = signal.symbol;
+                }
                 const risk = this.matchingOverUnderRisk;
                 const profit = matchingOverUnderProfit(risk);
                 const amount = matchingOverUnderStake(risk, this.data?.contract, this.tradeOptions.amount,
@@ -341,7 +353,7 @@ export default Engine =>
                 }
                 this.markPurchaseAttempt();
                 const build = (type, options) => tradeOptionToBuy(type, {
-                    ...options, amount, prediction: type === 'DIGITOVER' ? 2 : 7,
+                    ...options, symbol: targetSymbol, amount, prediction: type === 'DIGITOVER' ? 2 : 7,
                     barrierOffset: undefined, secondBarrierOffset: undefined,
                 });
                 this.tradeOptions.amount = amount;

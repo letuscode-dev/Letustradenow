@@ -36,10 +36,11 @@ export const createMatchingOddEvenXml = (xml: string) => {
         <value name="MARTINGALE">${variable('matching_martingale', 'Martingale enabled')}</value>
         <value name="MULTIPLIER">${variable('matching_multiplier', 'Martingale multiplier')}</value>
         <value name="BASE">${variable('}JBS(IGZVJxQ4aTX_jAu', 'Stake')}</value>
+        <value name="MARKETS">${variable('matching_markets', 'Volatility markets (ALL, CURRENT or symbols)')}</value>
       </block></next></block>`;
-    const catchTick = `<next>${set('matching_stop_loss', 'Stop loss (0 disables)', number(0),
+    const catchTick = `<next>${set('matching_markets', 'Volatility markets (ALL, CURRENT or symbols)', '<block type="text"><field name="TEXT">ALL</field></block>', set('matching_stop_loss', 'Stop loss (0 disables)', number(0),
         set('matching_martingale', 'Martingale enabled', '<block type="logic_boolean"><field name="BOOL">FALSE</field></block>',
-            set('matching_multiplier', 'Martingale multiplier', number(2), setup)))}</next>`;
+            set('matching_multiplier', 'Martingale multiplier', number(2), setup))))}</next>`;
     const oldTradeType = '<field name="TRADETYPE_LIST">evenodd</field>';
     const oldPrediction = 'has_prediction="false"';
     const durationUnit = '<field name="DURATIONTYPE_LIST">t</field>';
@@ -48,7 +49,7 @@ export const createMatchingOddEvenXml = (xml: string) => {
     }
     const tradeAgain = /<block type="trade_again"[^>]*><\/block>/;
     if (!tradeAgain.test(prefix)) throw new Error('The Odd Even trade-again block is missing.');
-    const extraVariables = '<variable id="matching_stop_loss">Stop loss (0 disables)</variable><variable id="matching_martingale">Martingale enabled</variable><variable id="matching_multiplier">Martingale multiplier</variable>';
+    const extraVariables = '<variable id="matching_markets">Volatility markets (ALL, CURRENT or symbols)</variable><variable id="matching_stop_loss">Stop loss (0 disables)</variable><variable id="matching_martingale">Martingale enabled</variable><variable id="matching_multiplier">Martingale multiplier</variable>';
     const updated = prefix.replace(oldInitialization, catchTick).replace(oldVariable, signalVariable)
         .replace('</variables>', `${extraVariables}</variables>`)
         .replace(tradeAgain, '<block type="matching_over_under_continue"></block>')

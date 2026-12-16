@@ -211,6 +211,10 @@ export default class TicksService {
         await this.unsubscribeIfEmptyListeners(options);
     }
 
+    detachTickListener(symbol, key) {
+        if (this.tickListeners.hasIn([symbol, key])) this.tickListeners = this.tickListeners.deleteIn([symbol, key]);
+    }
+
     async unsubscribeIfEmptyListeners(options) {
         const { symbol, granularity } = options;
 
@@ -248,7 +252,7 @@ export default class TicksService {
         this.subscriptions = new ImmutableMap();
     }
 
-    updateTicksAndCallListeners(symbol, ticks) {
+    updateTicksAndCallListeners(symbol, ticks, metadata) {
         if (this.ticks.get(symbol) === ticks) {
             return;
         }
@@ -257,7 +261,7 @@ export default class TicksService {
         const listeners = this.tickListeners.get(symbol);
 
         if (listeners) {
-            listeners.forEach(callback => callback(ticks));
+            listeners.forEach(callback => callback(ticks, metadata));
         }
     }
 
@@ -288,7 +292,7 @@ export default class TicksService {
                         if (latest && latest.epoch >= nextTick.epoch) {
                             this.lastDiscardedTickEpoch.set(symbol, latest.epoch);
                         }
-                        this.updateTicksAndCallListeners(symbol, updateTicks(cachedTicks, nextTick));
+                        this.updateTicksAndCallListeners(symbol, updateTicks(cachedTicks, nextTick), { live: true });
                     }
                 }
 
@@ -346,7 +350,7 @@ export default class TicksService {
             ticks_history: symbol === 'na' ? 'R_100' : symbol,
             subscribe: 1,
             end: 'latest',
-            count: 1000,
+            count: Number.isInteger(options.count) && options.count > 0 ? Math.min(options.count, 1000) : 1000,
             granularity: granularity ? Number(granularity) : undefined,
             style,
         };

@@ -27,9 +27,9 @@ it('keeps the original trading and recovery blocks and removes manual side selec
     const originalInit = original.querySelector('statement[name="INITIALIZATION"]')!.cloneNode(true) as Element;
     const matchingInit = matching.querySelector('statement[name="INITIALIZATION"]')!.cloneNode(true) as Element;
     originalInit.querySelector('block[id="xZ-iiWNwmtD[BLAGOBV,"]')!.parentElement!.remove();
-    const stopSetting = Array.from(matchingInit.querySelectorAll('block[type="variables_set"]'))
-        .find(block => block.querySelector('field[name="VAR"]')?.textContent === 'Stop loss (0 disables)')!;
-    stopSetting.parentElement!.remove();
+    const marketSetting = Array.from(matchingInit.querySelectorAll('block[type="variables_set"]'))
+        .find(block => block.querySelector('field[name="VAR"]')?.textContent === 'Volatility markets (ALL, CURRENT or symbols)')!;
+    marketSetting.parentElement!.remove();
     expect(serialize(matchingInit)).toBe(serialize(originalInit));
     expect(matching.querySelector('field[name="TYPE_LIST"]')?.textContent).toBe('both');
     expect(matching.querySelector('value[name="PREDICTION"] field[name="NUM"]')?.textContent).toBe('2');
@@ -38,6 +38,7 @@ it('keeps the original trading and recovery blocks and removes manual side selec
     expect(setting('Stop loss (0 disables)')?.querySelector('field[name="NUM"]')?.textContent).toBe('0');
     expect(setting('Martingale enabled')?.querySelector('field[name="BOOL"]')?.textContent).toBe('FALSE');
     expect(setting('Martingale multiplier')?.querySelector('field[name="NUM"]')?.textContent).toBe('2');
+    expect(setting('Volatility markets (ALL, CURRENT or symbols)')?.querySelector('field[name="TEXT"]')?.textContent).toBe('ALL');
     expect(matching.querySelector('block[type="set_catch_every_tick"] field[name="NUM"]')?.textContent).toBe('1');
     expect(matching.querySelectorAll('block[type="matching_over_under_pair"]')).toHaveLength(1);
     expect(matching.querySelectorAll('block[type="matching_over_under_purchase"]')).toHaveLength(2);
@@ -102,12 +103,16 @@ it('runs the real Blockly generator and interpreter with one analysis and at mos
         const setupBlock = workspace.getAllBlocks(false).find(block => block.type === 'matching_over_under_setup');
         window.Blockly.JavaScript.variableDB_.getName = (id: string) => ({
             matching_stop_loss: 'stopLoss', matching_martingale: 'martingale', matching_multiplier: 'multiplier',
+            matching_markets: 'markets',
             '}JBS(IGZVJxQ4aTX_jAu': 'base',
         }[id] || 'signal');
         const configure = jest.fn();
-        new Function('Bot', 'stopLoss', 'martingale', 'multiplier', 'base', generator.blockToCode(setupBlock))(
-            { configureMatchingOverUnderRisk: configure }, 5, true, 2, 0.35);
+        const startScan = jest.fn();
+        const setupCode = generator.blockToCode(setupBlock);
+        new Function('Bot', 'stopLoss', 'martingale', 'multiplier', 'base', 'markets', setupCode)(
+            { configureMatchingOverUnderRisk: configure, startMatchingOverUnderScan: startScan }, 5, true, 2, 0.35, 'R_10,1HZ75V');
         expect(configure).toHaveBeenCalledWith(5, true, 2, 0.35);
+        expect(startScan).toHaveBeenCalledWith('R_10,1HZ75V');
         const continueXml = Blockly.utils.xml.textToDom('<xml></xml>');
         continueXml.appendChild(full.querySelector('block[type="matching_over_under_continue"]').cloneNode(true));
         Blockly.Xml.domToWorkspace(continueXml, workspace);
@@ -137,6 +142,22 @@ it('runs the real Blockly generator and interpreter with one analysis and at mos
             expect(purchaseMatchingOverUnder.mock.calls.length).toBeLessThanOrEqual(1);
         }
         const Interpreter = require('@deriv/js-interpreter').default || require('@deriv/js-interpreter');
+        const setupEvents: string[] = [];
+        await new Promise<void>((resolve, reject) => {
+            const advance = () => { try { if (!interpreter.run()) resolve(); } catch (error) { reject(error); } };
+            const interpreter: { run: () => boolean } = new Interpreter(`var stopLoss = 0, martingale = false, multiplier = 2, base = 0.35, markets = 'ALL'; ${setupCode} Bot.afterSetup();`, (instance, scope) => {
+                const bot = instance.nativeToPseudo({});
+                instance.setProperty(bot, 'configureMatchingOverUnderRisk', instance.createNativeFunction(() => { setupEvents.push('configure'); }));
+                instance.setProperty(bot, 'startMatchingOverUnderScan', instance.createAsyncFunction((markets, callback) => {
+                    expect(markets).toBe('ALL'); setupEvents.push('start');
+                    setTimeout(() => { setupEvents.push('ready'); callback(); advance(); }, 0);
+                }));
+                instance.setProperty(bot, 'afterSetup', instance.createNativeFunction(() => { setupEvents.push('after'); }));
+                instance.setProperty(scope, 'Bot', bot);
+            });
+            advance();
+        });
+        expect(setupEvents).toEqual(['configure', 'start', 'ready', 'after']);
         for (const pair of [0, 1, -1]) {
             const bought: string[] = [];
             await new Promise<void>((resolve, reject) => {

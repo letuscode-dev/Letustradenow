@@ -720,6 +720,7 @@ const getBotInterface = tradeEngine => {
         configureMatchingOverUnderRisk: (stopLoss, martingale, multiplier, stake) =>
             tradeEngine.configureMatchingOverUnderRisk(stopLoss, martingale, multiplier, stake),
         matchingOverUnderMayContinue: () => tradeEngine.matchingOverUnderMayContinue(),
+        startMatchingOverUnderScan: markets => tradeEngine.startMatchingOverUnderScan(markets),
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),
