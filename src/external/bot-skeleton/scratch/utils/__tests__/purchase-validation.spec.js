@@ -63,6 +63,14 @@ describe('Free bot purchase validation', () => {
         runner.isDescendantOf = () => false;
         expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
     });
+    it('recognizes the Odd Even bot single-attempt purchase in purchase conditions', () => {
+        const block = makeBlock('odd_even_single_purchase', { isDescendantOf: type => type === 'before_purchase' });
+        const workspace = makeWorkspace(block);
+        window.Blockly = { derivWorkspace: workspace };
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(true);
+        block.disabled = true;
+        expect(isAllRequiredBlocksEnabled(workspace)).toBe(false);
+    });
 });
 
 it('accepts the new runner as a purchase block only inside purchase conditions', () => {

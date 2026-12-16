@@ -7,6 +7,7 @@ import './get_ohlc';
 import './check_direction';
 import './tick_analysis';
 import './last_digit';
+import './odd_even_fast_digit';
 import './third_tick_anchor_differs';
 import './anchor_transition_matrix';
 import './frequency_group_differs';

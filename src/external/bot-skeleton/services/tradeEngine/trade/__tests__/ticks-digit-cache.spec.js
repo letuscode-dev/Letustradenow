@@ -4,6 +4,34 @@ import * as tickHelpers from '../../utils/helpers';
 
 jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 
+it('reads the current digit synchronously from the cache and rejects uncertain precision', () => {
+    const tick = { quote: 123.45 };
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10';
+    engine.$scope = { ticksService: { getLatestTick: jest.fn(() => tick) } };
+    api_base.pip_sizes = { JD10: 2 };
+    const format = jest.spyOn(Number.prototype, 'toFixed');
+    try {
+        expect(engine.getCachedLastDigit()).toBe(5);
+        expect(engine.getCachedLastDigit()).toBe(5);
+        expect(format).toHaveBeenCalledTimes(1);
+        tick.quote = 123.4;
+        expect(engine.getCachedLastDigit()).toBe(0);
+        api_base.pip_sizes.JD10 = 0;
+        expect(engine.getCachedLastDigit()).toBe(-1);
+        tick.quote = 123;
+        expect(engine.getCachedLastDigit()).toBe(3);
+        delete api_base.pip_sizes.JD10;
+        expect(engine.getCachedLastDigit()).toBe(-1);
+        engine.$scope.ticksService.pipSizes = { JD10: 2 };
+        expect(engine.getCachedLastDigit()).toBe(0);
+        tick.quote = NaN;
+        expect(engine.getCachedLastDigit()).toBe(-1);
+        engine.$scope.ticksService.getLatestTick.mockReturnValue(null);
+        expect(engine.getCachedLastDigit()).toBe(-1);
+    } finally { format.mockRestore(); }
+});
+
 it('reuses digits for unchanged ticks but responds to quote, epoch and precision changes', () => {
     const quotes = [{ epoch: 1, quote: 100.12 }, { epoch: 2, quote: 100.34 }];
     const Engine = Ticks(class {});

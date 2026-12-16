@@ -6,6 +6,7 @@ import './override_contract_type_purchase';
 import './apollo_purchase';
 import './apollo_purchase2';
 import './purchase';
+import './odd_even_single_purchase';
 import './ask_price';
 import './payout';
 import './set_catch_every_tick';

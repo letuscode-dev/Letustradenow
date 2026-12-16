@@ -708,7 +708,9 @@ const getBotInterface = tradeEngine => {
             }
             return tradeEngine.stop(...args);
         },
-        purchase: contract_type => tradeEngine.purchase(contract_type),
+        purchase: (contract_type, singleAttempt = false) => singleAttempt === true
+            ? tradeEngine.purchase(contract_type, true) : tradeEngine.purchase(contract_type),
+        getCachedLastDigit: () => tradeEngine.getCachedLastDigit(),
         runAnchorTransitionMatrix: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'most', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixLeast: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1) => runAnchorTransitionMatrix(stake, windowSize, 'least', takeProfit, stopLoss, martingale),
         runAnchorTransitionMatrixOver2: (stake, windowSize = 1000, takeProfit = 0, stopLoss = 0, martingale = 1, minimumProbability = 75) => runAnchorTransitionMatrix(stake, windowSize, 'over2', takeProfit, stopLoss, martingale, minimumProbability),

@@ -203,7 +203,28 @@ export default Engine =>
             );
         }
 
-        purchaseDirect(contract_type, purchase_builder = tradeOptionToBuy, purchase_builder_options) {
+        purchaseSingleAttempt(action, contract_type, details) {
+            this.singleAttemptPending = true;
+            this.earlySingleAttemptUpdates = new Map();
+            let request;
+            try { request = action(); } catch (error) { request = Promise.reject(error); }
+            return Promise.resolve(request).then(response => {
+                if (response?.error || response?.buy?.contract_id == null) throw response?.error || new Error('Missing purchase confirmation');
+                const result = this.handlePurchaseSuccess(response, contract_type, details);
+                this.singleAttemptPending = false;
+                this.replaySingleAttemptUpdate?.(response.buy.contract_id);
+                return result;
+            }).catch(error => {
+                this.singleAttemptPending = false;
+                this.earlySingleAttemptUpdates?.clear();
+                try { this.resetPurchaseAttemptOnError(error); } catch (_) { /* Release the purchase lock and strategy state. */ }
+                const failure = new Error(`Purchase was rejected or not confirmed; check the account before restarting. ${error?.message || error?.error?.message || ''}`.trim());
+                failure.code = 'ContractCreationFailure';
+                throw failure;
+            });
+        }
+
+        purchaseDirect(contract_type, purchase_builder = tradeOptionToBuy, purchase_builder_options, singleAttempt = false) {
             if (this.store.getState().scope !== BEFORE_PURCHASE) {
                 this.resetPurchaseAttempt();
                 return Promise.resolve();
@@ -214,6 +235,11 @@ export default Engine =>
 
             this.isSold = false;
 
+            if (singleAttempt === true) {
+                const pending = this.purchaseSingleAttempt(action, contract_type, { parameters: trade_option.parameters });
+                try { contractStatus({ id: 'contract.purchase_sent', data: this.tradeOptions.amount }); } catch (_) { /* Monitoring the buy takes priority. */ }
+                return pending;
+            }
             contractStatus({
                 id: 'contract.purchase_sent',
                 data: this.tradeOptions.amount,
@@ -319,7 +345,7 @@ export default Engine =>
                 });
         }
 
-        purchase(contract_type) {
+        purchase(contract_type, singleAttempt = false) {
             if (!this.canAttemptPurchase(contract_type)) {
                 return Promise.resolve();
             }
@@ -351,6 +377,11 @@ export default Engine =>
 
                 this.isSold = false;
 
+                if (singleAttempt === true) {
+                    const pending = this.purchaseSingleAttempt(action, contract_type, { symbol: purchaseSymbol, longcode: proposal.longcode });
+                    try { contractStatus({ id: 'contract.purchase_sent', data: price }); } catch (_) { /* Monitoring the buy takes priority. */ }
+                    return pending;
+                }
                 contractStatus({
                     id: 'contract.purchase_sent',
                     data: price,
@@ -388,7 +419,7 @@ export default Engine =>
                     .catch(error => this.resetPurchaseAttemptOnError(error));
             }
 
-            return this.purchaseDirect(contract_type);
+            return this.purchaseDirect(contract_type, undefined, undefined, singleAttempt);
         }
 
         /**

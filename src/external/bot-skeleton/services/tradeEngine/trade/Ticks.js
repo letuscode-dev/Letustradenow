@@ -118,6 +118,21 @@ export default Engine =>
                 });
         }
 
+        getCachedLastDigit() {
+            const latest = this.$scope.ticksService.getLatestTick(this.symbol);
+            if (!latest || latest.quote == null || typeof latest.quote === 'boolean' ||
+                (typeof latest.quote === 'string' && !latest.quote.trim())) return -1;
+            const validPip = value => value != null && typeof value !== 'boolean' && (typeof value !== 'string' || value.trim()) &&
+                Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 20;
+            const livePip = api_base.pip_sizes?.[this.symbol], cachedPip = this.$scope.ticksService.pipSizes?.[this.symbol];
+            const pip = validPip(livePip) ? Number(livePip) : validPip(cachedPip) ? Number(cachedPip) : null;
+            if (pip === null) return -1;
+            const quote = Number(latest.quote);
+            if (!Number.isFinite(quote) || (!quietGapPipReady(pip) && !Number.isInteger(quote))) return -1;
+            const digit = cachedTickDigit(latest, pip);
+            return Number.isInteger(digit) && digit >= 0 && digit <= 9 ? digit : -1;
+        }
+
         getLastDigit() {
             return this.getLastTick(false, true).then(tick => {
                 // Pip 0 rounds 4521.34 to 4521 and the last digit is no longer the

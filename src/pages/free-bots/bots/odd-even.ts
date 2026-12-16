@@ -6,7 +6,7 @@ import originalXml from './odd-even-original.xml';
 // accounting based on the confirmed buy price rather than an unrounded stake.
 const parityCondition = (property: 'EVEN' | 'ODD') => `<block type="math_number_property">
     <field name="PROPERTY">${property}</field>
-    <value name="NUMBER_TO_CHECK"><block type="last_digit"></block></value>
+    <value name="NUMBER_TO_CHECK"><block type="odd_even_fast_digit"></block></value>
   </block>`;
 const modeCondition = (mode: number) => `<block type="logic_compare"><field name="OP">EQ</field>
     <value name="A"><block type="variables_get"><field name="VAR" id="iqHy*;q,LSi-}EyE=[[2">Even_Or_Odd??_For_Even(0)_For_Odd(1)</field></block></value>
@@ -14,7 +14,7 @@ const modeCondition = (mode: number) => `<block type="logic_compare"><field name
   </block>`;
 const purchaseIfParity = (property: 'EVEN' | 'ODD') => `<block type="controls_if">
     <value name="IF0">${parityCondition(property)}</value>
-    <statement name="DO0"><block type="purchase"><field name="PURCHASE_LIST">DIGIT${property}</field></block></statement>
+    <statement name="DO0"><block type="odd_even_single_purchase"><field name="PURCHASE_LIST">DIGIT${property}</field></block></statement>
   </block>`;
 
 const optimizedPurchaseStack = `<block type="before_purchase" id="odd_even_before" collapsed="true" deletable="false" x="0" y="1033">
