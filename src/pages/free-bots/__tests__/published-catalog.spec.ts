@@ -3,6 +3,11 @@ jest.mock('../bots/odd-even-original.xml', () => {
     const path = require('path');
     return fs.readFileSync(path.join(process.cwd(), 'src/pages/free-bots/bots/odd-even-original.xml'), 'utf8');
 });
+jest.mock('@deriv-com/translations', () => ({
+    ...jest.requireActual('@deriv-com/translations'),
+    localize: (text: string, values: Record<string, string> = {}) =>
+        text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => values[key] ?? match),
+}));
 
 import { optimizeOddEvenXml } from '../bots/odd-even';
 import originalXml from '../bots/odd-even-original.xml';
@@ -50,15 +55,41 @@ const entry = (doc: Document, mode: number, digit: number) => {
     return { purchases, digitReads };
 };
 
-it('publishes only the supplied Odd Even bot, preserving trade and settlement stacks', () => {
+it('publishes only the supplied Odd Even bot and uses actual buy price for loss recovery', () => {
     expect(FREE_BOTS.map(bot => bot.id)).toEqual(['odd-even-bot']);
     const original = parse(originalXml), published = parse(FREE_BOTS[0].xml);
     expect(new XMLSerializer().serializeToString(published.querySelector('block[type="trade_definition"]')!))
         .toBe(new XMLSerializer().serializeToString(original.querySelector('block[type="trade_definition"]')!));
+    const expectedAfter = original.querySelector('block[type="after_purchase"]')!.cloneNode(true) as Element;
+    const lossChange = Array.from(expectedAfter.querySelectorAll('block[type="math_change"]'))
+        .find(block => child(block, 'field', 'VAR')?.textContent === 'Total_loss')!;
+    const delta = child(lossChange, 'value', 'DELTA')!;
+    const confirmedPrice = original.createElementNS(expectedAfter.namespaceURI, 'block');
+    confirmedPrice.setAttribute('type', 'read_details');
+    const detailIndex = original.createElementNS(expectedAfter.namespaceURI, 'field');
+    detailIndex.setAttribute('name', 'DETAIL_INDEX'); detailIndex.textContent = '2';
+    confirmedPrice.appendChild(detailIndex);
+    delta.replaceChild(confirmedPrice, blockIn(delta)!);
     expect(new XMLSerializer().serializeToString(published.querySelector('block[type="after_purchase"]')!))
-        .toBe(new XMLSerializer().serializeToString(original.querySelector('block[type="after_purchase"]')!));
+        .toBe(new XMLSerializer().serializeToString(expectedAfter));
     expect(published.querySelector('field[name="SYMBOL_LIST"]')?.textContent).toBe('JD10');
     expect(published.querySelector('field[name="TRADETYPE_LIST"]')?.textContent).toBe('evenodd');
+});
+
+it('uses the actual settled buy price at contract detail index 2', () => {
+    const { createDetails } = require('@/external/bot-skeleton/services/tradeEngine/utils/helpers');
+    const details = createDetails({ buy_price: 0.39, sell_price: 0, currency: 'USD',
+        transaction_ids: { buy: 1 }, entry_tick_time: 1, exit_tick_time: 2 });
+    expect(details[1]).toBe(0.39);
+    expect(details[3]).toBeCloseTo(-0.39);
+});
+
+it.each(['DIGITEVEN', 'DIGITODD'])('constructs a direct one-tick %s buy without a barrier', contractType => {
+    const { tradeOptionToBuy } = require('@/external/bot-skeleton/services/tradeEngine/utils/helpers');
+    const request = tradeOptionToBuy(contractType, { symbol: 'JD10', currency: 'USD', amount: 0.35,
+        duration: 1, duration_unit: 't', basis: 'stake' });
+    expect(request).toEqual({ buy: '1', price: 0.35, parameters: { amount: 0.35, basis: 'stake', contract_type: contractType,
+        currency: 'USD', duration: 1, duration_unit: 't', underlying_symbol: 'JD10' } });
 });
 
 it('preserves the original signals for every digit and mode with at most one digit read', () => {
@@ -99,6 +130,105 @@ it('loads the optimized purchase stack into a Blockly workspace', () => {
     }
 });
 
+it('generates matching parity purchases using the application Blockly blocks', async () => {
+    const Blockly = require('blockly');
+    require('blockly/blocks');
+    const generator = require('blockly/javascript').javascriptGenerator;
+    const names = ['before_purchase', 'purchase', 'last_digit', 'controls_if', 'logic_compare', 'math_number_property', 'math_number', 'variables_get', 'math_change', 'read_details'];
+    const savedBlocks = Object.fromEntries(names.map(name => [name, Blockly.Blocks[name]]));
+    const savedGenerators = Object.fromEntries(names.map(name => [name, generator.forBlock[name]]));
+    const previous = window.Blockly;
+    const savedInitSvg = Blockly.Block.prototype.initSvg, savedQueueRender = Blockly.Block.prototype.queueRender;
+    Blockly.Block.prototype.initSvg = () => {};
+    Blockly.Block.prototype.queueRender = () => {};
+    const workspace = new Blockly.Workspace();
+    const colour = { colour: 100, colourSecondary: 100, colourTertiary: 100 };
+    const variableDB = { getName: () => 'mode' };
+    window.Blockly = { ...Blockly, Blocks: Blockly.Blocks, derivWorkspace: workspace,
+        Colours: { Base: colour, Special1: colour, Special4: colour }, Categories: {},
+        JavaScript: { javascriptGenerator: generator, variableDB_: variableDB } };
+    try {
+        jest.isolateModules(() => {
+            require('@/external/bot-skeleton/scratch/blocks/Logic/controls_if');
+            require('@/external/bot-skeleton/scratch/blocks/Logic/logic_compare');
+            require('@/external/bot-skeleton/scratch/blocks/Math/math_number_property');
+            require('@/external/bot-skeleton/scratch/blocks/Math/math_number');
+            require('@/external/bot-skeleton/scratch/blocks/Math/math_change');
+            require('@/external/bot-skeleton/scratch/blocks/Advanced/Variable/variables_get');
+            require('@/external/bot-skeleton/scratch/blocks/Binary/Tick Analysis/last_digit');
+            require('@/external/bot-skeleton/scratch/blocks/Binary/Before Purchase/purchase');
+            require('@/external/bot-skeleton/scratch/blocks/Binary/After Purchase/read_details');
+        });
+        Blockly.Blocks.before_purchase = { init() { this.appendStatementInput('BEFOREPURCHASE_STACK').setCheck('Purchase'); } };
+        Blockly.Blocks.purchase = { init() { this.appendDummyInput().appendField(new Blockly.FieldDropdown([['Even', 'DIGITEVEN'], ['Odd', 'DIGITODD']]), 'PURCHASE_LIST'); this.setPreviousStatement(true); } };
+        const full = Blockly.utils.xml.textToDom(FREE_BOTS[0].xml), subset = Blockly.utils.xml.textToDom('<xml></xml>');
+        subset.appendChild(full.querySelector('variables').cloneNode(true));
+        subset.appendChild(full.querySelector('block[type="before_purchase"]').cloneNode(true));
+        Blockly.Xml.domToWorkspace(subset, workspace);
+        const before = workspace.getAllBlocks(false).find(block => block.type === 'before_purchase');
+        generator.init(workspace);
+        const code = generator.statementToCode(before, 'BEFOREPURCHASE_STACK');
+        const execute = new Function('mode', 'Bot', code);
+        for (const mode of [0, 1, 2]) for (const digit of [-1, ...Array.from({ length: 10 }, (_, i) => i)]) {
+            const buy = jest.fn(), getLastDigit = jest.fn(() => digit);
+            execute(mode, { purchase: buy, getLastDigit });
+            const expected = digit >= 0 && digit <= 9 && digit % 2 === mode && mode !== 2;
+            if (expected) expect(buy).toHaveBeenCalledWith(mode === 0 ? 'DIGITEVEN' : 'DIGITODD');
+            else expect(buy).not.toHaveBeenCalled();
+            expect(getLastDigit.mock.calls.length).toBeLessThanOrEqual(1);
+        }
+        const Interpreter = require('@deriv/js-interpreter').default || require('@deriv/js-interpreter');
+        const purchases: string[] = [];
+        await new Promise<void>((resolve, reject) => {
+            const advance = () => {
+                try { if (!interpreter.run()) resolve(); } catch (error) { reject(error); }
+            };
+            const interpreter: { run: () => boolean } = new Interpreter(`var mode = 1; ${code}`, (instance, scope) => {
+                const bot = instance.nativeToPseudo({});
+                instance.setProperty(bot, 'getLastDigit', instance.createAsyncFunction(callback => {
+                    setTimeout(() => { callback(7); advance(); }, 0);
+                }));
+                instance.setProperty(bot, 'purchase', instance.createAsyncFunction((type, callback) => {
+                    purchases.push(type);
+                    setTimeout(() => { callback(); advance(); }, 0);
+                }));
+                instance.setProperty(scope, 'Bot', bot);
+            });
+            advance();
+        });
+        expect(purchases).toEqual(['DIGITODD']);
+        // The settlement's confirmed buy price, not the unrounded calculated
+        // stake, must be added to the accumulated recovery loss.
+        Blockly.Blocks.read_details = { init() { this.appendDummyInput().appendField(new Blockly.FieldDropdown([['Buy price', '2']]), 'DETAIL_INDEX'); this.setOutput(true); } };
+        const lossXml = Blockly.utils.xml.textToDom('<xml></xml>');
+        const lossChange = Array.from(full.querySelectorAll('block[type="math_change"]'))
+            .find((block: Element) => child(block, 'field', 'VAR')?.textContent === 'Total_loss') as Element;
+        lossXml.appendChild(lossChange.cloneNode(true));
+        Blockly.Xml.domToWorkspace(lossXml, workspace);
+        variableDB.getName = () => 'loss';
+        const lossBlock = workspace.getAllBlocks(false).find(block => block.type === 'math_change');
+        const recoveryCode = generator.blockToCode(lossBlock);
+        const updateLoss = new Function('loss', 'Bot', `${recoveryCode}\nreturn loss;`);
+        const readDetails = jest.fn(() => 0.39);
+        expect(updateLoss(0.35, { readDetails })).toBeCloseTo(0.74);
+        expect(readDetails).toHaveBeenCalledWith(2);
+    } finally {
+        workspace.dispose();
+        names.forEach(name => {
+            if (savedBlocks[name]) Blockly.Blocks[name] = savedBlocks[name]; else delete Blockly.Blocks[name];
+            if (savedGenerators[name]) generator.forBlock[name] = savedGenerators[name]; else delete generator.forBlock[name];
+        });
+        if (savedInitSvg) Blockly.Block.prototype.initSvg = savedInitSvg; else delete Blockly.Block.prototype.initSvg;
+        if (savedQueueRender) Blockly.Block.prototype.queueRender = savedQueueRender; else delete Blockly.Block.prototype.queueRender;
+        window.Blockly = previous;
+    }
+}, 30000);
+
 it('rejects a source without purchase conditions', () => {
     expect(() => optimizeOddEvenXml('<xml></xml>')).toThrow('purchase stack is missing');
+});
+
+it('rejects a changed source if the recovery stake block cannot be identified', () => {
+    const changed = originalXml.replace('tA7bVw0]S%06tK09!8HX', 'unknown-loss-stake');
+    expect(() => optimizeOddEvenXml(changed)).toThrow('loss accounting block is missing');
 });

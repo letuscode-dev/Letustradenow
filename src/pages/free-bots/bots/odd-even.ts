@@ -2,7 +2,8 @@ import originalXml from './odd-even-original.xml';
 
 // The supplied workspace checks each of the five digits separately. Its two
 // branches are equivalent to one parity check after the configured mode is
-// selected. Keep the original trade setup and settlement/recovery stacks intact.
+// selected. Keep the original trade setup and recovery rules, with loss
+// accounting based on the confirmed buy price rather than an unrounded stake.
 const parityCondition = (property: 'EVEN' | 'ODD') => `<block type="math_number_property">
     <field name="PROPERTY">${property}</field>
     <value name="NUMBER_TO_CHECK"><block type="last_digit"></block></value>
@@ -26,7 +27,11 @@ export const optimizeOddEvenXml = (xml: string) => {
     const start = xml.indexOf('<block type="before_purchase"');
     const end = xml.lastIndexOf('</xml>');
     if (start < 0 || end < start) throw new Error('The Odd Even bot purchase stack is missing.');
-    return `${xml.slice(0, start)}${optimizedPurchaseStack}\n${xml.slice(end)}`;
+    const prefix = xml.slice(0, start);
+    const previousStake = /<block type="variables_get" id="tA7bVw0\]S%06tK09!8HX">\s*<field name="VAR" id="ePb\/J%t:DM!gYq:I\/n\^:">Initial_stake<\/field>\s*<\/block>/;
+    if (!previousStake.test(prefix)) throw new Error('The Odd Even bot loss accounting block is missing.');
+    const correctedPrefix = prefix.replace(previousStake, '<block type="read_details"><field name="DETAIL_INDEX">2</field></block>');
+    return `${correctedPrefix}${optimizedPurchaseStack}\n${xml.slice(end)}`;
 };
 
 export const ODD_EVEN_XML = optimizeOddEvenXml(originalXml);
