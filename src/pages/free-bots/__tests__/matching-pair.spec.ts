@@ -95,7 +95,7 @@ it('runs the real Blockly generator and interpreter with one analysis and at mos
             const purchase = jest.fn(), getMatchingOddEvenPair = jest.fn(() => engine.getMatchingOddEvenPair());
             execute({ purchase, getMatchingOddEvenPair });
             expect(getMatchingOddEvenPair).toHaveBeenCalledTimes(1);
-            if (previous % 2 === current % 2) expect(purchase).toHaveBeenCalledWith(current % 2 ? 'DIGITODD' : 'DIGITEVEN', true);
+            if (previous === current) expect(purchase).toHaveBeenCalledWith(current % 2 ? 'DIGITODD' : 'DIGITEVEN', true);
             else expect(purchase).not.toHaveBeenCalled();
             expect(purchase.mock.calls.length).toBeLessThanOrEqual(1);
         }

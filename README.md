@@ -120,7 +120,7 @@ The bot buys Digit Even after the configured number of even digits, or Digit Odd
 
 Select **Matching Pair Odd Even Bot** in Free Bots, connect a demo or real account and configure the market and trade settings in Bot Builder. Keep the contract type set to **Both**: the bot requires both Digit Even and Digit Odd to be available. It uses the same configurable stake, duration, profit threshold, consecutive-loss limit and loss-recovery settings as Odd Even Bot. Recovery can increase the stake after a loss; review those settings before running it.
 
-Two consecutive even digits trigger Digit Even; two consecutive odd digits trigger Digit Odd. Mixed parity produces no trade. The bot selects the contract automatically, analyses the latest pair once per signal, and uses the existing single-attempt purchase and settlement handling. The duplicate-timestamp and reconnect behavior described above also applies to this bot.
+Two identical consecutive even digits trigger Digit Even; two identical consecutive odd digits trigger Digit Odd. Any two different digits produce no trade, including digits of the same parity. The bot selects the contract automatically, analyses the latest pair once per signal, and uses the existing single-attempt purchase and settlement handling. The duplicate-timestamp and reconnect behavior described above also applies to this bot.
 
 ## Digit Over 2 Odd Digit Trigger
 

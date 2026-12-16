@@ -207,13 +207,13 @@ export default Engine =>
         getMatchingOddEvenPair() {
             const types = this.options?.contractTypes;
             if (!Array.isArray(types) || !types.includes('DIGITEVEN') || !types.includes('DIGITODD')) return -1;
-            const pair = this.getOddEvenPair();
+            const pair = this.getOddEvenPair(true);
             return pair === 0 ? 0 : pair === 3 ? 1 : -1;
         }
 
         // Encode the previous and current digit parities as two bits. A single
         // synchronous cache read serves both the transition and matching bots.
-        getOddEvenPair() {
+        getOddEvenPair(requireIdentical = false) {
             const ticks = this.$scope.ticksService.getCachedTicks(this.symbol);
             if (!Array.isArray(ticks) || ticks.length < 2) return -1;
             const previous = ticks[ticks.length - 2], current = ticks[ticks.length - 1];
@@ -252,6 +252,7 @@ export default Engine =>
             const previousDigit = cachedTickDigit(previous, pip), currentDigit = cachedTickDigit(current, pip);
             if (!Number.isInteger(previousDigit) || previousDigit < 0 || previousDigit > 9 ||
                 !Number.isInteger(currentDigit) || currentDigit < 0 || currentDigit > 9) return -1;
+            if (requireIdentical && previousDigit !== currentDigit) return -1;
             return (previousDigit % 2) * 2 + currentDigit % 2;
         }
 

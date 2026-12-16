@@ -70,11 +70,11 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.odd_even_selected_mode = 
 window.Blockly.Blocks.odd_even_matching_pair = {
     init() { this.jsonInit(this.definition()); },
     definition() {
-        return { message0: localize('Matching two-digit parity'), output: 'Number',
+        return { message0: localize('Identical two-digit pair'), output: 'Number',
             outputShape: window.Blockly.OUTPUT_SHAPE_ROUND, colour: window.Blockly.Colours.Base.colour,
             colourSecondary: window.Blockly.Colours.Base.colourSecondary, colourTertiary: window.Blockly.Colours.Base.colourTertiary,
             category: window.Blockly.Categories.Tick_Analysis,
-            tooltip: localize('Returns 0 for two even digits, 1 for two odd digits, or -1 when there is no valid signal.') };
+            tooltip: localize('Returns 0 for an identical even pair, 1 for an identical odd pair, or -1 when there is no valid signal.') };
     },
     customContextMenu(menu) { modifyContextMenu(menu); },
 };

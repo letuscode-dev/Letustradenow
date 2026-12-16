@@ -12,7 +12,7 @@ export const FREE_BOTS: FreeBot[] = [{
 }, {
     id: 'matching-odd-even-bot',
     title: 'Matching Pair Odd Even Bot',
-    description: 'Automatically buys Even after two even digits or Odd after two odd digits. Keep both contract types enabled.',
-    tags: ['Digit Even/Odd', 'Matching pair', 'Configurable recovery'],
+    description: 'Automatically buys Even after two identical even digits or Odd after two identical odd digits. Keep both contract types enabled.',
+    tags: ['Digit Even/Odd', 'Identical digits', 'Configurable recovery'],
     xml: MATCHING_ODD_EVEN_XML,
 }];
