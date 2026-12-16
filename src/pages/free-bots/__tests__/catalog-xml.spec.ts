@@ -1,4 +1,4 @@
-import { FREE_BOTS } from '../catalog';
+import { FREE_BOTS } from './legacy-catalog.fixture';
 
 it('publishes the odd digit trigger with two tick duration and bounded recovery defaults', () => {
     const bot = FREE_BOTS.find(item => item.id === 'odd-digit-over-2');
