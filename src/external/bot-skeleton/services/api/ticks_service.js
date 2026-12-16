@@ -108,6 +108,7 @@ export default class TicksService {
         this.tickListeners = new ImmutableMap();
         this.ohlcListeners = new ImmutableMap();
         this.subscriptions = new ImmutableMap();
+        this.lastDiscardedTickEpoch = new Map();
         this.ticks_history_promise = null;
         this.active_symbols_promise = null;
         this.candles_promise = null;
@@ -132,6 +133,10 @@ export default class TicksService {
 
     getCachedTicks(symbol) {
         return this.ticks.get(symbol);
+    }
+
+    getLastDiscardedTickEpoch(symbol) {
+        return this.lastDiscardedTickEpoch.get(symbol);
     }
 
     getLatestTick(symbol) {
@@ -216,6 +221,7 @@ export default class TicksService {
         if (tickListener && !tickListener.size) {
             this.tickListeners = this.tickListeners.delete(symbol);
             this.ticks = this.ticks.delete(symbol);
+            this.lastDiscardedTickEpoch.delete(symbol);
             needToUnsubscribe = true;
         }
 
@@ -276,7 +282,13 @@ export default class TicksService {
                     const { symbol, id } = tick;
                     if (this.ticks.has(symbol)) {
                         this.subscriptions = this.subscriptions.setIn(['tick', symbol], id);
-                        this.updateTicksAndCallListeners(symbol, updateTicks(this.ticks.get(symbol), parseTick(tick)));
+                        const cachedTicks = this.ticks.get(symbol);
+                        const nextTick = parseTick(tick);
+                        const latest = getLast(cachedTicks);
+                        if (latest && latest.epoch >= nextTick.epoch) {
+                            this.lastDiscardedTickEpoch.set(symbol, latest.epoch);
+                        }
+                        this.updateTicksAndCallListeners(symbol, updateTicks(cachedTicks, nextTick));
                     }
                 }
 

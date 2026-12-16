@@ -5,7 +5,7 @@ import type { FreeBot } from './types';
 export const FREE_BOTS: FreeBot[] = [{
     id: 'odd-even-bot',
     title: 'Odd Even Bot',
-    description: 'Trades the selected Even or Odd contract after a matching digit. Configure the market, stake, duration, recovery settings and stop conditions in Bot Builder.',
-    tags: ['Digit Even/Odd', 'Matching parity', 'Configurable recovery'],
+    description: 'Trades Even after an odd-to-even transition, or Odd after an even-to-odd transition. When both contracts are enabled, use 0 for Even or 1 for Odd.',
+    tags: ['Digit Even/Odd', 'Two-digit transition', 'Configurable recovery'],
     xml: ODD_EVEN_XML,
 }];

@@ -117,4 +117,5 @@ it('updates live tick snapshots in order without mutating earlier snapshots or n
     expect(listener).toHaveBeenCalledTimes(1);
     receive({ data: { msg_type: 'tick', tick: { symbol: 'R_50', id: 'feed', epoch: 1001, quote: 1000 } } });
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(service.getLastDiscardedTickEpoch('R_50')).toBe(1001);
 });

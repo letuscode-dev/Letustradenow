@@ -1,15 +1,12 @@
 import originalXml from './odd-even-original.xml';
 
-// The supplied workspace checks each of the five digits separately. Its two
-// branches are equivalent to one parity check after the configured mode is
-// selected. Keep the original trade setup and recovery rules, with loss
-// accounting based on the confirmed buy price rather than an unrounded stake.
-const parityCondition = (property: 'EVEN' | 'ODD') => `<block type="math_number_property">
-    <field name="PROPERTY">${property}</field>
-    <value name="NUMBER_TO_CHECK"><block type="odd_even_fast_digit"></block></value>
+// Keep the supplied trade setup and recovery rules. The entry block checks the
+// previous and current market digits together, using confirmed price precision.
+const parityCondition = (property: 'EVEN' | 'ODD') => `<block type="odd_even_transition">
+    <field name="PARITY">${property}</field>
   </block>`;
 const modeCondition = (mode: number) => `<block type="logic_compare"><field name="OP">EQ</field>
-    <value name="A"><block type="variables_get"><field name="VAR" id="iqHy*;q,LSi-}EyE=[[2">Even_Or_Odd??_For_Even(0)_For_Odd(1)</field></block></value>
+    <value name="A"><block type="odd_even_selected_mode"><value name="MODE"><block type="variables_get"><field name="VAR" id="iqHy*;q,LSi-}EyE=[[2">Even_Or_Odd??_For_Even(0)_For_Odd(1)</field></block></value></block></value>
     <value name="B"><block type="math_number"><field name="NUM">${mode}</field></block></value>
   </block>`;
 const purchaseIfParity = (property: 'EVEN' | 'ODD') => `<block type="controls_if">

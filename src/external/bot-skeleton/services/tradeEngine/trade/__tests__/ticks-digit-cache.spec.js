@@ -32,6 +32,72 @@ it('reads the current digit synchronously from the cache and rejects uncertain p
     } finally { format.mockRestore(); }
 });
 
+it('matches only an opposite-to-selected two-tick transition with known precision', () => {
+    const ticks = [{ epoch: 1, quote: 100.01 }, { epoch: 2, quote: 100.02 }];
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10';
+    engine.options = { contractTypes: ['DIGITEVEN', 'DIGITODD'] };
+    engine.$scope = { ticksService: { getCachedTicks: () => ticks, pipSizes: {} } };
+    api_base.pip_sizes = { JD10: 2 };
+    api_base.api = { connection: { readyState: 1 } };
+    expect(engine.resolveOddEvenSelection(0)).toBe(0);
+    expect(engine.resolveOddEvenSelection(1)).toBe(1);
+    expect(engine.resolveOddEvenSelection(2)).toBe(-1);
+    for (let previous = 0; previous < 10; previous += 1) for (let current = 0; current < 10; current += 1) {
+        ticks[0].quote = 100 + previous / 100; ticks[1].quote = 100 + current / 100;
+        expect(engine.matchesOddEvenTransition(0)).toBe(previous % 2 === 1 && current % 2 === 0);
+        expect(engine.matchesOddEvenTransition(1)).toBe(previous % 2 === 0 && current % 2 === 1);
+    }
+    ticks[0].quote = 100.01; ticks[1].quote = 100.02;
+    engine.options.contractTypes = ['DIGITODD'];
+    expect(engine.resolveOddEvenSelection(0)).toBe(1);
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    engine.options.contractTypes = ['DIGITEVEN'];
+    expect(engine.resolveOddEvenSelection(1)).toBe(0);
+    engine.options.contractTypes = ['DIGITEVEN', 'DIGITODD'];
+    delete api_base.pip_sizes.JD10;
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    api_base.pip_sizes.JD10 = 2;
+    ticks[0].epoch = 2;
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    ticks[0].epoch = 1; ticks[0].quote = NaN;
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    ticks.pop();
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+});
+
+it('does not treat ticks as consecutive when the shared feed discarded an update', () => {
+    const ticks = [{ epoch: 10, quote: 1.01 }, { epoch: 11, quote: 1.02 }];
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITEVEN'] };
+    engine.$scope = { ticksService: { getCachedTicks: () => ticks, getLastDiscardedTickEpoch: () => 10 } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    ticks[0] = { epoch: 11, quote: 1.01 }; ticks[1] = { epoch: 12, quote: 1.02 };
+    expect(engine.matchesOddEvenTransition(0)).toBe(true);
+});
+
+it('waits for two ticks from the new connection after a reconnect', () => {
+    const ticks = [{ epoch: 1, quote: 1.01 }, { epoch: 2, quote: 1.02 }];
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITEVEN', 'DIGITODD'] };
+    engine.$scope = { ticksService: { getCachedTicks: () => ticks } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    expect(engine.matchesOddEvenTransition(0)).toBe(true);
+    api_base.api.connection = { readyState: 1 };
+    ticks[0] = { epoch: 2, quote: 1.01 }; ticks[1] = { epoch: 10, quote: 1.02 };
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    ticks[0] = { epoch: 10, quote: 1.01 }; ticks[1] = { epoch: 11, quote: 1.02 };
+    expect(engine.matchesOddEvenTransition(0)).toBe(true);
+    api_base.api.connection.readyState = 3;
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    api_base.api.connection.readyState = 1;
+    expect(engine.matchesOddEvenTransition(0)).toBe(false);
+    ticks[0] = { epoch: 11, quote: 1.01 }; ticks[1] = { epoch: 12, quote: 1.02 };
+    expect(engine.matchesOddEvenTransition(0)).toBe(true);
+});
+
 it('reuses digits for unchanged ticks but responds to quote, epoch and precision changes', () => {
     const quotes = [{ epoch: 1, quote: 100.12 }, { epoch: 2, quote: 100.34 }];
     const Engine = Ticks(class {});

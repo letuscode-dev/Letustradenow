@@ -44,6 +44,15 @@ const cachedUnformattedTickDigit = tick => {
     return digit;
 };
 
+const validTickPrecision = value => value != null && typeof value !== 'boolean' && (typeof value !== 'string' || value.trim()) &&
+    Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 20;
+const tickQuote = tick => {
+    const value = tick?.quote;
+    if (value == null || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) return null;
+    const quote = Number(value);
+    return Number.isFinite(quote) && quote >= 0 ? quote : null;
+};
+
 export default Engine =>
     class Ticks extends Engine {
         async watchTicks(symbol) {
@@ -122,15 +131,70 @@ export default Engine =>
             const latest = this.$scope.ticksService.getLatestTick(this.symbol);
             if (!latest || latest.quote == null || typeof latest.quote === 'boolean' ||
                 (typeof latest.quote === 'string' && !latest.quote.trim())) return -1;
-            const validPip = value => value != null && typeof value !== 'boolean' && (typeof value !== 'string' || value.trim()) &&
-                Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 20;
             const livePip = api_base.pip_sizes?.[this.symbol], cachedPip = this.$scope.ticksService.pipSizes?.[this.symbol];
-            const pip = validPip(livePip) ? Number(livePip) : validPip(cachedPip) ? Number(cachedPip) : null;
+            const pip = validTickPrecision(livePip) ? Number(livePip) : validTickPrecision(cachedPip) ? Number(cachedPip) : null;
             if (pip === null) return -1;
             const quote = Number(latest.quote);
             if (!Number.isFinite(quote) || (!quietGapPipReady(pip) && !Number.isInteger(quote))) return -1;
             const digit = cachedTickDigit(latest, pip);
             return Number.isInteger(digit) && digit >= 0 && digit <= 9 ? digit : -1;
+        }
+
+        resolveOddEvenSelection(configuredMode) {
+            const types = this.options?.contractTypes;
+            if (!Array.isArray(types)) return -1;
+            const even = types.includes('DIGITEVEN'), odd = types.includes('DIGITODD');
+            if (even && !odd) return 0;
+            if (odd && !even) return 1;
+            if (!even || !odd || configuredMode == null || typeof configuredMode === 'boolean' ||
+                (typeof configuredMode === 'string' && !configuredMode.trim())) return -1;
+            const mode = Number(configuredMode);
+            return mode === 0 || mode === 1 ? mode : -1;
+        }
+
+        matchesOddEvenTransition(parity) {
+            if (parity !== 0 && parity !== 1) return false;
+            const contractType = parity === 0 ? 'DIGITEVEN' : 'DIGITODD';
+            if (!Array.isArray(this.options?.contractTypes) || !this.options.contractTypes.includes(contractType)) return false;
+            const ticks = this.$scope.ticksService.getCachedTicks(this.symbol);
+            if (!Array.isArray(ticks) || ticks.length < 2) return false;
+            const previous = ticks[ticks.length - 2], current = ticks[ticks.length - 1];
+            if (previous?.epoch == null || current?.epoch == null || previous.epoch === '' || current.epoch === '' ||
+                !Number.isInteger(Number(previous.epoch)) || !Number.isInteger(Number(current.epoch)) ||
+                Number(previous.epoch) < 0 || Number(previous.epoch) >= Number(current.epoch)) return false;
+            // A discarded live update makes the cached pair non-consecutive. Wait
+            // until both cached ticks occur after that update before trading.
+            const discardedEpoch = this.$scope.ticksService.getLastDiscardedTickEpoch?.(this.symbol);
+            if (discardedEpoch != null && Number(previous.epoch) <= Number(discardedEpoch)) return false;
+            const connection = api_base.api?.connection, source = this.oddEvenTickSource;
+            if (connection && typeof connection.readyState === 'number' && connection.readyState !== 1) {
+                this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: null, wasClosed: true };
+                return false;
+            }
+            if (source && (source.symbol !== this.symbol || source.connection !== connection)) {
+                this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: Number(current.epoch) };
+                return false;
+            }
+            if (!source) this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: null };
+            else if (source.wasClosed) {
+                source.wasClosed = false;
+                source.blockedEpoch = Number(current.epoch);
+                return false;
+            }
+            else if (source.blockedEpoch !== null) {
+                if (Number(previous.epoch) < source.blockedEpoch) return false;
+                source.blockedEpoch = null;
+            }
+            const livePip = api_base.pip_sizes?.[this.symbol], cachedPip = this.$scope.ticksService.pipSizes?.[this.symbol];
+            const pip = validTickPrecision(livePip) ? Number(livePip) : validTickPrecision(cachedPip) ? Number(cachedPip) : null;
+            if (pip === null) return false;
+            const previousQuote = tickQuote(previous), currentQuote = tickQuote(current);
+            if (previousQuote === null || currentQuote === null ||
+                (pip === 0 && (!Number.isInteger(previousQuote) || !Number.isInteger(currentQuote)))) return false;
+            const previousDigit = cachedTickDigit(previous, pip), currentDigit = cachedTickDigit(current, pip);
+            return Number.isInteger(previousDigit) && previousDigit >= 0 && previousDigit <= 9 &&
+                Number.isInteger(currentDigit) && currentDigit >= 0 && currentDigit <= 9 &&
+                previousDigit % 2 === 1 - parity && currentDigit % 2 === parity;
         }
 
         getLastDigit() {

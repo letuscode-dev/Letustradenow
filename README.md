@@ -110,9 +110,15 @@ not Next.js config:
 When assembled by the App Builder, these are configured for you (logo upload, color,
 font, and app name are injected at deploy time).
 
+## Odd Even Bot
+
+Select **Odd Even Bot** in Free Bots and load it into Bot Builder. Choose a supported market and connect a Deriv demo or real account. The supplied trading parameters and recovery settings remain configurable in the workspace. If both contract types are enabled, set `Even_Or_Odd??_For_Even(0)_For_Odd(1)` to `0` for Digit Even or `1` for Digit Odd; selecting a single contract type uses that type.
+
+The bot buys Digit Even when an odd last digit is followed by an even last digit, or Digit Odd when an even last digit is followed by an odd last digit. It uses the market's price precision and the latest two cached ticks. It waits for another tick if the signal is absent and for a fresh pair after a connection change. The shared feed discards ticks with duplicate timestamps; after a discarded update, the bot waits for two retained ticks so it does not mistake a non-consecutive pair for a signal. Markets with multiple ticks in the same second may therefore produce missed signals. The existing purchase and recovery safeguards remain in effect.
+
 ## Digit Over 2 Odd Digit Trigger
 
-In Free Bots, select **Digit Over 2 Odd Digit Trigger**, load it into Bot Builder, choose a supported market and connect a Deriv demo or real account. Set the duration in Trade parameters (default two ticks) and adjust the initial stake (default 0.50), take profit, stop loss, Martingale toggle, multiplier (default 2), maximum steps and maximum stake in the initialization blocks. The standard Run and Stop controls operate the bot. A limit of zero disables take profit or stop loss; Martingale is off by default.
+When **Digit Over 2 Odd Digit Trigger** is loaded into Bot Builder, choose a supported market and connect a Deriv demo or real account. Set the duration in Trade parameters (default two ticks) and adjust the initial stake (default 0.50), take profit, stop loss, Martingale toggle, multiplier (default 2), maximum steps and maximum stake in the initialization blocks. The standard Run and Stop controls operate the bot. A limit of zero disables take profit or stop loss; Martingale is off by default.
 
 The bot reads the market's displayed tick precision and buys a Digit Over 2 contract after an odd live digit when no contract is active. It ignores signals while a purchase or contract is outstanding. After a loss, enabled Martingale multiplies the last stake, subject to the configured step, maximum stake and stop-loss exposure limits; a win resets the stake. Every recovery still requires a fresh odd digit. The session stops if the next stake would breach a limit. Trading uses actual account contracts; no simulated contracts are generated.
 
