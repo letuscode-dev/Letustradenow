@@ -77,6 +77,46 @@ it('does not treat ticks as consecutive when the shared feed discarded an update
     expect(engine.matchesOddEvenTransition(0)).toBe(true);
 });
 
+it('returns the matching parity for all digit pairs and requires both contracts', () => {
+    const ticks = [{ epoch: 1, quote: 100 }, { epoch: 2, quote: 100 }];
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITEVEN', 'DIGITODD'] };
+    const getCachedTicks = jest.fn(() => ticks);
+    engine.$scope = { ticksService: { getCachedTicks } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    for (let previous = 0; previous < 10; previous += 1) for (let current = 0; current < 10; current += 1) {
+        ticks[0].quote = 100 + previous / 100; ticks[1].quote = 100 + current / 100;
+        expect(engine.getMatchingOddEvenPair()).toBe(previous % 2 === current % 2 ? current % 2 : -1);
+    }
+    expect(getCachedTicks).toHaveBeenCalledTimes(100);
+    engine.options.contractTypes = ['DIGITEVEN'];
+    expect(engine.getMatchingOddEvenPair()).toBe(-1);
+    engine.options.contractTypes = ['DIGITODD'];
+    expect(engine.getMatchingOddEvenPair()).toBe(-1);
+    engine.options.contractTypes = ['DIGITEVEN', 'DIGITODD'];
+    delete api_base.pip_sizes.JD10;
+    expect(engine.getMatchingOddEvenPair()).toBe(-1);
+});
+
+it('waits for a clean matching pair after a feed gap or connection change', () => {
+    const ticks = [{ epoch: 1, quote: 1.01 }, { epoch: 2, quote: 1.03 }];
+    let discardedEpoch = 1;
+    const Engine = Ticks(class {}), engine = new Engine();
+    engine.symbol = 'JD10'; engine.options = { contractTypes: ['DIGITEVEN', 'DIGITODD'] };
+    engine.$scope = { ticksService: { getCachedTicks: () => ticks, getLastDiscardedTickEpoch: () => discardedEpoch } };
+    api_base.pip_sizes = { JD10: 2 }; api_base.api = { connection: { readyState: 1 } };
+    expect(engine.getMatchingOddEvenPair()).toBe(-1);
+    ticks[0] = { epoch: 2, quote: 1.03 }; ticks[1] = { epoch: 3, quote: 1.05 };
+    expect(engine.getMatchingOddEvenPair()).toBe(1);
+    api_base.api.connection = { readyState: 1 };
+    ticks[0] = { epoch: 3, quote: 1.05 }; ticks[1] = { epoch: 10, quote: 1.07 };
+    expect(engine.getMatchingOddEvenPair()).toBe(-1);
+    ticks[0] = { epoch: 10, quote: 1.07 }; ticks[1] = { epoch: 11, quote: 1.09 };
+    expect(engine.getMatchingOddEvenPair()).toBe(1);
+    discardedEpoch = 11;
+    expect(engine.getMatchingOddEvenPair()).toBe(-1);
+});
+
 it('waits for two ticks from the new connection after a reconnect', () => {
     const ticks = [{ epoch: 1, quote: 1.01 }, { epoch: 2, quote: 1.02 }];
     const Engine = Ticks(class {}), engine = new Engine();

@@ -116,6 +116,12 @@ Select **Odd Even Bot** in Free Bots and load it into Bot Builder. Choose a supp
 
 The bot buys Digit Even when an odd last digit is followed by an even last digit, or Digit Odd when an even last digit is followed by an odd last digit. It uses the market's price precision and the latest two cached ticks. It waits for another tick if the signal is absent and for a fresh pair after a connection change. The shared feed discards ticks with duplicate timestamps; after a discarded update, the bot waits for two retained ticks so it does not mistake a non-consecutive pair for a signal. Markets with multiple ticks in the same second may therefore produce missed signals. The existing purchase and recovery safeguards remain in effect.
 
+## Matching Pair Odd Even Bot
+
+Select **Matching Pair Odd Even Bot** in Free Bots, connect a demo or real account and configure the market and trade settings in Bot Builder. Keep the contract type set to **Both**: the bot requires both Digit Even and Digit Odd to be available. It uses the same configurable stake, duration, profit threshold, consecutive-loss limit and loss-recovery settings as Odd Even Bot. Recovery can increase the stake after a loss; review those settings before running it.
+
+Two consecutive even digits trigger Digit Even; two consecutive odd digits trigger Digit Odd. Mixed parity produces no trade. The bot selects the contract automatically, analyses the latest pair once per signal, and uses the existing single-attempt purchase and settlement handling. The duplicate-timestamp and reconnect behavior described above also applies to this bot.
+
 ## Digit Over 2 Odd Digit Trigger
 
 When **Digit Over 2 Odd Digit Trigger** is loaded into Bot Builder, choose a supported market and connect a Deriv demo or real account. Set the duration in Trade parameters (default two ticks) and adjust the initial stake (default 0.50), take profit, stop loss, Martingale toggle, multiplier (default 2), maximum steps and maximum stake in the initialization blocks. The standard Run and Stop controls operate the bot. A limit of zero disables take profit or stop loss; Martingale is off by default.

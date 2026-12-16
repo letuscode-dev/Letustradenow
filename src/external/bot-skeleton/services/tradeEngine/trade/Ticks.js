@@ -156,45 +156,58 @@ export default Engine =>
             if (parity !== 0 && parity !== 1) return false;
             const contractType = parity === 0 ? 'DIGITEVEN' : 'DIGITODD';
             if (!Array.isArray(this.options?.contractTypes) || !this.options.contractTypes.includes(contractType)) return false;
+            return this.getOddEvenPair() === (1 - parity) * 2 + parity;
+        }
+
+        getMatchingOddEvenPair() {
+            const types = this.options?.contractTypes;
+            if (!Array.isArray(types) || !types.includes('DIGITEVEN') || !types.includes('DIGITODD')) return -1;
+            const pair = this.getOddEvenPair();
+            return pair === 0 ? 0 : pair === 3 ? 1 : -1;
+        }
+
+        // Encode the previous and current digit parities as two bits. A single
+        // synchronous cache read serves both the transition and matching bots.
+        getOddEvenPair() {
             const ticks = this.$scope.ticksService.getCachedTicks(this.symbol);
-            if (!Array.isArray(ticks) || ticks.length < 2) return false;
+            if (!Array.isArray(ticks) || ticks.length < 2) return -1;
             const previous = ticks[ticks.length - 2], current = ticks[ticks.length - 1];
             if (previous?.epoch == null || current?.epoch == null || previous.epoch === '' || current.epoch === '' ||
                 !Number.isInteger(Number(previous.epoch)) || !Number.isInteger(Number(current.epoch)) ||
-                Number(previous.epoch) < 0 || Number(previous.epoch) >= Number(current.epoch)) return false;
+                Number(previous.epoch) < 0 || Number(previous.epoch) >= Number(current.epoch)) return -1;
             // A discarded live update makes the cached pair non-consecutive. Wait
             // until both cached ticks occur after that update before trading.
             const discardedEpoch = this.$scope.ticksService.getLastDiscardedTickEpoch?.(this.symbol);
-            if (discardedEpoch != null && Number(previous.epoch) <= Number(discardedEpoch)) return false;
+            if (discardedEpoch != null && Number(previous.epoch) <= Number(discardedEpoch)) return -1;
             const connection = api_base.api?.connection, source = this.oddEvenTickSource;
             if (connection && typeof connection.readyState === 'number' && connection.readyState !== 1) {
                 this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: null, wasClosed: true };
-                return false;
+                return -1;
             }
             if (source && (source.symbol !== this.symbol || source.connection !== connection)) {
                 this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: Number(current.epoch) };
-                return false;
+                return -1;
             }
             if (!source) this.oddEvenTickSource = { symbol: this.symbol, connection, blockedEpoch: null };
             else if (source.wasClosed) {
                 source.wasClosed = false;
                 source.blockedEpoch = Number(current.epoch);
-                return false;
+                return -1;
             }
             else if (source.blockedEpoch !== null) {
-                if (Number(previous.epoch) < source.blockedEpoch) return false;
+                if (Number(previous.epoch) < source.blockedEpoch) return -1;
                 source.blockedEpoch = null;
             }
             const livePip = api_base.pip_sizes?.[this.symbol], cachedPip = this.$scope.ticksService.pipSizes?.[this.symbol];
             const pip = validTickPrecision(livePip) ? Number(livePip) : validTickPrecision(cachedPip) ? Number(cachedPip) : null;
-            if (pip === null) return false;
+            if (pip === null) return -1;
             const previousQuote = tickQuote(previous), currentQuote = tickQuote(current);
             if (previousQuote === null || currentQuote === null ||
-                (pip === 0 && (!Number.isInteger(previousQuote) || !Number.isInteger(currentQuote)))) return false;
+                (pip === 0 && (!Number.isInteger(previousQuote) || !Number.isInteger(currentQuote)))) return -1;
             const previousDigit = cachedTickDigit(previous, pip), currentDigit = cachedTickDigit(current, pip);
-            return Number.isInteger(previousDigit) && previousDigit >= 0 && previousDigit <= 9 &&
-                Number.isInteger(currentDigit) && currentDigit >= 0 && currentDigit <= 9 &&
-                previousDigit % 2 === 1 - parity && currentDigit % 2 === parity;
+            if (!Number.isInteger(previousDigit) || previousDigit < 0 || previousDigit > 9 ||
+                !Number.isInteger(currentDigit) || currentDigit < 0 || currentDigit > 9) return -1;
+            return (previousDigit % 2) * 2 + currentDigit % 2;
         }
 
         getLastDigit() {

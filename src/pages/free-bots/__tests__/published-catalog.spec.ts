@@ -62,8 +62,8 @@ const entry = (doc: Document, mode: number, previous: number, digit: number) => 
     return { purchases, digitReads };
 };
 
-it('publishes only the supplied Odd Even bot and uses actual buy price for loss recovery', () => {
-    expect(FREE_BOTS.map(bot => bot.id)).toEqual(['odd-even-bot']);
+it('preserves the supplied Odd Even bot and uses actual buy price for loss recovery', () => {
+    expect(FREE_BOTS.map(bot => bot.id)).toEqual(['odd-even-bot', 'matching-odd-even-bot']);
     const original = parse(originalXml), published = parse(FREE_BOTS[0].xml);
     expect(new XMLSerializer().serializeToString(published.querySelector('block[type="trade_definition"]')!))
         .toBe(new XMLSerializer().serializeToString(original.querySelector('block[type="trade_definition"]')!));
