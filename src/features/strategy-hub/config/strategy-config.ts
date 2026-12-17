@@ -5,10 +5,12 @@ export type StrategyHubConfig = {
     martingale: boolean;
     martingale_multiplier: string;
     max_martingale_steps: string;
+    maximum_consecutive_losses: string;
     maximum_stake: string;
     market: string;
     stop_loss: string;
     strategy_id: string;
+    strategy_settings: Record<string, boolean | string>;
     take_profit: string;
 };
 
@@ -21,22 +23,26 @@ export const DEFAULT_STRATEGY_HUB_CONFIG: StrategyHubConfig = {
     martingale: false,
     martingale_multiplier: '2.0',
     max_martingale_steps: '',
+    maximum_consecutive_losses: '',
     maximum_stake: '',
     market: '',
     stop_loss: '',
     strategy_id: '',
+    strategy_settings: {},
     take_profit: '',
 };
 
 const isPositiveNumber = (value: string) => Number.isFinite(Number(value)) && Number(value) > 0;
 const isOptionalPositiveNumber = (value: string) => value === '' || isPositiveNumber(value);
 const isOptionalWholeNumber = (value: string) => value === '' || (Number.isInteger(Number(value)) && Number(value) >= 0);
+const isOptionalPositiveWholeNumber = (value: string) => value === '' || (Number.isInteger(Number(value)) && Number(value) > 0);
 
 export const validateStrategyHubConfig = (config: StrategyHubConfig) => ({
     duration: Number.isInteger(Number(config.duration)) && Number(config.duration) > 0,
     initial_stake: isPositiveNumber(config.initial_stake),
     martingale_multiplier: !config.martingale || Number(config.martingale_multiplier) >= 1,
     max_martingale_steps: isOptionalWholeNumber(config.max_martingale_steps),
+    maximum_consecutive_losses: isOptionalPositiveWholeNumber(config.maximum_consecutive_losses),
     maximum_stake: isOptionalPositiveNumber(config.maximum_stake),
     stop_loss: isOptionalPositiveNumber(config.stop_loss),
     staking_systems: !(config.martingale && config.compound_profit),

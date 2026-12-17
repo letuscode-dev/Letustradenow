@@ -1,11 +1,9 @@
 import type { ContractParameters, ContractUpdate, ProposalQuote, Subscription, TradingGateway } from '../engine/types';
 
-export type StrategyExecutionState = 'idle' | 'ready' | 'running' | 'stopped';
+/** Enabled for registered, directly coded Phase 3 strategies only. */
+export const IS_STRATEGY_EXECUTION_AVAILABLE = true;
 
-/** This remains false until Phase 3 introduces a reviewed directly coded strategy. */
-export const IS_STRATEGY_EXECUTION_AVAILABLE = false;
-
-type DerivApi = {
+export type DerivApi = {
     onMessage: () => { subscribe: (callback: (message: { data?: unknown }) => void) => Subscription };
     send: (request: Record<string, unknown>) => Promise<unknown>;
 };
@@ -65,7 +63,8 @@ export const createDerivTradingGateway = (api: DerivApi, direct_purchase?: Tradi
         return toContractUpdate(response);
     },
     async request_proposal(parameters: ContractParameters): Promise<ProposalQuote> {
-        const response = asRecord(await api.send({ proposal: 1, ...parameters }));
+        const { symbol: underlying_symbol, ...proposal_parameters } = parameters;
+        const response = asRecord(await api.send({ proposal: 1, underlying_symbol, ...proposal_parameters }));
         throwResponseError(response);
         const proposal = asRecord(response.proposal);
         if (!proposal.id) throw new Error('Proposal did not return an ID.');
@@ -77,15 +76,29 @@ export const createDerivTradingGateway = (api: DerivApi, direct_purchase?: Tradi
         };
     },
     subscribe_contract(contract_id, on_update) {
+        let active = true;
+        let subscription_id = '';
         const subscription = api.onMessage().subscribe(({ data }) => {
+            if (!active) return;
             const update = toContractUpdate(data);
             if (update?.contract_id === contract_id) on_update(update);
         });
         void api.send({ contract_id, proposal_open_contract: 1, subscribe: 1 }).then(response => {
+            subscription_id = String(asRecord(asRecord(response).subscription).id || '');
+            if (!active) {
+                if (subscription_id) void api.send({ forget: subscription_id }).catch(() => undefined);
+                return;
+            }
             const update = toContractUpdate(response);
             if (update) on_update(update);
         }).catch(() => undefined);
-        return subscription;
+        return {
+            unsubscribe: () => {
+                active = false;
+                subscription.unsubscribe();
+                if (subscription_id) void api.send({ forget: subscription_id }).catch(() => undefined);
+            },
+        };
     },
     supports_direct_purchase: Boolean(direct_purchase),
 });

@@ -1,6 +1,7 @@
-import { extractTickDigit,RollingTickBuffer } from '../../market-data/rolling-tick-buffer';
+import { extractTickDigit, RollingTickBuffer } from '../../market-data/rolling-tick-buffer';
 import { checkPurchaseRisk } from '../../risk/risk-management';
 import { applyConfirmedSettlementToStake, getInitialStakeState } from '../../stake/stake-management';
+import { IDENTICAL_DIGIT_PRO_STRATEGY } from '../../strategies/identical-digit-pro';
 import { TradingEngine } from '../trading-engine';
 import type { ContractUpdate, EngineSettings, EngineStrategy, TradingAccount, TradingGateway } from '../types';
 
@@ -16,6 +17,7 @@ const settings: EngineSettings = {
     max_martingale_steps: 2,
     max_stake: 5,
     symbol: '1HZ100V',
+    strategy_settings: {},
 };
 const tick = (epoch: number) => ({ digit: epoch % 10, epoch, quote: 100 + epoch / 100, received_at: 1 });
 const flushEngine = () => new Promise<void>(resolve => setTimeout(resolve));
@@ -110,6 +112,41 @@ describe('central Strategy Hub trading engine', () => {
 
         expect(gateway.purchase).not.toHaveBeenCalled();
         expect(engine.snapshot.state).toBe('STOPPED');
+    });
+
+    it('clears pre-start ticks and enters only from fresh live identical digits', async () => {
+        const { gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [IDENTICAL_DIGIT_PRO_STRATEGY], now: () => 10 });
+        const identicalSettings = { ...settings, strategy_settings: { over_barrier: '2', under_barrier: '7', one_trade_per_identical_digit_streak: true } };
+
+        engine.ingest_tick({ ...tick(2), digit: 2 });
+        engine.ingest_tick({ ...tick(3), digit: 2 });
+        await expect(engine.start(IDENTICAL_DIGIT_PRO_STRATEGY.id, identicalSettings, account)).resolves.toBe(true);
+
+        engine.ingest_tick({ ...tick(4), digit: 2 });
+        await flushEngine();
+        expect(gateway.request_proposal).not.toHaveBeenCalled();
+
+        engine.ingest_tick({ ...tick(5), digit: 2 });
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenCalledTimes(1);
+        expect(gateway.request_proposal).toHaveBeenCalledWith(expect.objectContaining({ barrier: 2, contract_type: 'DIGITOVER' }));
+    });
+
+    it('allows only one purchase for an identical-digit streak by default', async () => {
+        const { emit, gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [IDENTICAL_DIGIT_PRO_STRATEGY], now: () => 10 });
+        const identicalSettings = { ...settings, strategy_settings: { over_barrier: '2', under_barrier: '7', one_trade_per_identical_digit_streak: true } };
+        await engine.start(IDENTICAL_DIGIT_PRO_STRATEGY.id, identicalSettings, account);
+
+        engine.ingest_tick({ ...tick(1), digit: 4 });
+        engine.ingest_tick({ ...tick(2), digit: 4 });
+        await flushEngine();
+        emit({ contract_id: '42', date_expiry: 3, is_sold: 1, payout: 0.95, profit: 0.45, status: 'won' });
+        engine.ingest_tick({ ...tick(3), digit: 4 });
+        await flushEngine();
+
+        expect(gateway.purchase).toHaveBeenCalledTimes(1);
     });
 
     it('stops safely when a submitted purchase outcome is unknown', async () => {

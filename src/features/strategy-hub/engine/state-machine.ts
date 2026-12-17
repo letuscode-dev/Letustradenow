@@ -12,7 +12,7 @@ const ALLOWED_TRANSITIONS: Record<EngineState, EngineState[]> = {
     SETTLING: ['ANALYSING', 'STOPPING', 'STOPPED', 'ERROR'],
     SIGNAL_DETECTED: ['PURCHASING', 'ANALYSING', 'STOPPING', 'ERROR'],
     STOPPED: ['CONNECTING', 'IDLE'],
-    STOPPING: ['CONTRACT_ACTIVE', 'SETTLING', 'STOPPED', 'ERROR'],
+    STOPPING: ['CONTRACT_ACTIVE', 'SETTLING', 'STOPPED', 'ERROR', 'RECONNECTING'],
 };
 
 export const canTransition = (from: EngineState, to: EngineState) => from === to || ALLOWED_TRANSITIONS[from].includes(to);

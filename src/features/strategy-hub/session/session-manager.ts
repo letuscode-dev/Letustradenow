@@ -39,6 +39,7 @@ export class SessionManager {
     stop() {
         this.active = false;
         this.generation += 1;
+        this.session_id = '';
         return this.generation;
     }
 

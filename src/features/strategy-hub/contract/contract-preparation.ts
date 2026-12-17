@@ -13,6 +13,12 @@ export const prepareDigitContract = (settings: EngineSettings, signal: StrategyS
     if (requiresBarrier(signal.contract_type) && (!Number.isInteger(signal.barrier) || signal.barrier! < 0 || signal.barrier! > 9)) {
         throw new Error('A digit contract barrier must be between 0 and 9.');
     }
+    if (signal.contract_type === 'DIGITOVER' && signal.barrier! > 8) {
+        throw new Error('A DIGITOVER barrier must be between 0 and 8.');
+    }
+    if (signal.contract_type === 'DIGITUNDER' && signal.barrier! < 1) {
+        throw new Error('A DIGITUNDER barrier must be between 1 and 9.');
+    }
 
     return {
         amount: stake,

@@ -34,12 +34,20 @@ type ActiveContract = {
     subscription?: Subscription;
 };
 
+type ExecutedSignal = {
+    at: number;
+    barrier?: number;
+    contract_type: string;
+    strategy_id: string;
+};
+
 export type TradingEngineSnapshot = {
     active_contract_id: string | null;
     error: string | null;
     events: readonly EngineEvent[];
     history: readonly TradeHistoryRecord[];
     latency: LatencyMetrics;
+    last_signal: ExecutedSignal | null;
     performance: SessionPerformance;
     session_id: string | null;
     stake: StakeState;
@@ -70,6 +78,8 @@ export class TradingEngine {
     private error: EngineError | null = null;
     private events: EngineEvent[] = [];
     private history: TradeHistoryRecord[] = [];
+    private gateway?: TradingGateway;
+    private last_signal: ExecutedSignal | null = null;
     private readonly latency = new LatencyTracker();
     private readonly listeners = new Set<() => void>();
     private readonly now: () => number;
@@ -81,9 +91,11 @@ export class TradingEngine {
     private stake: StakeState = { ...getInitialStakeState({ initial_stake: 1 }) };
     private readonly state_machine = new TradingStateMachine();
     private stop_requested = false;
+    private unresolved_purchase = false;
     private readonly ticks: RollingTickBuffer;
 
     constructor(private readonly options: TradingEngineOptions) {
+        this.gateway = options.gateway;
         this.now = options.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
         this.ticks = new RollingTickBuffer(options.tick_buffer_capacity || 1000);
     }
@@ -95,6 +107,7 @@ export class TradingEngine {
             events: this.events,
             history: this.history,
             latency: this.latency.snapshot(),
+            last_signal: this.last_signal,
             performance: this.performance,
             session_id: this.session.id || null,
             stake: this.stake,
@@ -110,19 +123,54 @@ export class TradingEngine {
         };
     };
 
-    /** Never enables execution by itself; Phase 3 must create an enabled engine explicitly. */
+    get can_start() {
+        return (
+            this.options.execution_enabled &&
+            Boolean(this.gateway) &&
+            !this.unresolved_purchase &&
+            !this.pending_purchase &&
+            !this.active_contract &&
+            !this.session.is_active &&
+            (this.state_machine.state === 'IDLE' || this.state_machine.state === 'STOPPED')
+        );
+    }
+
+    /** Rebinds the shared API transport after authorization or a reconnect; never during a purchase. */
+    configure_gateway = (gateway?: TradingGateway) => {
+        if (this.pending_purchase || this.unresolved_purchase || (!gateway && (this.session.is_active || this.active_contract))) return false;
+        this.gateway = gateway;
+        this.listeners.forEach(listener => listener());
+        return true;
+    };
+
     async start(strategy_id: string, settings: EngineSettings, account: TradingAccount) {
         if (!this.options.execution_enabled) {
             this.record('warning', 'Trading execution is disabled until Phase 3.');
             return false;
         }
-        if (!this.options.gateway) throw new Error('No authorized trading gateway is configured.');
+        if (!this.gateway) throw new Error('No authorized trading gateway is configured.');
+        if (this.unresolved_purchase) throw new Error('A previous purchase outcome is unresolved. Trading remains stopped safely.');
         if (this.pending_purchase || this.active_contract || this.session.is_active) throw new Error('A trading session is already active.');
 
         const strategy = this.options.strategies.find(candidate => candidate.id === strategy_id);
         if (!strategy) throw new Error('Selected strategy is unavailable.');
         const stake_error = validateStakeSettings(settings);
         if (stake_error) throw new Error(stake_error);
+        const strategy_error = strategy.validate_settings?.(settings.strategy_settings);
+        if (strategy_error) throw new Error(strategy_error);
+        const initial_risk = checkPurchaseRisk(
+            {
+                available_balance: account.balance,
+                max_consecutive_losses: settings.max_consecutive_losses,
+                max_trade_exposure: settings.max_trade_exposure,
+                maximum_stake: settings.max_stake,
+                session_stop_loss: settings.session_stop_loss,
+                session_take_profit: settings.session_take_profit,
+            },
+            { active_exposure: 0, consecutive_losses: 0, session_profit_loss: 0 },
+            settings.initial_stake
+        );
+        if (!initial_risk.allowed) throw new Error(initial_risk.reason || 'Initial stake does not meet risk limits.');
 
         this.transition('CONNECTING');
         this.account = account;
@@ -131,6 +179,7 @@ export class TradingEngine {
         this.error = null;
         this.performance = { ...EMPTY_SESSION_PERFORMANCE };
         this.history = [];
+        this.last_signal = null;
         this.stake = getInitialStakeState(settings);
         this.stop_requested = false;
         this.ticks.clear();
@@ -202,6 +251,7 @@ export class TradingEngine {
     async stop(reason = 'Trading stopped by user.') {
         this.stop_requested = true;
         if (this.state_machine.state === 'IDLE') this.transition('STOPPED');
+        else if (this.state_machine.state === 'ERROR' && !this.unresolved_purchase) this.transition('STOPPED');
         else if (this.state_machine.state !== 'STOPPED' && this.state_machine.state !== 'ERROR') this.transition('STOPPING');
 
         this.session.stop();
@@ -226,7 +276,7 @@ export class TradingEngine {
     /** A market switch clears analysis when idle and safely stops an active session. */
     async set_market(symbol: string) {
         if (this.current_settings?.symbol === symbol) return true;
-        if (this.session.is_active) {
+        if (this.session.is_active || this.active_contract || this.pending_purchase) {
             await this.stop('Market changed; the trading session was stopped safely.');
             return false;
         }
@@ -237,21 +287,22 @@ export class TradingEngine {
 
     /** The shared API owner calls this after connection changes. Purchases are never replayed. */
     async on_connection_change(connected: boolean) {
-        if (!this.session.is_active || this.state_machine.state === 'STOPPED') return;
+        if ((!this.session.is_active && !this.active_contract) || this.state_machine.state === 'STOPPED') return;
         if (!connected) {
             this.transition('RECONNECTING');
             this.record('warning', 'Connection interrupted; waiting to reconcile the active contract.');
             return;
         }
-        if (!this.options.gateway) return;
+        if (!this.gateway) return;
 
         try {
             if (this.active_contract) {
-                const update = await this.options.gateway.reconcile_contract(this.active_contract.id);
+                const update = await this.gateway.reconcile_contract(this.active_contract.id);
                 if (update) this.handle_contract_update(update);
                 if (this.active_contract) {
                     this.subscribe_to_contract(this.active_contract.id);
                     if (this.state_machine.state === 'RECONNECTING') this.transition('CONTRACT_ACTIVE');
+                    if (this.stop_requested) this.transition('STOPPING');
                 }
             } else if (!this.stop_requested && this.state_machine.state === 'RECONNECTING') {
                 this.transition('ANALYSING');
@@ -273,6 +324,7 @@ export class TradingEngine {
         this.error = null;
         this.events = [];
         this.history = [];
+        this.last_signal = null;
         this.performance = { ...EMPTY_SESSION_PERFORMANCE };
         this.stake = this.current_settings ? getInitialStakeState(this.current_settings) : { current_stake: 0, martingale_level: 0 };
         this.listeners.forEach(listener => listener());
@@ -281,7 +333,7 @@ export class TradingEngine {
 
     /** Dashboard controls may update inactive settings, but never start or alter a live session. */
     configure_idle = (settings: EngineSettings) => {
-        if (this.session.is_active || this.active_contract || this.pending_purchase) return false;
+        if (this.session.is_active || this.active_contract || this.pending_purchase || this.unresolved_purchase) return false;
         this.current_settings = settings;
         this.stake = getInitialStakeState(settings);
         this.listeners.forEach(listener => listener());
@@ -289,7 +341,7 @@ export class TradingEngine {
     };
 
     private async purchase(signal: StrategySignal, generation: number) {
-        if (!this.options.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase) return;
+        if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase) return;
 
         this.pending_purchase = true;
         this.transition('PURCHASING');
@@ -314,25 +366,25 @@ export class TradingEngine {
     }
 
     private async execute_purchase(parameters: ContractParameters, generation: number, on_purchase_sent: () => void): Promise<PurchasedContract | null> {
-        if (!this.options.gateway || !this.current_settings) return null;
+        if (!this.gateway || !this.current_settings) return null;
         const max_price = this.current_settings.max_purchase_price || parameters.amount;
-        if (this.options.gateway.supports_direct_purchase && this.options.gateway.purchase_direct) {
+        if (this.gateway.supports_direct_purchase && this.gateway.purchase_direct) {
             if (!this.session.isCurrent(generation) || this.stop_requested) return null;
             on_purchase_sent();
             const sent_at = this.now();
-            const purchased = await this.options.gateway.purchase_direct(parameters, max_price);
+            const purchased = await this.gateway.purchase_direct(parameters, max_price);
             this.latency.record_purchase_network(elapsed(sent_at, this.now()));
             return purchased;
         }
 
-        const proposal = await this.options.gateway.request_proposal(parameters);
+        const proposal = await this.gateway.request_proposal(parameters);
         if (!isProposalFresh(proposal.expires_at, Date.now())) throw Object.assign(new Error('Proposal has expired.'), { code: 'ProposalExpired' });
         if (proposal.ask_price > max_price) throw new Error('Proposal price exceeds the maximum purchase price.');
         if (!this.session.isCurrent(generation) || this.stop_requested) return null;
 
         on_purchase_sent();
         const sent_at = this.now();
-        const purchased = await this.options.gateway.purchase(proposal.id, max_price);
+        const purchased = await this.gateway.purchase(proposal.id, max_price);
         this.latency.record_purchase_network(elapsed(sent_at, this.now()));
         return purchased;
     }
@@ -351,15 +403,21 @@ export class TradingEngine {
             stake: parameters.amount,
             strategy_name: this.current_strategy?.name || 'Unknown strategy',
         };
+        this.last_signal = {
+            at: Date.now(),
+            barrier: parameters.barrier,
+            contract_type: parameters.contract_type,
+            strategy_id: this.current_strategy?.id || '',
+        };
         this.subscribe_to_contract(purchased.contract_id);
         if (this.stop_requested) this.transition('STOPPING');
         this.record('success', `Contract ${purchased.contract_id} purchased.`);
     }
 
     private subscribe_to_contract(contract_id: string) {
-        if (!this.options.gateway || !this.active_contract) return;
+        if (!this.gateway || !this.active_contract) return;
         this.active_contract.subscription?.unsubscribe();
-        this.active_contract.subscription = this.options.gateway.subscribe_contract(contract_id, this.handle_contract_update);
+        this.active_contract.subscription = this.gateway.subscribe_contract(contract_id, this.handle_contract_update);
     }
 
     private handle_contract_update = (update: ContractUpdate) => {
@@ -383,8 +441,14 @@ export class TradingEngine {
             const next_stake = applyConfirmedSettlementToStake(this.stake, { profit_loss: settlement.profit_loss, status }, settings);
             this.stake = next_stake.state;
             this.performance = { ...this.performance, current_martingale_level: this.stake.martingale_level };
-            if (next_stake.error) this.stop_requested = true;
-            if (this.reachedSessionLimit(settings)) this.stop_requested = true;
+            if (next_stake.error) {
+                this.stop_requested = true;
+                this.record('warning', next_stake.error);
+            }
+            if (this.reachedSessionLimit(settings)) {
+                this.stop_requested = true;
+                this.record('warning', 'A session risk limit was reached; no further entries will be sent.');
+            }
         }
         this.history = [
             {
@@ -434,6 +498,7 @@ export class TradingEngine {
 
     private fail(error: unknown, during_purchase: boolean) {
         this.error = classifyEngineError(error, during_purchase);
+        if (this.error.kind === 'unknown_purchase_outcome') this.unresolved_purchase = true;
         if (this.state_machine.state !== 'ERROR') this.transition('ERROR');
         this.record('error', this.error.message);
     }

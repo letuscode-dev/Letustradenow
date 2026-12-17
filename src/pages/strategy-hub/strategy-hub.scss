@@ -631,6 +631,54 @@
         padding: 0;
     }
 
+    &__strategy-analysis {
+        border-top: 1px solid var(--border-normal);
+        margin-top: 1.2rem;
+        padding-top: 1.2rem;
+    }
+
+    &__strategy-analysis-grid {
+        display: grid;
+        gap: 0.65rem;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin-top: 0.65rem;
+
+        article {
+            background: var(--general-section-2);
+            border-radius: 0.55rem;
+            min-width: 0;
+            padding: 0.7rem;
+        }
+
+        span,
+        strong {
+            display: block;
+            overflow-wrap: anywhere;
+        }
+
+        span {
+            color: var(--text-less-prominent);
+            font-size: 1rem;
+        }
+
+        strong {
+            color: var(--text-prominent);
+            font-size: 1.15rem;
+            margin-top: 0.25rem;
+        }
+    }
+
+    &__wait-condition {
+        color: var(--text-less-prominent);
+        font-size: 1.05rem;
+        line-height: 1.45;
+        margin: 0.9rem 0 0;
+
+        strong {
+            color: var(--text-general);
+        }
+    }
+
     &__metrics {
         display: grid;
         gap: 0.65rem;
@@ -883,6 +931,7 @@
 
         &__form-grid,
         &__analysis-summary,
+        &__strategy-analysis-grid,
         &__metrics {
             grid-template-columns: minmax(0, 1fr);
         }

@@ -1,6 +1,8 @@
 import type { EngineStrategy } from '../engine/types';
+import { IDENTICAL_DIGIT_PRO_STRATEGY } from './identical-digit-pro';
 
 export type StrategyConfigurationField = {
+    default_value?: boolean | string;
     id: string;
     label: string;
     max?: number;
@@ -13,8 +15,7 @@ export type StrategyConfigurationField = {
 export type StrategyDefinition = EngineStrategy;
 
 /**
- * Phase 2 deliberately ships without a strategy. Future definitions only
- * analyse ticks and return a signal; the engine owns every purchase and risk
- * decision independently from Blockly/XML bots.
+ * Strategies only analyse ticks and return signals. The shared engine owns
+ * purchases, settlement, risk, staking, and lifecycle control.
  */
-export const STRATEGY_REGISTRY: readonly StrategyDefinition[] = [];
+export const STRATEGY_REGISTRY: readonly StrategyDefinition[] = [IDENTICAL_DIGIT_PRO_STRATEGY];

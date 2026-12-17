@@ -47,6 +47,7 @@ export type EngineSettings = {
     session_stop_loss?: number;
     session_take_profit?: number;
     symbol: string;
+    strategy_settings: Record<string, boolean | string>;
 };
 
 export type StrategySignal = {
@@ -71,6 +72,7 @@ export type EngineStrategy = {
     name: string;
     required_tick_history: number;
     reset?: () => void;
+    validate_settings?: (settings: EngineSettings['strategy_settings']) => string | null;
     cleanup?: () => void | Promise<void>;
 };
 
@@ -114,8 +116,8 @@ export type ContractUpdate = {
 export type Subscription = { unsubscribe: () => void };
 
 /**
- * This interface is the only execution boundary. Production Phase 2 never
- * creates one; Phase 3 can provide a Deriv-backed implementation explicitly.
+ * This interface is the only execution boundary. The dashboard injects a
+ * Deriv-backed instance only after the user has authenticated.
  */
 export type TradingGateway = {
     purchase: (proposal_id: string, max_price: number) => Promise<PurchasedContract>;

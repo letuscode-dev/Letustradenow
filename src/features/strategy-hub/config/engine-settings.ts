@@ -12,9 +12,11 @@ export const toEngineSettings = (config: StrategyHubConfig, currency: string): E
     initial_stake: Number(config.initial_stake),
     martingale: config.martingale,
     martingale_multiplier: Number(config.martingale_multiplier),
+    max_consecutive_losses: optionalNumber(config.maximum_consecutive_losses),
     max_martingale_steps: optionalNumber(config.max_martingale_steps),
     max_stake: optionalNumber(config.maximum_stake),
     session_stop_loss: optionalNumber(config.stop_loss),
     session_take_profit: optionalNumber(config.take_profit),
     symbol: config.market,
+    strategy_settings: config.strategy_settings,
 });
