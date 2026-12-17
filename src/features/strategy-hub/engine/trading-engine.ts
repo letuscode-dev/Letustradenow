@@ -1,0 +1,450 @@
+import { isProposalFresh,prepareDigitContract } from '../contract/contract-preparation';
+import { classifyEngineError, type EngineError } from '../error-recovery/error-recovery';
+import { RollingTickBuffer } from '../market-data/rolling-tick-buffer';
+import { applySettlementToPerformance, EMPTY_SESSION_PERFORMANCE, type LatencyMetrics, LatencyTracker, type SessionPerformance } from '../performance/performance-stats';
+import { checkPurchaseRisk } from '../risk/risk-management';
+import { SessionManager } from '../session/session-manager';
+import { SettlementProcessor } from '../settlement/contract-settlement';
+import { SignalProcessor } from '../signal/signal-processor';
+import { applyConfirmedSettlementToStake, getInitialStakeState, type StakeState, validateStakeSettings } from '../stake/stake-management';
+import type { TradeHistoryRecord } from '../trade-history/trade-history';
+import { TradingStateMachine } from './state-machine';
+import type {
+    ContractParameters,
+    ContractUpdate,
+    EngineEvent,
+    EngineSettings,
+    EngineState,
+    EngineStrategy,
+    EngineTick,
+    PurchasedContract,
+    StrategySignal,
+    Subscription,
+    TradingAccount,
+    TradingGateway,
+} from './types';
+
+type ActiveContract = {
+    contract_type: string;
+    id: string;
+    parameters: ContractParameters;
+    purchased_at: number;
+    stake: number;
+    strategy_name: string;
+    subscription?: Subscription;
+};
+
+export type TradingEngineSnapshot = {
+    active_contract_id: string | null;
+    error: string | null;
+    events: readonly EngineEvent[];
+    history: readonly TradeHistoryRecord[];
+    latency: LatencyMetrics;
+    performance: SessionPerformance;
+    session_id: string | null;
+    stake: StakeState;
+    state: EngineState;
+    strategy_id: string | null;
+};
+
+export type TradingEngineOptions = {
+    execution_enabled: boolean;
+    gateway?: TradingGateway;
+    now?: () => number;
+    strategies: readonly EngineStrategy[];
+    tick_buffer_capacity?: number;
+};
+
+const latestEvents = (events: EngineEvent[], event: EngineEvent) => [event, ...events].slice(0, 100);
+const elapsed = (from: number, to: number) => Math.max(0, to - from);
+
+/**
+ * Centralized, headless trading coordinator. It has no UI, XML, Blockly, or
+ * WebSocket ownership: callers feed shared API events directly into it.
+ */
+export class TradingEngine {
+    private active_contract: ActiveContract | null = null;
+    private account: TradingAccount | null = null;
+    private current_settings: EngineSettings | null = null;
+    private current_strategy: EngineStrategy | null = null;
+    private error: EngineError | null = null;
+    private events: EngineEvent[] = [];
+    private history: TradeHistoryRecord[] = [];
+    private readonly latency = new LatencyTracker();
+    private readonly listeners = new Set<() => void>();
+    private readonly now: () => number;
+    private pending_purchase = false;
+    private performance: SessionPerformance = { ...EMPTY_SESSION_PERFORMANCE };
+    private readonly session = new SessionManager();
+    private readonly settlements = new SettlementProcessor();
+    private readonly signals = new SignalProcessor();
+    private stake: StakeState = { ...getInitialStakeState({ initial_stake: 1 }) };
+    private readonly state_machine = new TradingStateMachine();
+    private stop_requested = false;
+    private readonly ticks: RollingTickBuffer;
+
+    constructor(private readonly options: TradingEngineOptions) {
+        this.now = options.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+        this.ticks = new RollingTickBuffer(options.tick_buffer_capacity || 1000);
+    }
+
+    get snapshot(): TradingEngineSnapshot {
+        return {
+            active_contract_id: this.active_contract?.id || null,
+            error: this.error?.message || null,
+            events: this.events,
+            history: this.history,
+            latency: this.latency.snapshot(),
+            performance: this.performance,
+            session_id: this.session.id || null,
+            stake: this.stake,
+            state: this.state_machine.state,
+            strategy_id: this.current_strategy?.id || null,
+        };
+    }
+
+    subscribe = (listener: () => void) => {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    };
+
+    /** Never enables execution by itself; Phase 3 must create an enabled engine explicitly. */
+    async start(strategy_id: string, settings: EngineSettings, account: TradingAccount) {
+        if (!this.options.execution_enabled) {
+            this.record('warning', 'Trading execution is disabled until Phase 3.');
+            return false;
+        }
+        if (!this.options.gateway) throw new Error('No authorized trading gateway is configured.');
+        if (this.pending_purchase || this.active_contract || this.session.is_active) throw new Error('A trading session is already active.');
+
+        const strategy = this.options.strategies.find(candidate => candidate.id === strategy_id);
+        if (!strategy) throw new Error('Selected strategy is unavailable.');
+        const stake_error = validateStakeSettings(settings);
+        if (stake_error) throw new Error(stake_error);
+
+        this.transition('CONNECTING');
+        this.account = account;
+        this.current_settings = settings;
+        this.current_strategy = strategy;
+        this.error = null;
+        this.performance = { ...EMPTY_SESSION_PERFORMANCE };
+        this.history = [];
+        this.stake = getInitialStakeState(settings);
+        this.stop_requested = false;
+        this.ticks.clear();
+        this.signals.clear();
+        const { generation } = this.session.begin(account);
+
+        try {
+            await strategy.initialize?.({ account, settings, ticks: this.ticks.to_array() });
+            if (!this.session.isCurrent(generation) || this.stop_requested) return false;
+            this.transition('READY');
+            this.transition('ANALYSING');
+            this.record('success', `${strategy.name} is analysing live ticks.`);
+            return true;
+        } catch (error) {
+            this.fail(error, false);
+            return false;
+        }
+    }
+
+    /** Receives a tick in the API event path; it never waits for React rendering. */
+    ingest_tick = (tick: EngineTick) => {
+        if (!this.ticks.push(tick)) return;
+        if (this.state_machine.state !== 'ANALYSING' || !this.current_strategy || !this.current_settings || !this.account) return;
+        if (this.ticks.size < this.current_strategy.required_tick_history || this.pending_purchase || this.active_contract) return;
+
+        let signal: StrategySignal | null = null;
+        try {
+            signal = this.current_strategy.evaluate_signal({
+                account: this.account,
+                settings: this.current_settings,
+                ticks: this.ticks.to_array(),
+            });
+        } catch (error) {
+            this.fail(error, false);
+            return;
+        }
+        if (!signal || !this.signals.accept(this.current_strategy.id, tick, signal)) return;
+
+        this.transition('SIGNAL_DETECTED');
+        const risk_started_at = this.now();
+        const risk = checkPurchaseRisk(
+            {
+                available_balance: this.account.balance,
+                max_consecutive_losses: this.current_settings.max_consecutive_losses,
+                max_martingale_steps: this.current_settings.max_martingale_steps,
+                max_trade_exposure: this.current_settings.max_trade_exposure,
+                maximum_stake: this.current_settings.max_stake,
+                session_stop_loss: this.current_settings.session_stop_loss,
+                session_take_profit: this.current_settings.session_take_profit,
+            },
+            {
+                active_exposure: this.active_contract?.stake || 0,
+                consecutive_losses: this.performance.consecutive_losses,
+                session_profit_loss: this.performance.session_profit_loss,
+            },
+            this.stake.current_stake
+        );
+        this.latency.record_local(elapsed(tick.received_at, this.now()));
+        if (!risk.allowed) {
+            this.record('warning', risk.reason || 'Risk validation rejected the signal.');
+            this.transition('ANALYSING');
+            return;
+        }
+        this.record('info', `Signal accepted after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
+        void this.purchase(signal, this.session.current_generation);
+    };
+
+    /** Stop invalidates all not-yet-sent work; an already purchased contract is settled safely. */
+    async stop(reason = 'Trading stopped by user.') {
+        this.stop_requested = true;
+        if (this.state_machine.state === 'IDLE') this.transition('STOPPED');
+        else if (this.state_machine.state !== 'STOPPED' && this.state_machine.state !== 'ERROR') this.transition('STOPPING');
+
+        this.session.stop();
+        if (!this.active_contract && !this.pending_purchase) {
+            await this.cleanupStrategy();
+            if (this.state_machine.state === 'STOPPING') this.transition('STOPPED');
+        }
+        this.record('info', reason);
+    }
+
+    /** Account changes never migrate a live session or resume trading automatically. */
+    async set_account(account: TradingAccount) {
+        if (this.account?.loginid && this.account.loginid !== account.loginid && (this.active_contract || this.pending_purchase || this.session.is_active)) {
+            await this.stop('Account changed; the trading session was stopped safely.');
+            return false;
+        }
+        this.account = account;
+        this.session.set_idle_account(account);
+        return true;
+    }
+
+    /** A market switch clears analysis when idle and safely stops an active session. */
+    async set_market(symbol: string) {
+        if (this.current_settings?.symbol === symbol) return true;
+        if (this.session.is_active) {
+            await this.stop('Market changed; the trading session was stopped safely.');
+            return false;
+        }
+        this.ticks.clear();
+        if (this.current_settings) this.current_settings = { ...this.current_settings, symbol };
+        return true;
+    }
+
+    /** The shared API owner calls this after connection changes. Purchases are never replayed. */
+    async on_connection_change(connected: boolean) {
+        if (!this.session.is_active || this.state_machine.state === 'STOPPED') return;
+        if (!connected) {
+            this.transition('RECONNECTING');
+            this.record('warning', 'Connection interrupted; waiting to reconcile the active contract.');
+            return;
+        }
+        if (!this.options.gateway) return;
+
+        try {
+            if (this.active_contract) {
+                const update = await this.options.gateway.reconcile_contract(this.active_contract.id);
+                if (update) this.handle_contract_update(update);
+                if (this.active_contract) {
+                    this.subscribe_to_contract(this.active_contract.id);
+                    if (this.state_machine.state === 'RECONNECTING') this.transition('CONTRACT_ACTIVE');
+                }
+            } else if (!this.stop_requested && this.state_machine.state === 'RECONNECTING') {
+                this.transition('ANALYSING');
+            }
+        } catch (error) {
+            this.fail(error, false);
+        }
+    }
+
+    dispose = () => {
+        this.active_contract?.subscription?.unsubscribe();
+        this.active_contract = null;
+        void this.cleanupStrategy();
+        this.listeners.clear();
+    };
+
+    reset_session = () => {
+        if (this.session.is_active || this.active_contract || this.pending_purchase) return false;
+        this.error = null;
+        this.events = [];
+        this.history = [];
+        this.performance = { ...EMPTY_SESSION_PERFORMANCE };
+        this.stake = this.current_settings ? getInitialStakeState(this.current_settings) : { current_stake: 0, martingale_level: 0 };
+        this.listeners.forEach(listener => listener());
+        return true;
+    };
+
+    /** Dashboard controls may update inactive settings, but never start or alter a live session. */
+    configure_idle = (settings: EngineSettings) => {
+        if (this.session.is_active || this.active_contract || this.pending_purchase) return false;
+        this.current_settings = settings;
+        this.stake = getInitialStakeState(settings);
+        this.listeners.forEach(listener => listener());
+        return true;
+    };
+
+    private async purchase(signal: StrategySignal, generation: number) {
+        if (!this.options.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase) return;
+
+        this.pending_purchase = true;
+        this.transition('PURCHASING');
+        let purchase_sent = false;
+        try {
+            const parameters = prepareDigitContract(this.current_settings, signal, this.stake.current_stake);
+            const purchased = await this.execute_purchase(parameters, generation, () => {
+                purchase_sent = true;
+            });
+            if (!purchased) return;
+            this.attach_contract(purchased, parameters);
+        } catch (error) {
+            this.fail(error, purchase_sent);
+        } finally {
+            this.pending_purchase = false;
+            if (!this.active_contract && !this.stop_requested && this.state_machine.state === 'PURCHASING') this.transition('ANALYSING');
+            if (!this.active_contract && this.stop_requested && this.state_machine.state === 'STOPPING') {
+                await this.cleanupStrategy();
+                this.transition('STOPPED');
+            }
+        }
+    }
+
+    private async execute_purchase(parameters: ContractParameters, generation: number, on_purchase_sent: () => void): Promise<PurchasedContract | null> {
+        if (!this.options.gateway || !this.current_settings) return null;
+        const max_price = this.current_settings.max_purchase_price || parameters.amount;
+        if (this.options.gateway.supports_direct_purchase && this.options.gateway.purchase_direct) {
+            if (!this.session.isCurrent(generation) || this.stop_requested) return null;
+            on_purchase_sent();
+            const sent_at = this.now();
+            const purchased = await this.options.gateway.purchase_direct(parameters, max_price);
+            this.latency.record_purchase_network(elapsed(sent_at, this.now()));
+            return purchased;
+        }
+
+        const proposal = await this.options.gateway.request_proposal(parameters);
+        if (!isProposalFresh(proposal.expires_at, Date.now())) throw Object.assign(new Error('Proposal has expired.'), { code: 'ProposalExpired' });
+        if (proposal.ask_price > max_price) throw new Error('Proposal price exceeds the maximum purchase price.');
+        if (!this.session.isCurrent(generation) || this.stop_requested) return null;
+
+        on_purchase_sent();
+        const sent_at = this.now();
+        const purchased = await this.options.gateway.purchase(proposal.id, max_price);
+        this.latency.record_purchase_network(elapsed(sent_at, this.now()));
+        return purchased;
+    }
+
+    private attach_contract(purchased: PurchasedContract, parameters: ContractParameters) {
+        if (this.state_machine.state === 'STOPPING') {
+            this.transition('CONTRACT_ACTIVE');
+        } else {
+            this.transition('CONTRACT_ACTIVE');
+        }
+        this.active_contract = {
+            contract_type: parameters.contract_type,
+            id: purchased.contract_id,
+            parameters,
+            purchased_at: purchased.purchase_time,
+            stake: parameters.amount,
+            strategy_name: this.current_strategy?.name || 'Unknown strategy',
+        };
+        this.subscribe_to_contract(purchased.contract_id);
+        if (this.stop_requested) this.transition('STOPPING');
+        this.record('success', `Contract ${purchased.contract_id} purchased.`);
+    }
+
+    private subscribe_to_contract(contract_id: string) {
+        if (!this.options.gateway || !this.active_contract) return;
+        this.active_contract.subscription?.unsubscribe();
+        this.active_contract.subscription = this.options.gateway.subscribe_contract(contract_id, this.handle_contract_update);
+    }
+
+    private handle_contract_update = (update: ContractUpdate) => {
+        if (!this.active_contract || update.contract_id !== this.active_contract.id) return;
+        const settlement = this.settlements.accept(update);
+        if (!settlement) return;
+
+        const started_at = this.now();
+        this.transition('SETTLING');
+        const status = settlement.status === 'won' || settlement.status === 'lost'
+            ? settlement.status
+            : settlement.profit_loss >= 0 ? 'won' : 'lost';
+        this.performance = applySettlementToPerformance(this.performance, {
+            payout: settlement.payout,
+            profit_loss: settlement.profit_loss,
+            stake: this.active_contract.stake,
+            status,
+        });
+        const settings = this.current_settings;
+        if (settings) {
+            const next_stake = applyConfirmedSettlementToStake(this.stake, { profit_loss: settlement.profit_loss, status }, settings);
+            this.stake = next_stake.state;
+            this.performance = { ...this.performance, current_martingale_level: this.stake.martingale_level };
+            if (next_stake.error) this.stop_requested = true;
+            if (this.reachedSessionLimit(settings)) this.stop_requested = true;
+        }
+        this.history = [
+            {
+                barrier: this.active_contract.parameters.barrier == null ? '' : String(this.active_contract.parameters.barrier),
+                contract_id: settlement.contract_id,
+                contract_type: this.active_contract.contract_type,
+                duration: `${this.active_contract.parameters.duration} ticks`,
+                entry_spot: settlement.entry_spot == null ? '' : String(settlement.entry_spot),
+                exit_spot: settlement.exit_spot == null ? '' : String(settlement.exit_spot),
+                market: this.active_contract.parameters.symbol,
+                payout: String(settlement.payout),
+                profit_loss: String(settlement.profit_loss),
+                stake: String(this.active_contract.stake),
+                status,
+                strategy_name: this.active_contract.strategy_name,
+                timestamp: new Date(settlement.settled_at * 1000).toISOString(),
+            },
+            ...this.history,
+        ].slice(0, 500);
+        this.active_contract.subscription?.unsubscribe();
+        this.active_contract = null;
+        this.latency.record_settlement_processing(elapsed(started_at, this.now()));
+        this.record('success', `Contract ${settlement.contract_id} settled ${status} with ${settlement.profit_loss.toFixed(2)} P/L.`);
+
+        if (this.stop_requested) {
+            void this.cleanupStrategy().then(() => this.transition('STOPPED'));
+        } else {
+            this.transition('ANALYSING');
+        }
+    };
+
+    private reachedSessionLimit(settings: EngineSettings) {
+        return (
+            (settings.session_take_profit != null && this.performance.session_profit_loss >= settings.session_take_profit) ||
+            (settings.session_stop_loss != null && this.performance.session_profit_loss <= -settings.session_stop_loss) ||
+            (settings.max_consecutive_losses != null && this.performance.consecutive_losses >= settings.max_consecutive_losses)
+        );
+    }
+
+    private async cleanupStrategy() {
+        const strategy = this.current_strategy;
+        this.current_strategy = null;
+        this.current_settings = null;
+        this.session.stop();
+        await strategy?.cleanup?.();
+    }
+
+    private fail(error: unknown, during_purchase: boolean) {
+        this.error = classifyEngineError(error, during_purchase);
+        if (this.state_machine.state !== 'ERROR') this.transition('ERROR');
+        this.record('error', this.error.message);
+    }
+
+    private record(level: EngineEvent['level'], detail: string) {
+        this.events = latestEvents(this.events, { at: Date.now(), detail, level });
+        this.listeners.forEach(listener => listener());
+    }
+
+    private transition(next: EngineState) {
+        this.state_machine.transition(next);
+        this.listeners.forEach(listener => listener());
+    }
+}

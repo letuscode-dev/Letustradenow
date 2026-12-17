@@ -39,6 +39,7 @@ export const validateStrategyHubConfig = (config: StrategyHubConfig) => ({
     max_martingale_steps: isOptionalWholeNumber(config.max_martingale_steps),
     maximum_stake: isOptionalPositiveNumber(config.maximum_stake),
     stop_loss: isOptionalPositiveNumber(config.stop_loss),
+    staking_systems: !(config.martingale && config.compound_profit),
     take_profit: isOptionalPositiveNumber(config.take_profit),
 });
 

@@ -1,0 +1,187 @@
+import { extractTickDigit,RollingTickBuffer } from '../../market-data/rolling-tick-buffer';
+import { checkPurchaseRisk } from '../../risk/risk-management';
+import { applyConfirmedSettlementToStake, getInitialStakeState } from '../../stake/stake-management';
+import { TradingEngine } from '../trading-engine';
+import type { ContractUpdate, EngineSettings, EngineStrategy, TradingAccount, TradingGateway } from '../types';
+
+const account: TradingAccount = { balance: 100, currency: 'USD', is_virtual: true, loginid: 'VRT100' };
+const settings: EngineSettings = {
+    compound_profit: false,
+    currency: 'USD',
+    duration: 1,
+    duration_unit: 't',
+    initial_stake: 0.5,
+    martingale: true,
+    martingale_multiplier: 2,
+    max_martingale_steps: 2,
+    max_stake: 5,
+    symbol: '1HZ100V',
+};
+const tick = (epoch: number) => ({ digit: epoch % 10, epoch, quote: 100 + epoch / 100, received_at: 1 });
+const flushEngine = () => new Promise<void>(resolve => setTimeout(resolve));
+const strategy: EngineStrategy = {
+    description: 'Test-only strategy',
+    evaluate_signal: () => ({ barrier: 4, contract_type: 'DIGITOVER' }),
+    id: 'test-strategy',
+    name: 'Test strategy',
+    required_tick_history: 1,
+};
+
+const createGateway = () => {
+    const contractListeners = new Map<string, (update: ContractUpdate) => void>();
+    const gateway: jest.Mocked<TradingGateway> = {
+        purchase: jest.fn().mockResolvedValue({ buy_price: 0.5, contract_id: '42', payout: 0.95, purchase_time: 1 }),
+        reconcile_contract: jest.fn().mockResolvedValue({ contract_id: '42', status: 'open' }),
+        request_proposal: jest.fn().mockResolvedValue({ ask_price: 0.5, expires_at: Date.now() + 60000, id: 'proposal-42', payout: 0.95 }),
+        subscribe_contract: jest.fn((contractId, listener) => {
+            contractListeners.set(contractId, listener);
+            return { unsubscribe: () => contractListeners.delete(contractId) };
+        }),
+        supports_direct_purchase: false,
+    };
+
+    return {
+        emit: (update: ContractUpdate) => contractListeners.get(update.contract_id)?.(update),
+        gateway,
+    };
+};
+
+const startEngine = async (gateway: TradingGateway) => {
+    const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [strategy], now: () => 10 });
+    await expect(engine.start(strategy.id, settings, account)).resolves.toBe(true);
+    return engine;
+};
+
+describe('central Strategy Hub trading engine', () => {
+    it('remains inert when production execution is disabled', async () => {
+        const { gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: false, gateway, strategies: [strategy] });
+
+        await expect(engine.start(strategy.id, settings, account)).resolves.toBe(false);
+        expect(engine.snapshot.state).toBe('IDLE');
+        expect(gateway.request_proposal).not.toHaveBeenCalled();
+        expect(gateway.purchase).not.toHaveBeenCalled();
+    });
+
+    it('prevents duplicate purchases during rapid incoming ticks', async () => {
+        const { gateway } = createGateway();
+        let resolvePurchase!: (value: { buy_price: number; contract_id: string; payout: number; purchase_time: number }) => void;
+        gateway.purchase.mockReturnValue(new Promise(resolve => { resolvePurchase = resolve; }));
+        const engine = await startEngine(gateway);
+
+        engine.ingest_tick(tick(1));
+        engine.ingest_tick(tick(2));
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenCalledTimes(1);
+        expect(gateway.purchase).toHaveBeenCalledTimes(1);
+
+        resolvePurchase({ buy_price: 0.5, contract_id: '42', payout: 0.95, purchase_time: 1 });
+        await flushEngine();
+        expect(engine.snapshot.active_contract_id).toBe('42');
+    });
+
+    it('settles a contract exactly once and only then advances Martingale', async () => {
+        const { emit, gateway } = createGateway();
+        const engine = await startEngine(gateway);
+
+        engine.ingest_tick(tick(1));
+        await flushEngine();
+        emit({ contract_id: '42', date_expiry: 2, entry_spot: 100, exit_spot: 99, is_sold: 1, payout: 0, profit: -0.5, status: 'lost' });
+        emit({ contract_id: '42', date_expiry: 2, is_sold: 1, payout: 0, profit: -0.5, status: 'lost' });
+
+        expect(engine.snapshot.performance.total_trades).toBe(1);
+        expect(engine.snapshot.performance.total_losses).toBe(1);
+        expect(engine.snapshot.stake).toEqual({ current_stake: 1, martingale_level: 1 });
+        expect(engine.snapshot.history).toHaveLength(1);
+        expect(engine.snapshot.state).toBe('ANALYSING');
+    });
+
+    it('does not send a purchase after Stop invalidates a pending proposal', async () => {
+        const { gateway } = createGateway();
+        let resolveProposal!: (value: { ask_price: number; expires_at: number; id: string; payout: number }) => void;
+        gateway.request_proposal.mockReturnValue(new Promise(resolve => { resolveProposal = resolve; }));
+        const engine = await startEngine(gateway);
+
+        engine.ingest_tick(tick(1));
+        await Promise.resolve();
+        await engine.stop();
+        resolveProposal({ ask_price: 0.5, expires_at: Date.now() + 60000, id: 'proposal-42', payout: 0.95 });
+        await flushEngine();
+
+        expect(gateway.purchase).not.toHaveBeenCalled();
+        expect(engine.snapshot.state).toBe('STOPPED');
+    });
+
+    it('stops safely when a submitted purchase outcome is unknown', async () => {
+        const { gateway } = createGateway();
+        gateway.purchase.mockRejectedValue({ code: 'NetworkError', message: 'socket interrupted' });
+        const engine = await startEngine(gateway);
+
+        engine.ingest_tick(tick(1));
+        await flushEngine();
+
+        expect(engine.snapshot.state).toBe('ERROR');
+        expect(engine.snapshot.error).toMatch(/outcome is unknown/i);
+        engine.ingest_tick(tick(2));
+        expect(gateway.purchase).toHaveBeenCalledTimes(1);
+    });
+
+    it('reconciles and restores the single active contract after reconnection without replaying a buy', async () => {
+        const { gateway } = createGateway();
+        const engine = await startEngine(gateway);
+
+        engine.ingest_tick(tick(1));
+        await flushEngine();
+        await engine.on_connection_change(false);
+        expect(engine.snapshot.state).toBe('RECONNECTING');
+        await engine.on_connection_change(true);
+
+        expect(gateway.reconcile_contract).toHaveBeenCalledWith('42');
+        expect(gateway.purchase).toHaveBeenCalledTimes(1);
+        expect(engine.snapshot.state).toBe('CONTRACT_ACTIVE');
+    });
+
+    it('does not transfer a live session to another account', async () => {
+        const { gateway } = createGateway();
+        const engine = await startEngine(gateway);
+
+        engine.ingest_tick(tick(1));
+        await flushEngine();
+        await expect(engine.set_account({ ...account, loginid: 'CR900', is_virtual: false })).resolves.toBe(false);
+
+        expect(engine.snapshot.state).toBe('STOPPING');
+        expect(gateway.purchase).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('engine risk, stake, and bounded market processing', () => {
+    it('enforces stake, stop-loss, take-profit, balance, and exposure limits', () => {
+        expect(checkPurchaseRisk({ available_balance: 0.4 }, { active_exposure: 0, consecutive_losses: 0, session_profit_loss: 0 }, 0.5)).toMatchObject({ allowed: false });
+        expect(checkPurchaseRisk({ max_trade_exposure: 1 }, { active_exposure: 0.75, consecutive_losses: 0, session_profit_loss: 0 }, 0.5)).toMatchObject({ allowed: false });
+        expect(checkPurchaseRisk({ session_stop_loss: 1 }, { active_exposure: 0, consecutive_losses: 0, session_profit_loss: -0.8 }, 0.5)).toMatchObject({ allowed: false });
+        expect(checkPurchaseRisk({ session_take_profit: 1 }, { active_exposure: 0, consecutive_losses: 0, session_profit_loss: 1 }, 0.5)).toMatchObject({ allowed: false });
+    });
+
+    it('resets stake after a confirmed win and never changes it for an invalid staking mode', () => {
+        const current = { current_stake: 1, martingale_level: 1 };
+        expect(applyConfirmedSettlementToStake(current, { profit_loss: 0.9, status: 'won' }, settings)).toMatchObject({
+            state: { current_stake: 0.5, martingale_level: 0 },
+        });
+        expect(applyConfirmedSettlementToStake(current, { profit_loss: -1, status: 'lost' }, { ...settings, compound_profit: true })).toMatchObject({ state: current });
+        expect(getInitialStakeState(settings)).toEqual({ current_stake: 0.5, martingale_level: 0 });
+    });
+
+    it('maintains a fixed-size rolling buffer and correct trailing-zero digits', () => {
+        const buffer = new RollingTickBuffer(3);
+        const startedAt = performance.now();
+        for (let epoch = 1; epoch <= 10000; epoch += 1) buffer.push(tick(epoch));
+        const elapsedMs = performance.now() - startedAt;
+
+        expect(buffer.size).toBe(3);
+        expect(buffer.to_array().map(item => item.epoch)).toEqual([9998, 9999, 10000]);
+        expect(extractTickDigit(100.2, 0.01)).toBe(0);
+        expect(extractTickDigit(100.27, 0.01)).toBe(7);
+        expect(elapsedMs).toBeLessThan(500);
+        console.info(`[Strategy Hub benchmark] 10,000 bounded tick-buffer writes: ${elapsedMs.toFixed(2)} ms`);
+    });
+});

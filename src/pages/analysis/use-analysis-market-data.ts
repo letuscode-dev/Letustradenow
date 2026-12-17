@@ -302,7 +302,7 @@ export const loadSymbols = async (): Promise<AnalysisSymbol[]> => {
         });
 };
 
-export const useAnalysisMarketData = (preferredSymbol?: string) => {
+export const useAnalysisMarketData = (preferredSymbol?: string, onTick?: (tick: AnalysisTick, receivedAt: number) => void) => {
     const [error, setError] = useState('');
     const [lastUpdated, setLastUpdated] = useState<number | null>(null);
     const [selectedSymbol, setSelectedSymbol] = useState('');
@@ -411,6 +411,7 @@ export const useAnalysisMarketData = (preferredSymbol?: string) => {
             const now = Date.now();
             pace = nextTickPace(pace, lastTickAt == null ? null : now - lastTickAt);
             lastTickAt = now;
+            onTick?.(tick, typeof performance !== 'undefined' ? performance.now() : now);
             setTicks(current => appendAnalysisTick(current, tick));
             setLastUpdated(now);
             setStatus('live');
@@ -537,7 +538,7 @@ export const useAnalysisMarketData = (preferredSymbol?: string) => {
             window.clearTimeout(forgetTimer);
             cleanupTicks?.();
         };
-    }, [refreshIndex, selectedSymbol]);
+    }, [onTick, refreshIndex, selectedSymbol]);
 
     const refresh = useCallback(() => {
         setRefreshIndex(index => index + 1);

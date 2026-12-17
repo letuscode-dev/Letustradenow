@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
+import { toEngineSettings } from '@/features/strategy-hub/config/engine-settings';
 import {
     DEFAULT_STRATEGY_HUB_CONFIG,
     isStrategyHubConfigValid,
@@ -9,6 +10,7 @@ import {
     type StrategyHubConfig,
     validateStrategyHubConfig,
 } from '@/features/strategy-hub/config/strategy-config';
+import { strategyHubEngine, useStrategyHubEngine } from '@/features/strategy-hub/engine/engine-store';
 import { IS_STRATEGY_EXECUTION_AVAILABLE } from '@/features/strategy-hub/execution/strategy-execution';
 import {
     buildTickChartPoints,
@@ -16,9 +18,9 @@ import {
     calculateCurrentDigitStreak,
     clampDigitBarrier,
 } from '@/features/strategy-hub/market-data/market-analysis';
-import { EMPTY_SESSION_PERFORMANCE, getWinRate } from '@/features/strategy-hub/performance/performance-stats';
+import { getWinRate } from '@/features/strategy-hub/performance/performance-stats';
 import { STRATEGY_REGISTRY } from '@/features/strategy-hub/strategies/registry';
-import { toTradeHistoryCsv, TRADE_HISTORY_COLUMNS, type TradeHistoryRecord } from '@/features/strategy-hub/trade-history/trade-history';
+import { toTradeHistoryCsv, TRADE_HISTORY_COLUMNS } from '@/features/strategy-hub/trade-history/trade-history';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import { formatAnalysisPrice } from '@/pages/analysis/analysis-engine';
@@ -29,9 +31,16 @@ import './strategy-hub.scss';
 const ANALYSIS_WINDOWS = [25, 50, 100, 250, 500, 1000];
 
 type HistoryTab = 'activity' | 'trades';
-type ActivityLog = { detail: string; id: string; timestamp: number; tone: 'error' | 'info' | 'success' };
+type ActivityLog = { detail: string; id: string; timestamp: number; tone: 'error' | 'info' | 'success' | 'warning' };
 
 const formatPercent = (value: number) => `${value.toFixed(1)}%`;
+const formatMilliseconds = (value: number | null) => (value == null ? '—' : `${value.toFixed(2)} ms`);
+
+const engineStateLabel = (state: string) => {
+    if (state === 'IDLE') return 'Execution disabled';
+    if (state === 'ANALYSING') return 'Analysing';
+    return titleize(state);
+};
 
 const formatCurrency = (value: number, currency: string) => {
     if (!Number.isFinite(value)) return '—';
@@ -78,18 +87,20 @@ const TickChart = ({ points }: { points: string }) => (
 const StrategyHub = () => {
     const { client } = useStore();
     const { connectionStatus } = useApiBase();
+    const engineSnapshot = useStrategyHubEngine();
     const [config, setConfig] = useState<StrategyHubConfig>(loadStrategyHubPreferences);
     const [analysisWindow, setAnalysisWindow] = useState(100);
     const [barrier, setBarrier] = useState(4);
     const [historyTab, setHistoryTab] = useState<HistoryTab>('trades');
-    const [history, setHistory] = useState<TradeHistoryRecord[]>([]);
     const [activity, setActivity] = useState<ActivityLog[]>([]);
     const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
     const [historyMarketFilter, setHistoryMarketFilter] = useState('all');
     const [isHistoryCollapsed, setIsHistoryCollapsed] = useState(false);
     const [dynamicValues, setDynamicValues] = useState<Record<string, string | boolean>>({});
-    const [session, setSession] = useState(EMPTY_SESSION_PERFORMANCE);
     const lastLoggedStatus = useRef('');
+    const processEngineTick = useCallback((tick: { digit: number; epoch: number; quote: number }, receivedAt: number) => {
+        strategyHubEngine.ingest_tick({ ...tick, received_at: receivedAt });
+    }, []);
     const {
         error,
         lastUpdated,
@@ -100,7 +111,7 @@ const StrategyHub = () => {
         status,
         symbols,
         ticks,
-    } = useAnalysisMarketData(config.market || undefined);
+    } = useAnalysisMarketData(config.market || undefined, processEngineTick);
 
     useEffect(() => {
         saveStrategyHubPreferences(config);
@@ -110,6 +121,20 @@ const StrategyHub = () => {
         if (!selectedSymbol || config.market === selectedSymbol) return;
         setConfig(current => ({ ...current, market: selectedSymbol }));
     }, [config.market, selectedSymbol]);
+
+    useEffect(() => {
+        if (!client.is_logged_in) return;
+        void strategyHubEngine.set_account({
+            balance: Number(client.balance),
+            currency: client.currency || 'USD',
+            is_virtual: Boolean(client.is_virtual),
+            loginid: client.loginid || '',
+        });
+    }, [client.balance, client.currency, client.is_logged_in, client.is_virtual, client.loginid]);
+
+    useEffect(() => {
+        if (selectedSymbol) void strategyHubEngine.set_market(selectedSymbol);
+    }, [selectedSymbol]);
 
     useEffect(() => {
         if (!selectedSymbol || (status !== 'live' && status !== 'error')) return;
@@ -135,6 +160,7 @@ const StrategyHub = () => {
         () => STRATEGY_REGISTRY.find(strategy => strategy.id === config.strategy_id),
         [config.strategy_id]
     );
+    const engineSettings = useMemo(() => toEngineSettings(config, client.currency || 'USD'), [client.currency, config]);
     const validation = validateStrategyHubConfig(config);
     const configIsValid = isStrategyHubConfigValid(config);
     const distribution = useMemo(() => computeDigitDistribution(ticks, analysisWindow), [analysisWindow, ticks]);
@@ -145,6 +171,21 @@ const StrategyHub = () => {
     const streak = useMemo(() => calculateCurrentDigitStreak(ticks), [ticks]);
     const chartPoints = useMemo(() => buildTickChartPoints(ticks.slice(-80)), [ticks]);
     const latestDigits = useMemo(() => ticks.slice(-20), [ticks]);
+    const history = engineSnapshot.history;
+    const session = engineSnapshot.performance;
+    const mergedActivity = useMemo(
+        () =>
+            [
+                ...activity,
+                ...engineSnapshot.events.map((event, index) => ({
+                    detail: event.detail,
+                    id: `engine-${event.at}-${index}`,
+                    timestamp: event.at,
+                    tone: event.level,
+                })),
+            ].sort((left, right) => right.timestamp - left.timestamp),
+        [activity, engineSnapshot.events]
+    );
     const filteredHistory = useMemo(
         () =>
             history.filter(record => {
@@ -154,12 +195,16 @@ const StrategyHub = () => {
             }),
         [history, historyMarketFilter, historyStatusFilter]
     );
-    const currentStake = Number(config.initial_stake);
+    const currentStake = engineSnapshot.session_id ? engineSnapshot.stake.current_stake : Number(config.initial_stake);
     const currentPrice = formatAnalysisPrice(distribution.lastPrice, selectedSymbolInfo?.pip);
     const canStart = IS_STRATEGY_EXECUTION_AVAILABLE && Boolean(selectedStrategy) && configIsValid;
     const accountBalance = client.is_logged_in ? Number(client.balance) : Number.NaN;
     const accountType = client.is_logged_in ? (client.is_virtual ? 'Demo account' : 'Real account') : 'Account unavailable';
     const currentMarketName = selectedSymbolInfo?.displayName || selectedSymbol || 'Loading markets';
+
+    useEffect(() => {
+        strategyHubEngine.configure_idle(engineSettings);
+    }, [engineSettings]);
 
     const updateConfig = <Key extends keyof StrategyHubConfig>(key: Key, value: StrategyHubConfig[Key]) => {
         setConfig(current => ({ ...current, [key]: value }));
@@ -176,9 +221,8 @@ const StrategyHub = () => {
     };
 
     const resetSession = () => {
-        setHistory([]);
         setActivity([]);
-        setSession({ ...EMPTY_SESSION_PERFORMANCE });
+        strategyHubEngine.reset_session();
     };
 
     const exportHistory = () => {
@@ -198,7 +242,7 @@ const StrategyHub = () => {
                 <div>
                     <p className='strategy-hub__eyebrow'>Execution-ready workspace</p>
                     <h1>Strategy Hub</h1>
-                    <p>Configure future strategies and monitor genuine live market data. Trading remains disabled in Phase 1.</p>
+                    <p>Monitor genuine live market data through a centralized engine. Trading remains disabled until a reviewed strategy is added.</p>
                 </div>
                 <div className={classNames('strategy-hub__connection', `strategy-hub__connection--${status}`)}>
                     <span aria-hidden='true' />
@@ -551,9 +595,11 @@ const StrategyHub = () => {
                         <MetricCard label='Consecutive losses' value={String(session.consecutive_losses)} />
                         <MetricCard label='Maximum drawdown' tone='loss' value={formatCurrency(session.maximum_drawdown, client.currency)} />
                         <MetricCard label='Martingale level' value={String(session.current_martingale_level)} />
-                        <MetricCard label='Execution latency' value='—' />
+                        <MetricCard label='Local execution latency' value={formatMilliseconds(engineSnapshot.latency.average_local_processing_ms)} />
+                        <MetricCard label='Purchase network latency' value={formatMilliseconds(engineSnapshot.latency.average_purchase_network_ms)} />
+                        <MetricCard label='Settlement processing' value={formatMilliseconds(engineSnapshot.latency.average_settlement_processing_ms)} />
                         <MetricCard label='Active strategy' value={selectedStrategy?.name || 'None'} />
-                        <MetricCard label='Trading status' value='Awaiting strategy' />
+                        <MetricCard label='Trading status' value={engineStateLabel(engineSnapshot.state)} />
                     </div>
                 </aside>
             </section>
@@ -610,7 +656,7 @@ const StrategyHub = () => {
                         </div>
                     ) : !isHistoryCollapsed ? (
                         <div className='strategy-hub__activity-list'>
-                            {activity.length ? activity.map(item => (
+                            {mergedActivity.length ? mergedActivity.map(item => (
                                 <article key={item.id} className={`strategy-hub__activity strategy-hub__activity--${item.tone}`}>
                                     <time>{new Date(item.timestamp).toLocaleTimeString()}</time>
                                     <span>{item.detail}</span>

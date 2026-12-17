@@ -1,3 +1,4 @@
+import { toEngineSettings } from '../engine-settings';
 import {
     DEFAULT_STRATEGY_HUB_CONFIG,
     isStrategyHubConfigValid,
@@ -27,5 +28,21 @@ describe('Strategy Hub configuration', () => {
         saveStrategyHubPreferences({ ...DEFAULT_STRATEGY_HUB_CONFIG, market: '1HZ100V' });
         expect(JSON.parse(window.localStorage.getItem(STRATEGY_HUB_PREFERENCES_KEY) || '{}').market).toBe('1HZ100V');
         expect(loadStrategyHubPreferences().market).toBe('1HZ100V');
+    });
+
+    it('maps dashboard values into typed engine settings without creating an execution session', () => {
+        const settings = toEngineSettings(
+            { ...DEFAULT_STRATEGY_HUB_CONFIG, market: '1HZ100V', maximum_stake: '5', stop_loss: '2' },
+            'USD'
+        );
+
+        expect(settings).toMatchObject({
+            currency: 'USD',
+            duration: 2,
+            initial_stake: 0.5,
+            max_stake: 5,
+            session_stop_loss: 2,
+            symbol: '1HZ100V',
+        });
     });
 });

@@ -1,0 +1,133 @@
+import type { StrategyConfigurationField } from '../strategies/registry';
+
+export const DIGIT_CONTRACT_TYPES = ['DIGITOVER', 'DIGITUNDER', 'DIGITEVEN', 'DIGITODD', 'DIGITDIFF', 'DIGITMATCH'] as const;
+
+export type DigitContractType = (typeof DIGIT_CONTRACT_TYPES)[number];
+export type EngineState =
+    | 'IDLE'
+    | 'CONNECTING'
+    | 'READY'
+    | 'ANALYSING'
+    | 'SIGNAL_DETECTED'
+    | 'PURCHASING'
+    | 'CONTRACT_ACTIVE'
+    | 'SETTLING'
+    | 'STOPPING'
+    | 'STOPPED'
+    | 'ERROR'
+    | 'RECONNECTING';
+
+export type EngineTick = {
+    digit: number;
+    epoch: number;
+    quote: number;
+    received_at: number;
+};
+
+export type TradingAccount = {
+    balance: number;
+    currency: string;
+    is_virtual: boolean;
+    loginid: string;
+};
+
+export type EngineSettings = {
+    compound_profit: boolean;
+    currency: string;
+    duration: number;
+    duration_unit: 't';
+    initial_stake: number;
+    martingale: boolean;
+    martingale_multiplier: number;
+    max_consecutive_losses?: number;
+    max_martingale_steps?: number;
+    max_purchase_price?: number;
+    max_stake?: number;
+    max_trade_exposure?: number;
+    session_stop_loss?: number;
+    session_take_profit?: number;
+    symbol: string;
+};
+
+export type StrategySignal = {
+    barrier?: number;
+    contract_type: DigitContractType;
+    id?: string;
+    metadata?: Record<string, unknown>;
+};
+
+export type StrategyContext = {
+    account: TradingAccount;
+    settings: EngineSettings;
+    ticks: readonly EngineTick[];
+};
+
+export type EngineStrategy = {
+    configuration_fields?: StrategyConfigurationField[];
+    description: string;
+    evaluate_signal: (context: StrategyContext) => StrategySignal | null;
+    id: string;
+    initialize?: (context: StrategyContext) => void | Promise<void>;
+    name: string;
+    required_tick_history: number;
+    reset?: () => void;
+    cleanup?: () => void | Promise<void>;
+};
+
+export type ContractParameters = {
+    amount: number;
+    barrier?: number;
+    basis: 'stake';
+    contract_type: DigitContractType;
+    currency: string;
+    duration: number;
+    duration_unit: 't';
+    symbol: string;
+};
+
+export type ProposalQuote = {
+    ask_price: number;
+    expires_at: number;
+    id: string;
+    payout: number;
+};
+
+export type PurchasedContract = {
+    buy_price: number;
+    contract_id: string;
+    payout: number;
+    purchase_time: number;
+};
+
+export type ContractUpdate = {
+    buy_price?: number;
+    contract_id: string;
+    date_expiry?: number;
+    entry_spot?: number;
+    exit_spot?: number;
+    is_sold?: boolean | number;
+    payout?: number;
+    profit?: number;
+    status?: string;
+};
+
+export type Subscription = { unsubscribe: () => void };
+
+/**
+ * This interface is the only execution boundary. Production Phase 2 never
+ * creates one; Phase 3 can provide a Deriv-backed implementation explicitly.
+ */
+export type TradingGateway = {
+    purchase: (proposal_id: string, max_price: number) => Promise<PurchasedContract>;
+    purchase_direct?: (parameters: ContractParameters, max_price: number) => Promise<PurchasedContract>;
+    reconcile_contract: (contract_id: string) => Promise<ContractUpdate | null>;
+    request_proposal: (parameters: ContractParameters) => Promise<ProposalQuote>;
+    subscribe_contract: (contract_id: string, on_update: (update: ContractUpdate) => void) => Subscription;
+    supports_direct_purchase?: boolean;
+};
+
+export type EngineEvent = {
+    at: number;
+    detail: string;
+    level: 'error' | 'info' | 'success' | 'warning';
+};

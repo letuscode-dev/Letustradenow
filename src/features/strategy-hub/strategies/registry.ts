@@ -1,3 +1,5 @@
+import type { EngineStrategy } from '../engine/types';
+
 export type StrategyConfigurationField = {
     id: string;
     label: string;
@@ -8,14 +10,11 @@ export type StrategyConfigurationField = {
     values?: Array<{ label: string; value: string }>;
 };
 
-export type StrategyDefinition = {
-    configuration_fields?: StrategyConfigurationField[];
-    id: string;
-    name: string;
-};
+export type StrategyDefinition = EngineStrategy;
 
 /**
- * Phase 1 deliberately ships without an executable strategy. Future strategies
- * register their metadata here and are kept independent from Blockly/XML bots.
+ * Phase 2 deliberately ships without a strategy. Future definitions only
+ * analyse ticks and return a signal; the engine owns every purchase and risk
+ * decision independently from Blockly/XML bots.
  */
 export const STRATEGY_REGISTRY: readonly StrategyDefinition[] = [];
