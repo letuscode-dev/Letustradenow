@@ -22,8 +22,6 @@
 
     &__header,
     &__panel-heading,
-    &__history-header,
-    &__history-actions,
     &__price-row,
     &__section-label,
     &__connection,
@@ -112,12 +110,11 @@
         align-items: start;
         display: grid;
         gap: 1.4rem;
-        grid-template-columns: minmax(21rem, 25fr) minmax(32rem, 45fr) minmax(21rem, 30fr);
+        grid-template-columns: minmax(24rem, 32fr) minmax(32rem, 68fr);
         min-width: 0;
     }
 
-    &__panel,
-    &__history {
+    &__panel {
         background: var(--general-section-1);
         border: 1px solid var(--border-normal);
         border-radius: 1rem;
@@ -148,8 +145,7 @@
         }
     }
 
-    &__currency,
-    &__account-badge {
+    &__currency {
         background: var(--general-section-2);
         border-radius: 999px;
         color: var(--text-general);
@@ -158,11 +154,6 @@
         line-height: 1;
         padding: 0.6rem 0.8rem;
         white-space: nowrap;
-    }
-
-    &__account-badge--demo {
-        background: rgb(55 124 252 / 12%);
-        color: var(--strategy-hub-active);
     }
 
     &__form {
@@ -344,8 +335,7 @@
         grid-template-columns: repeat(3, minmax(0, 1fr));
         margin-top: 1.2rem;
 
-        button,
-        .strategy-hub__history-actions button {
+        button {
             background: var(--general-section-2);
             border: 1px solid var(--border-normal);
             border-radius: 0.6rem;
@@ -679,199 +669,18 @@
         }
     }
 
-    &__metrics {
-        display: grid;
-        gap: 0.65rem;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    &__metric {
-        background: var(--general-section-2);
-        border-radius: 0.6rem;
-        min-width: 0;
-        padding: 0.75rem;
-
-        span,
-        strong {
-            display: block;
-            overflow-wrap: anywhere;
-        }
-
-        span {
-            color: var(--text-less-prominent);
-            font-size: 1rem;
-            line-height: 1.3;
-        }
-
-        strong {
-            color: var(--text-prominent);
-            font-size: 1.2rem;
-            line-height: 1.3;
-            margin-top: 0.3rem;
-        }
-
-        &-value--profit {
-            color: var(--strategy-hub-profit);
-        }
-
-        &-value--loss {
-            color: var(--strategy-hub-loss);
-        }
-    }
-
-    &__history {
-        padding: 1.2rem 1.4rem;
-    }
-
-    &__history-header {
-        flex-wrap: wrap;
-        gap: 0.9rem;
-        justify-content: space-between;
-        margin-bottom: 1rem;
-    }
-
-    &__history-tabs {
-        display: flex;
-        gap: 0.4rem;
-
-        button {
-            background: transparent;
-            border: 0;
-            border-bottom: 2px solid transparent;
-            color: var(--text-less-prominent);
-            cursor: pointer;
-            font: inherit;
-            font-size: 1.2rem;
-            font-weight: 700;
-            padding: 0.55rem 0.35rem;
-
-            &[aria-selected='true'] {
-                border-color: var(--strategy-hub-active);
-                color: var(--text-prominent);
-            }
-        }
-    }
-
-    &__history-actions {
-        flex-wrap: wrap;
-        gap: 0.6rem;
-
-        select,
-        button {
-            background: var(--general-section-2);
-            border: 1px solid var(--border-normal);
-            border-radius: 0.5rem;
-            color: var(--text-prominent);
-            font: inherit;
-            font-size: 1.05rem;
-            min-height: 3rem;
-            padding: 0.45rem 0.65rem;
-        }
-
-        button {
-            cursor: pointer;
-
-            &:disabled {
-                color: var(--text-less-prominent);
-                cursor: not-allowed;
-            }
-        }
-    }
-
-    &__table-wrap {
-        max-width: 100%;
-        overflow-x: auto;
-
-        table {
-            border-collapse: collapse;
-            font-size: 1.1rem;
-            min-width: 112rem;
-            width: 100%;
-        }
-
-        th,
-        td {
-            border-bottom: 1px solid var(--border-normal);
-            padding: 0.8rem;
-            text-align: start;
-            white-space: nowrap;
-        }
-
-        th {
-            color: var(--text-less-prominent);
-            font-size: 1rem;
-            font-weight: 700;
-            text-transform: capitalize;
-        }
-
-        td {
-            color: var(--text-general);
-        }
-    }
-
-    &__activity-list {
-        color: var(--text-less-prominent);
-        font-size: 1.15rem;
-
-        > p {
-            margin: 1.2rem 0;
-        }
-    }
-
-    &__activity {
-        align-items: baseline;
-        border-bottom: 1px solid var(--border-normal);
-        display: flex;
-        gap: 1rem;
-        padding: 0.75rem 0;
-
-        time {
-            color: var(--text-less-prominent);
-            flex-shrink: 0;
-            font-size: 1rem;
-        }
-
-        span {
-            color: var(--text-general);
-        }
-
-        &--error span {
-            color: var(--strategy-hub-loss);
-        }
-
-        &--success span {
-            color: var(--strategy-hub-profit);
-        }
-    }
-
     @include tablet-screen {
         gap: 1.4rem;
         padding: 1.6rem 1.8rem 4.8rem;
 
         &__workspace {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        &__analysis {
-            grid-column: 1 / -1;
-            grid-row: 1;
-        }
-
-        &__configuration {
-            grid-column: 1;
-            grid-row: 2;
-        }
-
-        &__performance {
-            grid-column: 2;
-            grid-row: 2;
+            grid-template-columns: minmax(23rem, 35fr) minmax(0, 65fr);
         }
     }
 
     @container strategy-hub (max-width: 720px) {
         &__header,
-        &__panel-heading,
-        &__history-header {
+        &__panel-heading {
             align-items: flex-start;
             flex-direction: column;
         }
@@ -884,25 +693,12 @@
             grid-template-columns: minmax(0, 1fr);
         }
 
-        &__analysis,
-        &__configuration,
-        &__performance {
-            grid-column: auto;
-            grid-row: auto;
-        }
-
         &__digit-circles {
             grid-template-columns: repeat(10, minmax(0, 1fr));
         }
 
         &__distribution-grid {
             grid-template-columns: repeat(5, minmax(0, 1fr));
-        }
-
-        &__history-actions,
-        &__history-actions select,
-        &__history-actions button {
-            width: 100%;
         }
 
         &__price-row {
@@ -931,8 +727,7 @@
 
         &__form-grid,
         &__analysis-summary,
-        &__strategy-analysis-grid,
-        &__metrics {
+        &__strategy-analysis-grid {
             grid-template-columns: minmax(0, 1fr);
         }
 
@@ -944,16 +739,5 @@
             height: 15rem;
         }
 
-        &__history {
-            padding: 1.1rem;
-        }
-
-        &__history-tabs {
-            width: 100%;
-
-            button {
-                flex: 1;
-            }
-        }
     }
 }
