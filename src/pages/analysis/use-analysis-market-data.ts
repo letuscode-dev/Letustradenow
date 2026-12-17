@@ -72,17 +72,29 @@ export const nextTickPace = (pace: TickPace, gapMs: number | null): TickPace => 
     };
 };
 
+const normalizeTicks = (ticks: AnalysisTick[], limit = DIGIT_HISTORY_SIZE) => {
+    const seen = new Set<string>();
+
+    return ticks
+        .filter(tick => Number.isFinite(tick.epoch) && Number.isFinite(tick.quote))
+        .sort((left, right) => left.epoch - right.epoch)
+        .filter(tick => {
+            const key = `${tick.epoch}:${tick.quote}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        })
+        .slice(-limit);
+};
+
 export const appendAnalysisTick = (ticks: AnalysisTick[], tick: AnalysisTick, limit = DIGIT_HISTORY_SIZE) => {
     if (!Number.isFinite(tick.epoch) || !Number.isFinite(tick.quote)) return ticks;
-    const last = ticks[ticks.length - 1];
-    if (last && last.epoch === tick.epoch && last.quote === tick.quote) return ticks;
-    return [...ticks, tick].slice(-limit);
+    if (ticks.some(current => current.epoch === tick.epoch && current.quote === tick.quote)) return ticks;
+    return normalizeTicks([...ticks, tick], limit);
 };
 
 export const mergeTickHistory = (history: AnalysisTick[], current: AnalysisTick[], limit = DIGIT_HISTORY_SIZE) => {
-    const newest = history.length ? history[history.length - 1].epoch : 0;
-    const live = current.filter(tick => tick.epoch > newest);
-    return [...history, ...live].slice(-limit);
+    return normalizeTicks([...history, ...current], limit);
 };
 
 const isDerivedSymbol = (symbol: RawSymbol) => {
@@ -290,7 +302,7 @@ export const loadSymbols = async (): Promise<AnalysisSymbol[]> => {
         });
 };
 
-export const useAnalysisMarketData = () => {
+export const useAnalysisMarketData = (preferredSymbol?: string) => {
     const [error, setError] = useState('');
     const [lastUpdated, setLastUpdated] = useState<number | null>(null);
     const [selectedSymbol, setSelectedSymbol] = useState('');
@@ -321,14 +333,16 @@ export const useAnalysisMarketData = () => {
                 setSymbols(nextSymbols);
 
                 if (!selectedSymbol && nextSymbols.length) {
-                    const preferredSymbol =
+                    const defaultSymbol =
+                        nextSymbols.find(symbol => symbol.exchangeIsOpen && symbol.symbol === preferredSymbol) ||
+                        nextSymbols.find(symbol => symbol.exchangeIsOpen && symbol.symbol === '1HZ100V') ||
                         nextSymbols.find(symbol => symbol.exchangeIsOpen && symbol.symbol === '1HZ50V') ||
                         nextSymbols.find(symbol => symbol.exchangeIsOpen && symbol.symbol === '1HZ75V') ||
                         nextSymbols.find(symbol => symbol.exchangeIsOpen && symbol.symbol === 'R_100') ||
                         nextSymbols.find(symbol => symbol.exchangeIsOpen) ||
                         nextSymbols[0];
 
-                    setSelectedSymbol(preferredSymbol.symbol);
+                    setSelectedSymbol(defaultSymbol.symbol);
                 }
             } catch (loadError) {
                 if (cancelled || !mountedRef.current) return;
@@ -342,7 +356,7 @@ export const useAnalysisMarketData = () => {
         return () => {
             cancelled = true;
         };
-    }, [selectedSymbol]);
+    }, [preferredSymbol, selectedSymbol]);
 
     const selectedSymbolInfo = useMemo(
         () => symbols.find(symbol => symbol.symbol === selectedSymbol) || null,

@@ -33,11 +33,11 @@ import {
 import {
     LabelPairedChartCandlestickCaptionRegularIcon,
     LabelPairedChartLineCaptionRegularIcon,
+    LabelPairedChartLineUpDownCaptionRegularIcon,
     LabelPairedClapperboardPlayCaptionRegularIcon,
     LabelPairedObjectsColumnCaptionRegularIcon,
     LabelPairedPuzzlePieceTwoCaptionBoldIcon,
 } from '@deriv/quill-icons/LabelPaired';
-import { LegacyGuide1pxIcon } from '@deriv/quill-icons/Legacy';
 import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import RunPanel from '../../components/run-panel';
@@ -49,6 +49,7 @@ import './main.scss';
 const ChartWrapper = lazy(() => import('../chart/chart-wrapper'));
 const Analysis = lazy(() => import('../analysis'));
 const FreeBots = lazy(() => import('../free-bots'));
+const StrategyHub = lazy(() => import('../strategy-hub'));
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -382,18 +383,21 @@ const AppWrapper = observer(() => {
                             <div
                                 label={
                                     <>
-                                        <LegacyGuide1pxIcon
-                                            height='16px'
-                                            width='16px'
+                                        <LabelPairedChartLineUpDownCaptionRegularIcon
+                                            height='24px'
+                                            width='24px'
                                             fill='var(--text-general)'
-                                            className='icon-general-fill-g-path'
                                         />
-                                        <Localize i18n_default_text='Tutorials' />
+                                        <Localize i18n_default_text='Strategy Hub' />
                                     </>
                                 }
                                 id='id-tutorials'
                             >
-                                <div className='tutorials-wrapper' />
+                                <Suspense
+                                    fallback={<ChunkLoader message={localize('Please wait, loading Strategy Hub...')} />}
+                                >
+                                    <StrategyHub />
+                                </Suspense>
                             </div>
                             <div
                                 label={

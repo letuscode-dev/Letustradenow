@@ -30,10 +30,7 @@ const TourEndDialog = observer(() => {
                 <div className='dc-dialog__content__description__text'>
                     <Localize
                         key={0}
-                        i18n_default_text={
-                            'Note: If you wish to learn more about the Bot Builder, you can proceed to the <0>Tutorials</0> tab.'
-                        }
-                        components={[<strong key={0} />]}
+                        i18n_default_text={'Strategy Hub provides live market analysis and future strategy configuration.'}
                     />
                 </div>
             </>

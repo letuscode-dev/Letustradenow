@@ -2,7 +2,7 @@
 
 A self-hosted, visual trading-bot builder on the Deriv WebSocket API. Drag-and-drop
 strategy building with Blockly, an interactive SmartCharts chart, automated strategy
-execution, and dashboard/tutorials.
+execution, dashboard tooling, and a live-data Strategy Hub.
 
 > **Note:** This is an **[Rsbuild](https://rsbuild.dev) + React Router** single-page
 > app (not Next.js). The commands, build output, and environment variables below

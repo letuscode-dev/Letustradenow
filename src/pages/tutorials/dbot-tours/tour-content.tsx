@@ -33,7 +33,7 @@ export const DBOT_ONBOARDING = [
                         <Localize i18n_default_text='Create your bot using our drag-and-drop blocks or choose a bot from Free Bots.' />
                     </>,
                     <>
-                        <Localize i18n_default_text='We also provide a guide on the Tutorial tab to show you how you can build and execute a simple strategy.' />
+                        <Localize i18n_default_text='Use Strategy Hub to monitor live market data while you plan future independent strategies.' />
                     </>,
                 ]}
                 media={'/assets/videos/dbot-onboarding-tour-step-1.mp4'}
@@ -65,11 +65,11 @@ export const DBOT_ONBOARDING = [
         target: '#id-tutorials',
         content: (
             <TourSteps
-                label={<Localize i18n_default_text='Learn more with our tutorials' />}
+                label={<Localize i18n_default_text='Explore Strategy Hub' />}
                 content={[
                     <Localize
-                        key='explore tutorials'
-                        i18n_default_text='Explore the video guides and FAQs to build your bot in the tutorials tab.'
+                        key='explore-strategy-hub'
+                        i18n_default_text='Monitor live ticks, analyse digit patterns, and configure future independent strategies in Strategy Hub.'
                     />,
                 ]}
                 media={'/assets/videos/dbot-onboarding-tour-step-3.mp4'}
@@ -139,10 +139,10 @@ export const DBOT_ONBOARDING = [
         target: '#id-tutorials',
         content: (
             <TourSteps
-                label={<Localize i18n_default_text='Want to retake the tour?' />}
+                label={<Localize i18n_default_text='Explore Strategy Hub' />}
                 content={[
                     <Text key={`${0}-id-tutorials`} as='p'>
-                        <Localize i18n_default_text='Head to the Tutorials tab to do so.' />
+                        <Localize i18n_default_text='Open Strategy Hub to review live market analysis and prepare future strategies.' />
                     </Text>,
                 ]}
                 step_index={7}
@@ -522,12 +522,12 @@ export const DBOT_ONBOARDING_MOBILE: TMobileTourConfig[] = [
         tour_step_key: 3,
     },
     {
-        header: <Localize i18n_default_text='Learn more with our tutorials' />,
+        header: <Localize i18n_default_text='Explore Strategy Hub' />,
         content: [
-            <span key='learn-more-with-our-tutorials-wrapper'>
+            <span key='explore-strategy-hub-wrapper'>
                 <Localize
-                    key='learn-more-with-our-tutorials'
-                    i18n_default_text='Explore the video guides and FAQs to build your bot in the tutorials tab.'
+                    key='explore-strategy-hub'
+                    i18n_default_text='Monitor live ticks, analyse digit patterns, and configure future independent strategies in Strategy Hub.'
                 />
             </span>,
         ],
@@ -575,11 +575,11 @@ export const DBOT_ONBOARDING_MOBILE: TMobileTourConfig[] = [
         tour_step_key: 7,
     },
     {
-        header: <Localize i18n_default_text='Want to retake the tour?' />,
+        header: <Localize i18n_default_text='Explore Strategy Hub' />,
         img: getImageLocation('dbot-mobile-onboarding-step-7.png'),
         content: [
-            <span key='want-to-retake-the-tour-wrapper'>
-                <Localize key='want-to-retake-the-tour' i18n_default_text='Head to the Tutorials tab to do so.' />
+            <span key='explore-strategy-hub-wrapper'>
+                <Localize key='explore-strategy-hub' i18n_default_text='Open Strategy Hub to review live market analysis and prepare future strategies.' />
             </span>,
         ],
         tour_step_key: 8,

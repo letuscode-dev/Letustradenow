@@ -4,9 +4,8 @@
  */
 
 import fs from 'fs';
-import path from 'path';
-
 import type { Config } from 'jest';
+import path from 'path';
 
 // `@deriv-com/ui` defines no CJS main in its `exports` map, so jest can't
 // resolve it via node resolution — it must be mapped to the package directory.
@@ -97,6 +96,7 @@ const config: Config = {
         '@deriv-com/translations': '<rootDir>/__mocks__/translation.mock.js',
         '@deriv-com/ui': derivComUiDir,
         '^@/external/(.*)$': '<rootDir>/src/external/$1',
+        '^@/features/(.*)$': '<rootDir>/src/features/$1',
         '^@/adapters/(.*)$': '<rootDir>/src/adapters/$1',
         '^@/utils/(.*)$': '<rootDir>/src/utils/$1',
         '^@/components/(.*)$': '<rootDir>/src/components/$1',

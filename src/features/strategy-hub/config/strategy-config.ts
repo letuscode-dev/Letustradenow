@@ -1,0 +1,66 @@
+export type StrategyHubConfig = {
+    compound_profit: boolean;
+    duration: string;
+    initial_stake: string;
+    martingale: boolean;
+    martingale_multiplier: string;
+    max_martingale_steps: string;
+    maximum_stake: string;
+    market: string;
+    stop_loss: string;
+    strategy_id: string;
+    take_profit: string;
+};
+
+export const STRATEGY_HUB_PREFERENCES_KEY = 'strategy-hub-preferences-v1';
+
+export const DEFAULT_STRATEGY_HUB_CONFIG: StrategyHubConfig = {
+    compound_profit: false,
+    duration: '2',
+    initial_stake: '0.50',
+    martingale: false,
+    martingale_multiplier: '2.0',
+    max_martingale_steps: '',
+    maximum_stake: '',
+    market: '',
+    stop_loss: '',
+    strategy_id: '',
+    take_profit: '',
+};
+
+const isPositiveNumber = (value: string) => Number.isFinite(Number(value)) && Number(value) > 0;
+const isOptionalPositiveNumber = (value: string) => value === '' || isPositiveNumber(value);
+const isOptionalWholeNumber = (value: string) => value === '' || (Number.isInteger(Number(value)) && Number(value) >= 0);
+
+export const validateStrategyHubConfig = (config: StrategyHubConfig) => ({
+    duration: Number.isInteger(Number(config.duration)) && Number(config.duration) > 0,
+    initial_stake: isPositiveNumber(config.initial_stake),
+    martingale_multiplier: !config.martingale || Number(config.martingale_multiplier) >= 1,
+    max_martingale_steps: isOptionalWholeNumber(config.max_martingale_steps),
+    maximum_stake: isOptionalPositiveNumber(config.maximum_stake),
+    stop_loss: isOptionalPositiveNumber(config.stop_loss),
+    take_profit: isOptionalPositiveNumber(config.take_profit),
+});
+
+export const isStrategyHubConfigValid = (config: StrategyHubConfig) =>
+    Object.values(validateStrategyHubConfig(config)).every(Boolean);
+
+export const loadStrategyHubPreferences = (): StrategyHubConfig => {
+    try {
+        const saved = window.localStorage.getItem(STRATEGY_HUB_PREFERENCES_KEY);
+        if (!saved) return { ...DEFAULT_STRATEGY_HUB_CONFIG };
+
+        const parsed = JSON.parse(saved) as Partial<StrategyHubConfig>;
+        return { ...DEFAULT_STRATEGY_HUB_CONFIG, ...parsed };
+    } catch {
+        return { ...DEFAULT_STRATEGY_HUB_CONFIG };
+    }
+};
+
+export const saveStrategyHubPreferences = (config: StrategyHubConfig) => {
+    try {
+        window.localStorage.setItem(STRATEGY_HUB_PREFERENCES_KEY, JSON.stringify(config));
+    } catch {
+        // Local preferences are optional and must never disrupt market analysis.
+    }
+};
