@@ -165,6 +165,9 @@ const StrategyHub = () => {
         () => STRATEGY_REGISTRY.find(strategy => strategy.id === config.strategy_id),
         [config.strategy_id]
     );
+    const isPayoutStrategy = selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID;
+    const recoveryConfigLocked = engineSnapshot.strategy_id === COMBINED_DIGIT_MOMENTUM_ID && !['IDLE', 'STOPPED'].includes(engineSnapshot.state);
+    const recoveryInfo = engineSnapshot.recovery_account_id === client.loginid && (engineSnapshot.strategy_id === COMBINED_DIGIT_MOMENTUM_ID || (!engineSnapshot.strategy_id && isPayoutStrategy)) ? engineSnapshot.recovery : null;
     const engineSettings = useMemo(() => toEngineSettings(config, client.currency || 'USD'), [client.currency, config]);
     const stakeDecimals = getStakeDecimalPlaces(client.currency || 'USD');
     const validation = validateStrategyHubConfig(config, client.currency || 'USD');
@@ -203,6 +206,9 @@ const StrategyHub = () => {
     );
     const authenticatedAccount = isAuthorized && client.is_logged_in && connectionStatus === CONNECTION_STATUS.OPENED && Number.isFinite(accountBalance);
     const marketIsReady = Boolean(selectedSymbol && selectedSymbolInfo?.exchangeIsOpen);
+    const recoveryMessage = isPayoutStrategy && engineSnapshot.state === 'STOPPED'
+        ? engineSnapshot.events.find(event => /recovery|limit|balance|stake/i.test(event.detail))?.detail
+        : undefined;
     const canStart = IS_STRATEGY_EXECUTION_AVAILABLE
         && strategyHubEngine.can_start
         && Boolean(selectedStrategy)
@@ -226,7 +232,7 @@ const StrategyHub = () => {
                   ? strategySettingsError
                   : !initialRisk.allowed
                     ? initialRisk.reason || 'Initial stake does not meet the configured risk limits.'
-                    : engineSnapshot.error || 'Start sends genuine contracts only after your explicit confirmation.';
+                    : engineSnapshot.error || recoveryMessage || (recoveryConfigLocked ? 'Stop the strategy to edit its active settings.' : 'Start sends genuine contracts only after your explicit confirmation.');
     const latestRiskWarning = engineSnapshot.events.find(event =>
         event.level === 'warning' && /(risk|limit|maximum|stop-loss|take-profit)/i.test(event.detail)
     );
@@ -355,6 +361,7 @@ const StrategyHub = () => {
                             <span>Strategy</span>
                             <select
                                 aria-label='Strategy selection'
+                                disabled={recoveryConfigLocked}
                                 value={config.strategy_id}
                                 onChange={event => selectStrategy(event.target.value)}
                             >
@@ -371,7 +378,7 @@ const StrategyHub = () => {
                             <span>Market</span>
                             <select
                                 aria-label='Market selection'
-                                disabled={!symbols.length}
+                                disabled={!symbols.length || recoveryConfigLocked}
                                 value={selectedSymbol}
                                 onChange={event => selectMarket(event.target.value)}
                             >
@@ -390,6 +397,7 @@ const StrategyHub = () => {
                                 <div className='strategy-hub__input-with-suffix'>
                                     <input
                                         aria-invalid={!validation.initial_stake}
+                                        disabled={recoveryConfigLocked}
                                         inputMode='decimal'
                                         min={10 ** -stakeDecimals}
                                         step={10 ** -stakeDecimals}
@@ -405,6 +413,7 @@ const StrategyHub = () => {
                                 <div className='strategy-hub__input-with-suffix'>
                                     <input
                                         aria-invalid={!validation.duration}
+                                        disabled={recoveryConfigLocked}
                                         inputMode='numeric'
                                         min='1'
                                         step='1'
@@ -423,6 +432,7 @@ const StrategyHub = () => {
                                 <div className='strategy-hub__input-with-suffix'>
                                     <input
                                         aria-invalid={!validation.take_profit}
+                                        disabled={recoveryConfigLocked}
                                         inputMode='decimal'
                                         min='0'
                                         placeholder='No limit'
@@ -439,6 +449,7 @@ const StrategyHub = () => {
                                 <div className='strategy-hub__input-with-suffix'>
                                     <input
                                         aria-invalid={!validation.stop_loss}
+                                        disabled={recoveryConfigLocked}
                                         inputMode='decimal'
                                         min='0'
                                         placeholder='No limit'
@@ -454,7 +465,7 @@ const StrategyHub = () => {
 
                         <fieldset className='strategy-hub__toggle-group'>
                             <legend>Risk controls</legend>
-                            <label className='strategy-hub__toggle'>
+                            {!isPayoutStrategy ? <label className='strategy-hub__toggle'>
                                 <span>
                                     <strong>Martingale</strong>
                                     <small>Increase stake after a loss</small>
@@ -464,9 +475,9 @@ const StrategyHub = () => {
                                     type='checkbox'
                                     onChange={event => updateConfig('martingale', event.target.checked)}
                                 />
-                            </label>
+                            </label> : null}
                             <div className='strategy-hub__form-grid'>
-                                <label>
+                                {!isPayoutStrategy ? <label>
                                     <span>Multiplier</span>
                                     <input
                                         aria-invalid={!validation.martingale_multiplier}
@@ -477,12 +488,12 @@ const StrategyHub = () => {
                                         value={config.martingale_multiplier}
                                         onChange={event => updateConfig('martingale_multiplier', event.target.value)}
                                     />
-                                </label>
+                                </label> : null}
                                 <label>
-                                    <span>Maximum steps</span>
+                                    <span>{isPayoutStrategy ? 'Maximum recovery steps' : 'Maximum steps'}</span>
                                     <input
                                         aria-invalid={!validation.max_martingale_steps}
-                                        disabled={!config.martingale}
+                                        disabled={recoveryConfigLocked || (isPayoutStrategy ? config.strategy_settings.payout_recovery === false : !config.martingale)}
                                         min='0'
                                         placeholder='No limit'
                                         step='1'
@@ -498,6 +509,7 @@ const StrategyHub = () => {
                                     <div className='strategy-hub__input-with-suffix'>
                                         <input
                                             aria-invalid={!validation.maximum_stake}
+                                            disabled={recoveryConfigLocked}
                                             inputMode='decimal'
                                             min='0'
                                             placeholder='No limit'
@@ -513,6 +525,7 @@ const StrategyHub = () => {
                                     <span>Max consecutive losses</span>
                                     <input
                                         aria-invalid={!validation.maximum_consecutive_losses}
+                                        disabled={recoveryConfigLocked}
                                         inputMode='numeric'
                                         min='1'
                                         placeholder='No limit'
@@ -523,7 +536,7 @@ const StrategyHub = () => {
                                     />
                                 </label>
                             </div>
-                            <label className='strategy-hub__toggle'>
+                            {!isPayoutStrategy ? <label className='strategy-hub__toggle'>
                                 <span>
                                     <strong>Compound profit</strong>
                                     <small>Apply future profits to the next stake</small>
@@ -533,14 +546,24 @@ const StrategyHub = () => {
                                     type='checkbox'
                                     onChange={event => updateConfig('compound_profit', event.target.checked)}
                                 />
-                            </label>
+                            </label> : null}
                         </fieldset>
+
+                        {isPayoutStrategy ? (
+                            <div className='strategy-hub__strategy-analysis-grid' aria-label='Payout recovery status'>
+                                <article><span>Outstanding loss</span><strong>{recoveryInfo ? `${recoveryInfo.outstanding_loss} ${client.currency || ''}` : '0'}</strong></article>
+                                <article><span>Recovery step</span><strong>{recoveryInfo?.step ?? 0}</strong></article>
+                                <article><span>Quoted net profit</span><strong>{recoveryInfo?.quoted_rate == null ? '—' : `${(recoveryInfo.quoted_rate * 100).toFixed(2)}%`}</strong></article>
+                                <article><span>Calculated recovery stake</span><strong>{recoveryInfo?.calculated_stake ?? '—'}</strong></article>
+                            </div>
+                        ) : null}
 
                         {selectedStrategy?.configuration_fields?.map(field => (
                             <label key={field.id}>
                                 <span>{field.label}</span>
                                 {field.type === 'select' ? (
                                     <select
+                                        disabled={recoveryConfigLocked}
                                         value={String(config.strategy_settings[field.id] ?? field.default_value ?? '')}
                                         onChange={event => setConfig(current => ({
                                             ...current,
@@ -553,6 +576,7 @@ const StrategyHub = () => {
                                 ) : field.type === 'toggle' ? (
                                     <input
                                         checked={Boolean(config.strategy_settings[field.id] ?? field.default_value)}
+                                        disabled={recoveryConfigLocked}
                                         type='checkbox'
                                         onChange={event => setConfig(current => ({
                                             ...current,
@@ -561,6 +585,7 @@ const StrategyHub = () => {
                                     />
                                 ) : (
                                     <input
+                                        disabled={recoveryConfigLocked}
                                         max={field.max}
                                         min={field.min}
                                         step={field.step}
@@ -581,7 +606,7 @@ const StrategyHub = () => {
                         {controlNote}
                     </div>
                     <div className='strategy-hub__actions'>
-                        <button type='button' onClick={resetSettings}>Reset settings</button>
+                        <button disabled={recoveryConfigLocked} type='button' onClick={resetSettings}>Reset settings</button>
                         <button disabled={!canStart} type='button' onClick={() => void startTrading()}>Start</button>
                         <button disabled={!canStop} type='button' onClick={stopTrading}>Stop</button>
                     </div>

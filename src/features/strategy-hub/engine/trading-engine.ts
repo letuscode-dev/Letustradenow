@@ -7,7 +7,7 @@ import { SessionManager } from '../session/session-manager';
 import { SettlementProcessor } from '../settlement/contract-settlement';
 import { SignalProcessor } from '../signal/signal-processor';
 import { applyConfirmedSettlementToStake, getInitialStakeState, type StakeState, validateStakeSettings } from '../stake/stake-management';
-import { roundStake } from '../stake/stake-precision';
+import { floorStakeLimit, roundStake } from '../stake/stake-precision';
 import type { TradeHistoryRecord } from '../trade-history/trade-history';
 import { TradingStateMachine } from './state-machine';
 import type {
@@ -19,6 +19,8 @@ import type {
     EngineStrategy,
     EngineTick,
     PurchasedContract,
+    StrategyRecovery,
+    StrategyRecoverySnapshot,
     StrategySignal,
     Subscription,
     TradingAccount,
@@ -27,6 +29,7 @@ import type {
 
 type ActiveContract = {
     balance_before_purchase: number;
+    buy_price_confirmed: boolean;
     contract_type: string;
     id: string;
     is_recovery: boolean;
@@ -46,6 +49,8 @@ type ExecutedSignal = {
 };
 
 export type TradingEngineSnapshot = {
+    recovery: StrategyRecoverySnapshot | null;
+    recovery_account_id: string | null;
     active_contract: { account_id: string; amount: number; barrier?: number; contract_id: string; contract_type: string; currency: string; duration: number; purchased_at: number; symbol: string } | null;
     active_contract_id: string | null;
     error: string | null;
@@ -70,6 +75,10 @@ export type TradingEngineOptions = {
 
 const latestEvents = (events: EngineEvent[], event: EngineEvent) => [event, ...events].slice(0, 100);
 const elapsed = (from: number, to: number) => Math.max(0, to - from);
+const conservativeBalance = (amount: number, currency: string) => {
+    const rounded = roundStake(amount, currency);
+    return rounded <= amount + Number.EPSILON * Math.max(1, Math.abs(amount)) * 4 ? rounded : floorStakeLimit(amount, currency);
+};
 
 /**
  * Centralized, headless trading coordinator. It has no UI, XML, Blockly, or
@@ -80,6 +89,9 @@ export class TradingEngine {
     private account: TradingAccount | null = null;
     private current_settings: EngineSettings | null = null;
     private current_strategy: EngineStrategy | null = null;
+    private recovery: StrategyRecovery | null = null;
+    private recovery_account_id: string | null = null;
+    private recovery_balance_cap = 0;
     private error: EngineError | null = null;
     private events: EngineEvent[] = [];
     private history: TradeHistoryRecord[] = [];
@@ -112,7 +124,9 @@ export class TradingEngine {
 
     get snapshot(): TradingEngineSnapshot {
         return {
-            active_contract: this.active_contract ? {
+            recovery: this.recovery?.snapshot || null,
+            recovery_account_id: this.recovery_account_id,
+            active_contract: this.active_contract && (!this.recovery || this.active_contract.buy_price_confirmed) ? {
                 account_id: this.account?.loginid || '',
                 amount: this.active_contract.stake,
                 barrier: this.active_contract.parameters.barrier,
@@ -175,10 +189,12 @@ export class TradingEngine {
 
         const strategy = this.options.strategies.find(candidate => candidate.id === strategy_id);
         if (!strategy) throw new Error('Selected strategy is unavailable.');
+        if (strategy.create_recovery) settings = { ...settings, martingale: false, martingale_multiplier: 1, compound_profit: false };
         const stake_error = validateStakeSettings(settings);
         if (stake_error) throw new Error(stake_error);
         const strategy_error = strategy.validate_settings?.(settings.strategy_settings);
         if (strategy_error) throw new Error(strategy_error);
+        const next_recovery = strategy.create_recovery?.(settings) || null;
         const initial_risk = checkPurchaseRisk(
             {
                 available_balance: account.balance,
@@ -197,6 +213,9 @@ export class TradingEngine {
         this.account = account;
         this.current_settings = settings;
         this.current_strategy = strategy;
+        this.recovery = next_recovery;
+        this.recovery_account_id = this.recovery ? account.loginid : null;
+        this.recovery_balance_cap = account.balance;
         this.error = null;
         this.performance = { ...EMPTY_SESSION_PERFORMANCE };
         this.history = [];
@@ -222,6 +241,7 @@ export class TradingEngine {
 
     /** Receives a tick in the API event path; it never waits for React rendering. */
     ingest_tick = (tick: EngineTick) => {
+        if (this.unresolved_purchase) return;
         if (this.current_strategy?.require_latest_tick && this.state_machine.state === 'RECONNECTING') return;
         const previous_tick = this.ticks.last();
         if (this.current_strategy?.require_latest_tick && previous_tick && tick.epoch < previous_tick.epoch) return;
@@ -244,7 +264,7 @@ export class TradingEngine {
 
         this.transition('SIGNAL_DETECTED');
         const risk_started_at = this.now();
-        const risk = checkPurchaseRisk(
+        const risk = this.recovery?.enabled && this.recovery.snapshot.outstanding_loss > 0 ? { allowed: true, reason: undefined } : checkPurchaseRisk(
             {
                 available_balance: this.account.balance,
                 max_consecutive_losses: this.current_settings.max_consecutive_losses,
@@ -313,6 +333,7 @@ export class TradingEngine {
     async on_connection_change(connected: boolean) {
         if (!connected && this.connection_available) this.connection_generation += 1;
         this.connection_available = connected;
+        if (this.unresolved_purchase) return;
         if ((!this.session.is_active && !this.active_contract) || this.state_machine.state === 'STOPPED') return;
         if (!connected) {
             if (this.current_strategy?.require_latest_tick) this.ticks.clear();
@@ -368,21 +389,33 @@ export class TradingEngine {
     };
 
     private async purchase(signal: StrategySignal, generation: number, signal_tick?: EngineTick, prepared?: ContractParameters, is_recovery = false) {
-        if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase) return;
+        if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase || this.unresolved_purchase) return;
 
         this.pending_purchase = true;
         this.transition('PURCHASING');
         let purchase_sent = false;
         const balance_before_purchase = this.account?.balance ?? 0;
+        const is_payout_recovery = Boolean(this.recovery?.enabled && this.recovery.snapshot.outstanding_loss > 0);
         try {
-            const parameters = prepared || prepareDigitContract(this.current_settings, signal, this.stake.current_stake);
-            const purchased = await this.execute_purchase(parameters, generation, signal_tick, () => {
-                purchase_sent = true;
-            });
+            let parameters = prepared || prepareDigitContract(this.current_settings, signal, this.stake.current_stake);
+            let purchased: PurchasedContract | null;
+            if (is_payout_recovery) {
+                const result = await this.executePayoutRecovery(parameters, generation, signal_tick, () => { purchase_sent = true; });
+                if (!result) return;
+                purchased = result.purchased;
+                parameters = result.parameters;
+                this.recovery?.onRecoveryPurchased();
+            } else {
+                purchased = await this.execute_purchase(parameters, generation, signal_tick, () => { purchase_sent = true; });
+            }
             if (!purchased) return;
             this.attach_contract(purchased, parameters, balance_before_purchase, is_recovery);
         } catch (error) {
-            this.fail(error, purchase_sent);
+            if (is_payout_recovery && !purchase_sent) {
+                await this.stop(`Recovery stopped: ${error instanceof Error ? error.message : 'Unable to obtain a valid payout.'}`);
+            } else {
+                this.fail(error, purchase_sent);
+            }
         } finally {
             this.pending_purchase = false;
             const deferred = this.deferred_recovery;
@@ -432,6 +465,73 @@ export class TradingEngine {
         return purchased;
     }
 
+    /** Quotes the selected contract, then validates a fresh quote at the calculated stake. */
+    private async executePayoutRecovery(parameters: ContractParameters, generation: number, signal_tick: EngineTick | undefined, on_purchase_sent: () => void) {
+        const gateway = this.gateway;
+        const recovery = this.recovery;
+        const settings = this.current_settings;
+        if (!gateway || !recovery || !settings || !this.account) throw new Error('Recovery execution is unavailable.');
+        if (settings.max_martingale_steps != null && recovery.snapshot.step >= settings.max_martingale_steps) {
+            await this.stop('Maximum recovery steps reached.');
+            return null;
+        }
+        const connection_generation = this.connection_generation;
+        const stillValid = () => this.session.isCurrent(generation) && !this.stop_requested && this.connection_available &&
+            connection_generation === this.connection_generation && (!signal_tick || !this.current_strategy?.require_latest_tick || this.ticks.last() === signal_tick);
+        const quote_started_at = this.now();
+        const quoted = await gateway.request_proposal(parameters);
+        if (!stillValid()) return null;
+        if (!quoted.id || !isProposalFresh(quoted.expires_at, Date.now())) throw new Error('Recovery proposal is missing or expired.');
+        let amount = recovery.calculate(quoted);
+        const checkRecoveryRisk = (stake: number) => {
+            if (!this.account || !Number.isFinite(this.account.balance) || !Number.isFinite(this.recovery_balance_cap)) {
+                return { allowed: false, reason: 'Account balance is unavailable; recovery was stopped.' };
+            }
+            return checkPurchaseRisk({
+                available_balance: Math.min(this.account.balance, this.recovery_balance_cap),
+                max_consecutive_losses: settings.max_consecutive_losses,
+                max_trade_exposure: settings.max_trade_exposure,
+                maximum_stake: settings.max_stake,
+                session_stop_loss: settings.session_stop_loss,
+                session_take_profit: settings.session_take_profit,
+            }, { active_exposure: 0, consecutive_losses: this.performance.consecutive_losses, session_profit_loss: this.performance.session_profit_loss }, stake);
+        };
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            const risk = checkRecoveryRisk(amount);
+            if (!risk.allowed) {
+                await this.stop(`Recovery stopped: ${risk.reason || 'Stake exceeds a risk limit.'}`);
+                return null;
+            }
+            const final_parameters = { ...parameters, amount };
+            const final_quote = await gateway.request_proposal(final_parameters);
+            const final_quote_received_at = this.now();
+            if (!stillValid()) return null;
+            if (!final_quote.id || !isProposalFresh(final_quote.expires_at, Date.now())) throw new Error('Recovery proposal is missing or expired.');
+            if (!Number.isFinite(final_quote.ask_price) || final_quote.ask_price <= 0 || final_quote.ask_price > amount ||
+                (settings.max_purchase_price != null && final_quote.ask_price > settings.max_purchase_price)) throw new Error('Recovery proposal exceeds the permitted price.');
+            const covers = recovery.coversLoss(final_quote);
+            const revised = recovery.calculate(final_quote);
+            if (covers && revised === amount) {
+                const finalRisk = checkRecoveryRisk(amount);
+                if (!finalRisk.allowed) {
+                    await this.stop(`Recovery stopped: ${finalRisk.reason || 'Stake exceeds a risk limit.'}`);
+                    return null;
+                }
+                on_purchase_sent();
+                const purchase_started_at = this.now();
+                const pending = gateway.purchase(final_quote.id, final_quote.ask_price);
+                this.record('info', `Payout recovery ${parameters.contract_type} barrier ${parameters.barrier}: ${(recovery.snapshot.quoted_rate! * 100).toFixed(2)}% net, stake ${amount} ${settings.currency}, step ${recovery.snapshot.step + 1}; outstanding ${recovery.snapshot.outstanding_loss} ${settings.currency}.`);
+                this.record('info', `Recovery final-quote calculation took ${elapsed(final_quote_received_at, purchase_started_at).toFixed(3)} ms locally; quote-to-purchase request took ${elapsed(quote_started_at, purchase_started_at).toFixed(3)} ms including proposal latency.`);
+                const purchased = await pending;
+                this.latency.record_purchase_network(elapsed(purchase_started_at, this.now()));
+                return { parameters: final_parameters, purchased };
+            }
+            if (revised === amount) throw new Error('Recovery proposal does not cover the outstanding loss.');
+            amount = revised;
+        }
+        throw new Error('Recovery payout changed repeatedly; trading stopped without a purchase.');
+    }
+
     private attach_contract(purchased: PurchasedContract, parameters: ContractParameters, balance_before_purchase: number, is_recovery: boolean) {
         if (this.state_machine.state === 'STOPPING') {
             this.transition('CONTRACT_ACTIVE');
@@ -440,16 +540,20 @@ export class TradingEngine {
         }
         let recovery_plan: ContractParameters | undefined;
         const setting = this.current_strategy?.instant_recovery_setting;
-        if (!is_recovery && setting && this.current_settings && this.current_settings.strategy_settings[setting] !== false) {
+        if (!is_recovery && setting && this.current_settings && this.current_settings.strategy_settings[setting] !== false && (!this.recovery || this.recovery.enabled)) {
             try {
-                const next = applyConfirmedSettlementToStake(this.stake, { profit_loss: 0, status: 'lost' }, this.current_settings);
-                if (!next.error) recovery_plan = prepareDigitContract(this.current_settings, { barrier: parameters.barrier, contract_type: parameters.contract_type }, next.state.current_stake);
+                if (this.recovery) recovery_plan = { ...parameters, amount: this.current_settings.initial_stake };
+                else {
+                    const next = applyConfirmedSettlementToStake(this.stake, { profit_loss: 0, status: 'lost' }, this.current_settings);
+                    if (!next.error) recovery_plan = prepareDigitContract(this.current_settings, { barrier: parameters.barrier, contract_type: parameters.contract_type }, next.state.current_stake);
+                }
             } catch {
                 this.record('warning', 'Instant recovery could not be prepared; the active contract will continue to be monitored.');
             }
         }
         this.active_contract = {
             balance_before_purchase,
+            buy_price_confirmed: Number.isFinite(purchased.buy_price) && purchased.buy_price > 0,
             contract_type: parameters.contract_type,
             id: purchased.contract_id,
             is_recovery,
@@ -459,6 +563,11 @@ export class TradingEngine {
             stake: parameters.amount,
             strategy_name: this.current_strategy?.name || 'Unknown strategy',
         };
+        if (this.recovery) {
+            const actual = Number.isFinite(purchased.buy_price) && purchased.buy_price > 0 ? purchased.buy_price : parameters.amount;
+            if (this.recovery.enabled) this.recovery_balance_cap = conservativeBalance(this.recovery_balance_cap - actual, parameters.currency);
+            this.active_contract.stake = actual;
+        }
         this.last_signal = {
             at: Date.now(),
             barrier: parameters.barrier,
@@ -484,13 +593,22 @@ export class TradingEngine {
         const started_at = this.now();
         const active = this.active_contract;
         const setting = this.current_strategy?.instant_recovery_setting;
-        const instant_enabled = Boolean(setting && this.current_settings?.strategy_settings[setting] !== false);
+        const instant_enabled = Boolean(setting && this.current_settings?.strategy_settings[setting] !== false && (!this.recovery || this.recovery.enabled));
         if (instant_enabled && !this.connection_available && this.state_machine.state === 'RECONNECTING') return;
         const update_status = update.status?.toLowerCase();
         const is_finished = update_status === 'won' || update_status === 'lost' || update_status === 'sold';
-        if (instant_enabled && is_finished && (!Number.isFinite(update.profit) || !Number.isFinite(update.payout))) return;
-        if (instant_enabled && is_finished && !update.is_sold) return;
-        if (instant_enabled && ((update_status === 'lost' && Number(update.profit) >= 0) || (update_status === 'won' && Number(update.profit) < 0))) return;
+        if (this.recovery && !active.buy_price_confirmed && Number.isFinite(update.buy_price) && Number(update.buy_price) > 0) {
+            const actual = Number(update.buy_price);
+            if (this.recovery.enabled) this.recovery_balance_cap = conservativeBalance(this.recovery_balance_cap + active.stake - actual, active.parameters.currency);
+            active.stake = actual;
+            active.buy_price_confirmed = true;
+            if (!is_finished) this.notifyListeners();
+        }
+        if (this.recovery && is_finished && !active.buy_price_confirmed) return;
+        if ((instant_enabled || this.recovery) && is_finished && !Number.isFinite(update.profit)) return;
+        if (instant_enabled && !this.recovery && is_finished && !Number.isFinite(update.payout)) return;
+        if ((instant_enabled || this.recovery) && is_finished && !update.is_sold) return;
+        if ((instant_enabled || this.recovery) && ((update_status === 'lost' && Number(update.profit) >= 0) || (update_status === 'won' && Number(update.profit) < 0))) return;
         const settlement = this.settlements.accept(update);
         if (!settlement) return;
 
@@ -499,14 +617,30 @@ export class TradingEngine {
         const status = settlement.status === 'won' || settlement.status === 'lost'
             ? settlement.status
             : settlement.profit_loss >= 0 ? 'won' : 'lost';
+        const net_return = this.recovery ? Number((active.stake + settlement.profit_loss).toFixed(12)) : settlement.payout;
+        const actual_payout = this.recovery ? Math.max(0, net_return) : settlement.payout;
         this.performance = applySettlementToPerformance(this.performance, {
-            payout: settlement.payout,
+            payout: actual_payout,
             profit_loss: settlement.profit_loss,
             stake: this.active_contract.stake,
             status,
         });
         const settings = this.current_settings;
         if (settings) {
+            const before = this.recovery?.snapshot.outstanding_loss || 0;
+            if (this.recovery?.enabled) this.recovery_balance_cap = conservativeBalance(this.recovery_balance_cap + net_return, settings.currency);
+            try {
+                this.recovery?.onSettlement(settlement.profit_loss);
+            } catch (error) {
+                this.stop_requested = true;
+                this.record('error', error instanceof Error ? error.message : 'Recovery accounting failed; trading stopped.');
+            }
+            if (this.recovery?.enabled) {
+                const after = this.recovery.snapshot.outstanding_loss;
+                this.record('info', `Recovery: ${status}, net ${settlement.profit_loss} ${settings.currency}; outstanding loss ${after} ${settings.currency}, step ${this.recovery.snapshot.step}.`);
+                if (before > after) this.record('info', `Recovered ${Math.min(before, Math.max(0, settlement.profit_loss))} ${settings.currency}; remaining loss ${after} ${settings.currency}.`);
+                if (before > 0 && after === 0) this.record('success', 'Outstanding recovery loss fully recovered.');
+            }
             const next_stake = applyConfirmedSettlementToStake(this.stake, { profit_loss: settlement.profit_loss, status }, settings);
             this.stake = next_stake.state;
             if (settings.martingale) this.record('info', `Martingale stake is ${this.stake.current_stake} ${settings.currency} after ${status}.`);
@@ -532,7 +666,7 @@ export class TradingEngine {
                     entry_spot: settlement.entry_spot == null ? '' : String(settlement.entry_spot),
                     exit_spot: settlement.exit_spot == null ? '' : String(settlement.exit_spot),
                     market: active.parameters.symbol,
-                    payout: String(settlement.payout),
+                    payout: String(actual_payout),
                     profit_loss: String(settlement.profit_loss),
                     purchased_at: active.purchased_at,
                     stake: String(active.stake),
@@ -552,9 +686,9 @@ export class TradingEngine {
             this.stop_requested = true;
             this.record('warning', 'Account balance is unavailable; instant recovery and further entries are stopped.');
         }
-        if (instant_enabled && !active.is_recovery && settlement.status === 'lost' && settlement.profit_loss < 0 && active.recovery_plan && !this.stop_requested && this.connection_available && this.session.is_active && this.current_settings && this.account && Number.isFinite(this.account.balance) && Number.isFinite(active.balance_before_purchase) && active.recovery_plan.amount === this.stake.current_stake) {
+        if (instant_enabled && !active.is_recovery && settlement.status === 'lost' && settlement.profit_loss < 0 && active.recovery_plan && !this.stop_requested && this.connection_available && this.session.is_active && this.current_settings && this.account && Number.isFinite(this.account.balance) && Number.isFinite(active.balance_before_purchase) && (this.recovery?.enabled || active.recovery_plan.amount === this.stake.current_stake)) {
             const settings = this.current_settings;
-            const risk = checkPurchaseRisk({
+            const risk = this.recovery?.enabled ? { allowed: true, reason: undefined } : checkPurchaseRisk({
                 available_balance: Math.min(this.account.balance, roundStake(active.balance_before_purchase - active.stake, settings.currency)),
                 max_consecutive_losses: settings.max_consecutive_losses,
                 max_trade_exposure: settings.max_trade_exposure,

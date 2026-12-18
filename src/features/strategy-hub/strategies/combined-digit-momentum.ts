@@ -1,4 +1,5 @@
 import type { EngineSettings, EngineStrategy, EngineTick, StrategySignal } from '../engine/types';
+import { PayoutRecovery } from './payout-recovery';
 
 export const COMBINED_DIGIT_MOMENTUM_ID = 'combined-digit-momentum';
 type Settings = EngineSettings['strategy_settings'];
@@ -50,9 +51,11 @@ const options = [
 export const COMBINED_DIGIT_MOMENTUM_STRATEGY: EngineStrategy = {
     configuration_fields: [
         ...options.map(option => ({ ...option, default_value: true, type: 'toggle' as const })),
+        { default_value: true, id: 'payout_recovery', label: 'Payout-Based Recovery', type: 'toggle' },
         { default_value: true, id: 'instant_recovery_mode', label: 'Instant Recovery Mode (after confirmed loss)', type: 'toggle' },
     ],
     description: 'Selects digit over or under contracts using five-digit momentum and cluster confirmation.',
+    create_recovery: settings => new PayoutRecovery(settings.currency, settings.strategy_settings.payout_recovery !== false),
     evaluate_signal: context => getCombinedDigitMomentumAnalysis(context.ticks, context.settings.strategy_settings).signal,
     id: COMBINED_DIGIT_MOMENTUM_ID,
     instant_recovery_setting: 'instant_recovery_mode',

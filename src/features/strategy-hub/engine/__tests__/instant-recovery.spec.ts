@@ -1,8 +1,10 @@
-import { COMBINED_DIGIT_MOMENTUM_STRATEGY } from '../../strategies/combined-digit-momentum';
+import { COMBINED_DIGIT_MOMENTUM_STRATEGY as COMBINED_DEFINITION } from '../../strategies/combined-digit-momentum';
 import { TradingEngine } from '../trading-engine';
 import type { ContractUpdate, EngineSettings, TradingAccount, TradingGateway } from '../types';
 
 const account: TradingAccount = { balance: 100, currency: 'USD', is_virtual: true, loginid: 'VRT1' };
+// Exercise the existing generic instant-recovery path independently of the new strategy policy.
+const COMBINED_DIGIT_MOMENTUM_STRATEGY = { ...COMBINED_DEFINITION, create_recovery: undefined };
 const settings: EngineSettings = {
     compound_profit: false, currency: 'USD', duration: 2, duration_unit: 't', initial_stake: 0.5,
     martingale: true, martingale_multiplier: 2, max_martingale_steps: 5, symbol: '1HZ100V', strategy_settings: {},

@@ -1,4 +1,5 @@
 import { hasValidStakePrecision } from '../stake/stake-precision';
+import { COMBINED_DIGIT_MOMENTUM_ID } from '../strategies/combined-digit-momentum';
 
 export type StrategyHubConfig = {
     compound_profit: boolean;
@@ -42,12 +43,12 @@ const isOptionalPositiveWholeNumber = (value: string) => value === '' || (Number
 export const validateStrategyHubConfig = (config: StrategyHubConfig, currency = 'USD') => ({
     duration: Number.isInteger(Number(config.duration)) && Number(config.duration) > 0,
     initial_stake: isPositiveNumber(config.initial_stake) && hasValidStakePrecision(Number(config.initial_stake), currency),
-    martingale_multiplier: !config.martingale || Number(config.martingale_multiplier) >= 1,
+    martingale_multiplier: config.strategy_id === COMBINED_DIGIT_MOMENTUM_ID || !config.martingale || Number(config.martingale_multiplier) >= 1,
     max_martingale_steps: isOptionalWholeNumber(config.max_martingale_steps),
     maximum_consecutive_losses: isOptionalPositiveWholeNumber(config.maximum_consecutive_losses),
     maximum_stake: isOptionalPositiveNumber(config.maximum_stake),
     stop_loss: isOptionalPositiveNumber(config.stop_loss),
-    staking_systems: !(config.martingale && config.compound_profit),
+    staking_systems: config.strategy_id === COMBINED_DIGIT_MOMENTUM_ID || !(config.martingale && config.compound_profit),
     take_profit: isOptionalPositiveNumber(config.take_profit),
 });
 

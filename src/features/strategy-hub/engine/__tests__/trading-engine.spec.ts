@@ -60,7 +60,7 @@ describe('central Strategy Hub trading engine', () => {
     it('buys a fresh momentum signal, settles once, and waits for a new signal for recovery', async () => {
         const { emit, gateway } = createGateway();
         const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY], now: () => 10 });
-        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, { ...settings, strategy_settings: { instant_recovery_mode: false } }, account);
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, { ...settings, strategy_settings: { instant_recovery_mode: false, payout_recovery: false } }, account);
         [1, 2, 3, 4, 6].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
         await flushEngine();
         expect(gateway.request_proposal).toHaveBeenCalledWith(expect.objectContaining({ barrier: 2, contract_type: 'DIGITOVER', amount: 0.5 }));
@@ -70,11 +70,11 @@ describe('central Strategy Hub trading engine', () => {
         emit({ contract_id: '42', date_expiry: 7, is_sold: 1, payout: 0, profit: -0.5, status: 'lost' });
         expect(engine.snapshot.history).toHaveLength(1);
         expect(engine.snapshot.active_contract).toBeNull();
-        expect(engine.snapshot.stake.current_stake).toBe(1);
+        expect(engine.snapshot.stake.current_stake).toBe(0.5);
         expect(gateway.purchase).toHaveBeenCalledTimes(1);
         [5, 5, 9, 8, 5].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 7), digit }));
         await flushEngine();
-        expect(gateway.request_proposal).toHaveBeenLastCalledWith(expect.objectContaining({ barrier: 7, contract_type: 'DIGITUNDER', amount: 1 }));
+        expect(gateway.request_proposal).toHaveBeenLastCalledWith(expect.objectContaining({ barrier: 7, contract_type: 'DIGITUNDER', amount: 0.5 }));
     });
 
     it('does not buy a momentum signal after a newer tick arrives during proposal', async () => {
@@ -232,8 +232,11 @@ describe('central Strategy Hub trading engine', () => {
 
         expect(engine.snapshot.state).toBe('ERROR');
         expect(engine.snapshot.error).toMatch(/outcome is unknown/i);
+        await engine.on_connection_change(false);
+        await engine.on_connection_change(true);
         engine.ingest_tick(tick(2));
         expect(gateway.purchase).toHaveBeenCalledTimes(1);
+        expect(engine.snapshot.state).toBe('ERROR');
     });
 
     it('reconciles and restores the single active contract after reconnection without replaying a buy', async () => {

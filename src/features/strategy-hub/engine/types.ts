@@ -63,12 +63,23 @@ export type StrategyContext = {
     ticks: readonly EngineTick[];
 };
 
+export type StrategyRecoverySnapshot = { outstanding_loss: number; step: number; quoted_rate: number | null; calculated_stake: number | null };
+export type StrategyRecovery = {
+    readonly enabled: boolean;
+    readonly snapshot: StrategyRecoverySnapshot;
+    onSettlement: (profit: number) => void;
+    calculate: (quote: ProposalQuote) => number;
+    coversLoss: (quote: ProposalQuote) => boolean;
+    onRecoveryPurchased: () => void;
+};
+
 export type EngineStrategy = {
     configuration_fields?: StrategyConfigurationField[];
     description: string;
     evaluate_signal: (context: StrategyContext) => StrategySignal | null;
     id: string;
     instant_recovery_setting?: string;
+    create_recovery?: (settings: EngineSettings) => StrategyRecovery;
     initialize?: (context: StrategyContext) => void | Promise<void>;
     name: string;
     required_tick_history: number;
