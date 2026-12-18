@@ -180,7 +180,7 @@ export class TradingEngine {
                 session_take_profit: settings.session_take_profit,
             },
             { active_exposure: 0, consecutive_losses: 0, session_profit_loss: 0 },
-            settings.initial_stake
+            getInitialStakeState(settings).current_stake
         );
         if (!initial_risk.allowed) throw new Error(initial_risk.reason || 'Initial stake does not meet risk limits.');
 

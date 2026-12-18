@@ -1,3 +1,4 @@
+import { prepareDigitContract } from '../../contract/contract-preparation';
 import { extractTickDigit, RollingTickBuffer } from '../../market-data/rolling-tick-buffer';
 import { checkPurchaseRisk } from '../../risk/risk-management';
 import { applyConfirmedSettlementToStake, getInitialStakeState } from '../../stake/stake-management';
@@ -146,6 +147,30 @@ describe('central Strategy Hub trading engine', () => {
         expect(engine.snapshot.state).toBe('ANALYSING');
     });
 
+    it('sends a currency-rounded recovery stake after a loss', async () => {
+        const { emit, gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [strategy], now: () => 10 });
+        await engine.start(strategy.id, { ...settings, martingale_multiplier: 1.35 }, account);
+        engine.ingest_tick(tick(1));
+        await flushEngine();
+        emit({ contract_id: '42', date_expiry: 2, is_sold: 1, payout: 0, profit: -0.5, status: 'lost' });
+        expect(engine.snapshot.stake.current_stake).toBe(0.68);
+        engine.ingest_tick(tick(2));
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 0.68 }));
+        expect(gateway.purchase).toHaveBeenLastCalledWith('proposal-42', 0.68);
+    });
+
+    it('checks the normalized initial stake against balance and maximum limits', async () => {
+        const { gateway } = createGateway();
+        gateway.request_proposal.mockResolvedValue({ ask_price: 0.3, expires_at: Date.now() + 60000, id: 'proposal-42', payout: 0.55 });
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [strategy], now: () => 10 });
+        await expect(engine.start(strategy.id, { ...settings, initial_stake: 0.1 + 0.2, max_stake: 0.3 }, { ...account, balance: 0.3 })).resolves.toBe(true);
+        engine.ingest_tick(tick(1));
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.3 }));
+    });
+
     it('does not send a purchase after Stop invalidates a pending proposal', async () => {
         const { gateway } = createGateway();
         let resolveProposal!: (value: { ask_price: number; expires_at: number; id: string; payout: number }) => void;
@@ -254,6 +279,17 @@ describe('engine risk, stake, and bounded market processing', () => {
         });
         expect(applyConfirmedSettlementToStake(current, { profit_loss: -1, status: 'lost' }, { ...settings, compound_profit: true })).toMatchObject({ state: current });
         expect(getInitialStakeState(settings)).toEqual({ current_stake: 0.5, martingale_level: 0 });
+    });
+
+    it('rounds recovery and compounded stakes while respecting the configured maximum', () => {
+        const fractional = { ...settings, martingale_multiplier: 1.5 };
+        expect(applyConfirmedSettlementToStake({ current_stake: 0.75, martingale_level: 1 }, { profit_loss: -0.75, status: 'lost' }, fractional).state.current_stake).toBe(1.13);
+        expect(applyConfirmedSettlementToStake({ current_stake: 0.75, martingale_level: 1 }, { profit_loss: -0.75, status: 'lost' }, { ...fractional, max_stake: 1.12 }).error).toMatch(/maximum stake/i);
+        expect(applyConfirmedSettlementToStake({ current_stake: 0.5, martingale_level: 0 }, { profit_loss: 0.126, status: 'won' }, { ...settings, martingale: false, compound_profit: true, max_stake: 0.625 }).state.current_stake).toBe(0.62);
+        expect(applyConfirmedSettlementToStake({ current_stake: 0.000001, martingale_level: 0 }, { profit_loss: -0.000001, status: 'lost' }, { ...settings, currency: 'BTC', initial_stake: 0.000001, martingale_multiplier: 1.235 }).state.current_stake).toBe(0.00000124);
+        expect(getInitialStakeState({ initial_stake: 0.1 + 0.2, currency: 'USD' }).current_stake).toBe(0.3);
+        expect(prepareDigitContract(settings, { barrier: 2, contract_type: 'DIGITOVER' }, 0.1 + 0.2).amount).toBe(0.3);
+        expect(() => prepareDigitContract(settings, { barrier: 2, contract_type: 'DIGITOVER' }, 0.501)).toThrow(/2 decimal places/);
     });
 
     it('maintains a fixed-size rolling buffer and correct trailing-zero digits', () => {

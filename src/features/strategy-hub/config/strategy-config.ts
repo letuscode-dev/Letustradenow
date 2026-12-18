@@ -1,3 +1,5 @@
+import { hasValidStakePrecision } from '../stake/stake-precision';
+
 export type StrategyHubConfig = {
     compound_profit: boolean;
     duration: string;
@@ -37,9 +39,9 @@ const isOptionalPositiveNumber = (value: string) => value === '' || isPositiveNu
 const isOptionalWholeNumber = (value: string) => value === '' || (Number.isInteger(Number(value)) && Number(value) >= 0);
 const isOptionalPositiveWholeNumber = (value: string) => value === '' || (Number.isInteger(Number(value)) && Number(value) > 0);
 
-export const validateStrategyHubConfig = (config: StrategyHubConfig) => ({
+export const validateStrategyHubConfig = (config: StrategyHubConfig, currency = 'USD') => ({
     duration: Number.isInteger(Number(config.duration)) && Number(config.duration) > 0,
-    initial_stake: isPositiveNumber(config.initial_stake),
+    initial_stake: isPositiveNumber(config.initial_stake) && hasValidStakePrecision(Number(config.initial_stake), currency),
     martingale_multiplier: !config.martingale || Number(config.martingale_multiplier) >= 1,
     max_martingale_steps: isOptionalWholeNumber(config.max_martingale_steps),
     maximum_consecutive_losses: isOptionalPositiveWholeNumber(config.maximum_consecutive_losses),
@@ -49,8 +51,8 @@ export const validateStrategyHubConfig = (config: StrategyHubConfig) => ({
     take_profit: isOptionalPositiveNumber(config.take_profit),
 });
 
-export const isStrategyHubConfigValid = (config: StrategyHubConfig) =>
-    Object.values(validateStrategyHubConfig(config)).every(Boolean);
+export const isStrategyHubConfigValid = (config: StrategyHubConfig, currency = 'USD') =>
+    Object.values(validateStrategyHubConfig(config, currency)).every(Boolean);
 
 export const loadStrategyHubPreferences = (): StrategyHubConfig => {
     try {

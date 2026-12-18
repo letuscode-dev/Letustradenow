@@ -21,6 +21,7 @@ import {
     clampDigitBarrier,
 } from '@/features/strategy-hub/market-data/market-analysis';
 import { checkPurchaseRisk } from '@/features/strategy-hub/risk/risk-management';
+import { getStakeDecimalPlaces, roundStake } from '@/features/strategy-hub/stake/stake-precision';
 import { COMBINED_DIGIT_MOMENTUM_ID, getCombinedDigitMomentumAnalysis } from '@/features/strategy-hub/strategies/combined-digit-momentum';
 import { getIdenticalDigitProAnalysis, IDENTICAL_DIGIT_PRO_ID } from '@/features/strategy-hub/strategies/identical-digit-pro';
 import { STRATEGY_REGISTRY } from '@/features/strategy-hub/strategies/registry';
@@ -165,8 +166,9 @@ const StrategyHub = () => {
         [config.strategy_id]
     );
     const engineSettings = useMemo(() => toEngineSettings(config, client.currency || 'USD'), [client.currency, config]);
-    const validation = validateStrategyHubConfig(config);
-    const configIsValid = isStrategyHubConfigValid(config);
+    const stakeDecimals = getStakeDecimalPlaces(client.currency || 'USD');
+    const validation = validateStrategyHubConfig(config, client.currency || 'USD');
+    const configIsValid = isStrategyHubConfigValid(config, client.currency || 'USD');
     const strategySettingsError = selectedStrategy?.validate_settings?.(config.strategy_settings) || null;
     const distribution = useMemo(() => computeDigitDistribution(ticks, analysisWindow), [analysisWindow, ticks]);
     const barrierAnalysis = useMemo(
@@ -197,7 +199,7 @@ const StrategyHub = () => {
             session_take_profit: engineSettings.session_take_profit,
         },
         { active_exposure: 0, consecutive_losses: 0, session_profit_loss: 0 },
-        engineSettings.initial_stake
+        roundStake(engineSettings.initial_stake, engineSettings.currency)
     );
     const authenticatedAccount = isAuthorized && client.is_logged_in && connectionStatus === CONNECTION_STATUS.OPENED && Number.isFinite(accountBalance);
     const marketIsReady = Boolean(selectedSymbol && selectedSymbolInfo?.exchangeIsOpen);
@@ -216,13 +218,15 @@ const StrategyHub = () => {
           ? 'Sign in to an authorized Deriv account before starting.'
           : !marketIsReady
             ? 'Select an open market that can provide a live tick stream.'
-            : !configIsValid
-              ? 'Correct the highlighted configuration values before starting.'
-              : strategySettingsError
-                ? strategySettingsError
-                : !initialRisk.allowed
-                  ? initialRisk.reason || 'Initial stake does not meet the configured risk limits.'
-                  : engineSnapshot.error || 'Start sends genuine contracts only after your explicit confirmation.';
+            : !validation.initial_stake
+              ? `Enter a positive initial stake with no more than ${stakeDecimals} decimal places.`
+              : !configIsValid
+                ? 'Correct the highlighted configuration values before starting.'
+                : strategySettingsError
+                  ? strategySettingsError
+                  : !initialRisk.allowed
+                    ? initialRisk.reason || 'Initial stake does not meet the configured risk limits.'
+                    : engineSnapshot.error || 'Start sends genuine contracts only after your explicit confirmation.';
     const latestRiskWarning = engineSnapshot.events.find(event =>
         event.level === 'warning' && /(risk|limit|maximum|stop-loss|take-profit)/i.test(event.detail)
     );
@@ -387,8 +391,8 @@ const StrategyHub = () => {
                                     <input
                                         aria-invalid={!validation.initial_stake}
                                         inputMode='decimal'
-                                        min='0.01'
-                                        step='0.01'
+                                        min={10 ** -stakeDecimals}
+                                        step={10 ** -stakeDecimals}
                                         type='number'
                                         value={config.initial_stake}
                                         onChange={event => updateConfig('initial_stake', event.target.value)}
