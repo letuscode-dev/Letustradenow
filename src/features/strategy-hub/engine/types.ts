@@ -75,6 +75,7 @@ export type StrategyRecovery = {
 
 export type EngineStrategy = {
     configuration_fields?: StrategyConfigurationField[];
+    defer_signal_notifications?: boolean;
     description: string;
     evaluate_signal: (context: StrategyContext) => StrategySignal | null;
     id: string;

@@ -262,33 +262,39 @@ export class TradingEngine {
         }
         if (!signal || !this.signals.accept(this.current_strategy.id, tick, signal)) return;
 
-        this.transition('SIGNAL_DETECTED');
-        const risk_started_at = this.now();
-        const risk = this.recovery?.enabled && this.recovery.snapshot.outstanding_loss > 0 ? { allowed: true, reason: undefined } : checkPurchaseRisk(
-            {
-                available_balance: this.account.balance,
-                max_consecutive_losses: this.current_settings.max_consecutive_losses,
-                max_martingale_steps: this.current_settings.max_martingale_steps,
-                max_trade_exposure: this.current_settings.max_trade_exposure,
-                maximum_stake: this.current_settings.max_stake,
-                session_stop_loss: this.current_settings.session_stop_loss,
-                session_take_profit: this.current_settings.session_take_profit,
-            },
-            {
-                active_exposure: this.active_contract?.stake || 0,
-                consecutive_losses: this.performance.consecutive_losses,
-                session_profit_loss: this.performance.session_profit_loss,
-            },
-            this.stake.current_stake
-        );
-        this.latency.record_local(elapsed(tick.received_at, this.now()));
-        if (!risk.allowed) {
-            this.record('warning', risk.reason || 'Risk validation rejected the signal.');
-            this.transition('ANALYSING');
-            return;
+        const already_deferring = this.defer_notifications;
+        if (this.current_strategy.defer_signal_notifications) this.defer_notifications = true;
+        try {
+            this.transition('SIGNAL_DETECTED');
+            const risk_started_at = this.now();
+            const risk = this.recovery?.enabled && this.recovery.snapshot.outstanding_loss > 0 ? { allowed: true, reason: undefined } : checkPurchaseRisk(
+                {
+                    available_balance: this.account.balance,
+                    max_consecutive_losses: this.current_settings.max_consecutive_losses,
+                    max_martingale_steps: this.current_settings.max_martingale_steps,
+                    max_trade_exposure: this.current_settings.max_trade_exposure,
+                    maximum_stake: this.current_settings.max_stake,
+                    session_stop_loss: this.current_settings.session_stop_loss,
+                    session_take_profit: this.current_settings.session_take_profit,
+                },
+                {
+                    active_exposure: this.active_contract?.stake || 0,
+                    consecutive_losses: this.performance.consecutive_losses,
+                    session_profit_loss: this.performance.session_profit_loss,
+                },
+                this.stake.current_stake
+            );
+            this.latency.record_local(elapsed(tick.received_at, this.now()));
+            if (!risk.allowed) {
+                this.record('warning', risk.reason || 'Risk validation rejected the signal.');
+                this.transition('ANALYSING');
+                return;
+            }
+            this.record('info', `Signal accepted: ${signal.contract_type} barrier ${signal.barrier ?? 'none'} after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
+            void this.purchase(signal, this.session.current_generation, tick);
+        } finally {
+            if (!already_deferring && this.defer_notifications && !this.deferred_recovery) this.flushNotifications();
         }
-        this.record('info', `Signal accepted: ${signal.contract_type} barrier ${signal.barrier ?? 'none'} after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
-        void this.purchase(signal, this.session.current_generation, tick);
     };
 
     /** Stop invalidates all not-yet-sent work; an already purchased contract is settled safely. */

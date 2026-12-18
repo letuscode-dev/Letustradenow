@@ -57,6 +57,40 @@ const startEngine = async (gateway: TradingGateway) => {
 };
 
 describe('central Strategy Hub trading engine', () => {
+    it('dispatches a momentum proposal before notifying observers, then publishes the purchasing state', async () => {
+        const { gateway } = createGateway();
+        const order: string[] = [];
+        let resolveProposal!: (value: { ask_price: number; expires_at: number; id: string; payout: number }) => void;
+        gateway.request_proposal.mockImplementation(() => {
+            order.push('proposal');
+            return new Promise(resolve => { resolveProposal = resolve; });
+        });
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY] });
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, settings, account);
+        engine.subscribe(() => order.push(`notification:${engine.snapshot.state}`));
+        [1, 2, 3, 4, 6].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
+        expect(order[0]).toBe('proposal');
+        expect(order).toContain('notification:PURCHASING');
+        expect(gateway.request_proposal).toHaveBeenCalledTimes(1);
+        await engine.stop();
+        resolveProposal({ ask_price: 0.5, expires_at: Date.now() + 60000, id: 'proposal-42', payout: 0.95 });
+        await flushEngine();
+        expect(gateway.purchase).not.toHaveBeenCalled();
+    });
+
+    it('publishes a rejected momentum signal without dispatching a proposal', async () => {
+        const { gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY] });
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, settings, account);
+        await engine.set_account({ ...account, balance: 0.1 });
+        const states: string[] = [];
+        engine.subscribe(() => states.push(engine.snapshot.state));
+        [1, 2, 3, 4, 6].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
+        expect(gateway.request_proposal).not.toHaveBeenCalled();
+        expect(states).toContain('ANALYSING');
+        expect(engine.snapshot.events.some(event => event.level === 'warning')).toBe(true);
+    });
+
     it('buys a fresh momentum signal, settles once, and waits for a new signal for recovery', async () => {
         const { emit, gateway } = createGateway();
         const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY], now: () => 10 });
