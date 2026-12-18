@@ -21,9 +21,10 @@ import {
     clampDigitBarrier,
 } from '@/features/strategy-hub/market-data/market-analysis';
 import { checkPurchaseRisk } from '@/features/strategy-hub/risk/risk-management';
+import { COMBINED_DIGIT_MOMENTUM_ID, getCombinedDigitMomentumAnalysis } from '@/features/strategy-hub/strategies/combined-digit-momentum';
 import { getIdenticalDigitProAnalysis, IDENTICAL_DIGIT_PRO_ID } from '@/features/strategy-hub/strategies/identical-digit-pro';
 import { STRATEGY_REGISTRY } from '@/features/strategy-hub/strategies/registry';
-import { toStrategyHubTransaction } from '@/features/strategy-hub/transaction-bridge';
+import { toOpenStrategyHubTransaction, toStrategyHubTransaction } from '@/features/strategy-hub/transaction-bridge';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import { formatAnalysisPrice } from '@/pages/analysis/analysis-engine';
@@ -32,6 +33,10 @@ import { useAnalysisMarketData } from '@/pages/analysis/use-analysis-market-data
 import './strategy-hub.scss';
 
 const ANALYSIS_WINDOWS = [25, 50, 100, 250, 500, 1000];
+const rememberPublished = (ids: Set<string>, id: string) => {
+    ids.add(id);
+    if (ids.size > 2000) ids.delete(ids.values().next().value as string);
+};
 
 const formatPercent = (value: number) => `${value.toFixed(1)}%`;
 const titleize = (value: string) => value.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
@@ -79,6 +84,7 @@ const StrategyHub = () => {
     const lastLoggedStatus = useRef('');
     const publishedEventIds = useRef(new Set<string>());
     const publishedSettlementIds = useRef(new Set<string>());
+    const publishedPurchaseIds = useRef(new Set<string>());
     const processEngineTick = useCallback((tick: { digit: number; epoch: number; quote: number }, receivedAt: number) => {
         strategyHubEngine.ingest_tick({ ...tick, received_at: receivedAt });
     }, []);
@@ -174,6 +180,10 @@ const StrategyHub = () => {
         () => selectedStrategy?.id === IDENTICAL_DIGIT_PRO_ID ? getIdenticalDigitProAnalysis(ticks, config.strategy_settings) : null,
         [config.strategy_settings, selectedStrategy?.id, ticks]
     );
+    const momentumAnalysis = useMemo(
+        () => selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID ? getCombinedDigitMomentumAnalysis(ticks, config.strategy_settings) : null,
+        [config.strategy_settings, selectedStrategy?.id, ticks]
+    );
     const currentPrice = formatAnalysisPrice(distribution.lastPrice, selectedSymbolInfo?.pip);
     const accountBalance = client.is_logged_in ? Number(client.balance) : Number.NaN;
     const currentMarketName = selectedSymbolInfo?.displayName || selectedSymbol || 'Loading markets';
@@ -231,26 +241,35 @@ const StrategyHub = () => {
     }, [engineSettings]);
 
     useEffect(() => {
+        const active = engineSnapshot.active_contract;
+        if (!active || publishedPurchaseIds.current.has(active.contract_id)) return;
+        rememberPublished(publishedPurchaseIds.current, active.contract_id);
+        const contract = toOpenStrategyHubTransaction(active);
+        transactions.pushTransaction(contract, active.account_id);
+        if (active.account_id === client.loginid) summary_card.onBotContractEvent(contract);
+    }, [client.loginid, engineSnapshot.active_contract, summary_card, transactions]);
+
+    useEffect(() => {
         engineSnapshot.history.forEach(record => {
             const settlementId = `${record.contract_id}:${record.timestamp}`;
             if (publishedSettlementIds.current.has(settlementId)) return;
-            publishedSettlementIds.current.add(settlementId);
+            rememberPublished(publishedSettlementIds.current, settlementId);
 
-            const contract = toStrategyHubTransaction(record, client.currency || 'USD');
-            transactions.pushTransaction(contract);
-            summary_card.onBotContractEvent(contract);
+            const contract = toStrategyHubTransaction(record, record.currency || client.currency || 'USD');
+            transactions.pushTransaction(contract, record.account_id);
+            if (!record.account_id || record.account_id === client.loginid) summary_card.onBotContractEvent(contract);
             journal.onLogSuccess({
-                extra: { currency: client.currency || 'USD', profit: Number(record.profit_loss) || 0 },
+                extra: { currency: record.currency || client.currency || 'USD', profit: Number(record.profit_loss) || 0 },
                 log_type: record.status === 'won' ? LogTypes.PROFIT : LogTypes.LOST,
             });
         });
-    }, [client.currency, engineSnapshot.history, journal, summary_card, transactions]);
+    }, [client.currency, client.loginid, engineSnapshot.history, journal, summary_card, transactions]);
 
     useEffect(() => {
         engineSnapshot.events.forEach(event => {
             const eventId = `${event.at}:${event.level}:${event.detail}`;
             if (publishedEventIds.current.has(eventId)) return;
-            publishedEventIds.current.add(eventId);
+            rememberPublished(publishedEventIds.current, eventId);
             journal.pushMessage(event.detail, event.level === 'error' ? MessageTypes.ERROR : MessageTypes.NOTIFY);
         });
     }, [engineSnapshot.events, journal]);
@@ -658,6 +677,23 @@ const StrategyHub = () => {
                         <article><span>Current streak</span><strong>{streak.length ? `${streak.digit} × ${streak.length}` : '—'}</strong></article>
                     </div>
 
+                    {momentumAnalysis ? (
+                        <section className='strategy-hub__strategy-analysis' aria-label='Combined Digit Momentum live analysis'>
+                            <div className='strategy-hub__section-label'><span>Combined Digit Momentum</span><small>{momentumAnalysis.status}</small></div>
+                            <div className='strategy-hub__strategy-analysis-grid'>
+                                <article><span>Last five digits</span><strong>{momentumAnalysis.digits.join(' · ') || '—'}</strong></article>
+                                <article><span>Direction</span><strong>{momentumAnalysis.direction}</strong></article>
+                                <article><span>Strength</span><strong>{momentumAnalysis.strength}</strong></article>
+                                <article><span>Over 2 confirmation</span><strong>{momentumAnalysis.counts.over2}/5</strong></article>
+                                <article><span>Over 3 confirmation</span><strong>{momentumAnalysis.counts.over3}/5</strong></article>
+                                <article><span>Under 7 confirmation</span><strong>{momentumAnalysis.counts.under7}/5</strong></article>
+                                <article><span>Under 6 confirmation</span><strong>{momentumAnalysis.counts.under6}/5</strong></article>
+                                <article><span>Current signal</span><strong>{signalLabel(momentumAnalysis.signal)}</strong></article>
+                                <article><span>Contract type</span><strong>{momentumAnalysis.signal?.contract_type || '—'}</strong></article>
+                                <article><span>Barrier</span><strong>{momentumAnalysis.signal?.barrier ?? '—'}</strong></article>
+                            </div>
+                        </section>
+                    ) : null}
                     {identicalDigitAnalysis ? (
                         <section className='strategy-hub__strategy-analysis' aria-label='Identical Digit Pro live analysis'>
                             <div className='strategy-hub__section-label'>

@@ -2,7 +2,8 @@ import type { EngineTick } from '../engine/types';
 
 const getPipDecimals = (pip?: number) => {
     if (!pip) return 2;
-    return Math.max(0, Math.min(8, String(pip).split('.')[1]?.length ?? 0));
+    const [coefficient, exponent = '0'] = String(pip).toLowerCase().split('e');
+    return Math.max(0, Math.min(8, (coefficient.split('.')[1]?.length ?? 0) - Number(exponent)));
 };
 
 /** Preserves trailing zero precision, such as 100.20 -> digit 0. */
@@ -53,10 +54,11 @@ export class RollingTickBuffer {
         return true;
     }
 
-    to_array(): EngineTick[] {
-        const start = (this.next - this.count + this.capacity) % this.capacity;
+    to_array(limit = this.count): EngineTick[] {
+        const count = Math.min(this.count, Math.max(0, limit));
+        const start = (this.next - count + this.capacity) % this.capacity;
         const ticks: EngineTick[] = [];
-        for (let index = 0; index < this.count; index += 1) {
+        for (let index = 0; index < count; index += 1) {
             const tick = this.buffer[(start + index) % this.capacity];
             if (tick) ticks.push(tick);
         }

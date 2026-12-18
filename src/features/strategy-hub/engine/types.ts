@@ -71,6 +71,8 @@ export type EngineStrategy = {
     initialize?: (context: StrategyContext) => void | Promise<void>;
     name: string;
     required_tick_history: number;
+    tick_history_limit?: number;
+    require_latest_tick?: boolean;
     reset?: () => void;
     validate_settings?: (settings: EngineSettings['strategy_settings']) => string | null;
     cleanup?: () => void | Promise<void>;

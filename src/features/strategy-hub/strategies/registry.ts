@@ -1,4 +1,5 @@
 import type { EngineStrategy } from '../engine/types';
+import { COMBINED_DIGIT_MOMENTUM_STRATEGY } from './combined-digit-momentum';
 import { IDENTICAL_DIGIT_PRO_STRATEGY } from './identical-digit-pro';
 
 export type StrategyConfigurationField = {
@@ -18,4 +19,4 @@ export type StrategyDefinition = EngineStrategy;
  * Strategies only analyse ticks and return signals. The shared engine owns
  * purchases, settlement, risk, staking, and lifecycle control.
  */
-export const STRATEGY_REGISTRY: readonly StrategyDefinition[] = [IDENTICAL_DIGIT_PRO_STRATEGY];
+export const STRATEGY_REGISTRY: readonly StrategyDefinition[] = [IDENTICAL_DIGIT_PRO_STRATEGY, COMBINED_DIGIT_MOMENTUM_STRATEGY];

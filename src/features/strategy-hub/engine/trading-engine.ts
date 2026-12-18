@@ -42,6 +42,7 @@ type ExecutedSignal = {
 };
 
 export type TradingEngineSnapshot = {
+    active_contract: { account_id: string; amount: number; barrier?: number; contract_id: string; contract_type: string; currency: string; duration: number; purchased_at: number; symbol: string } | null;
     active_contract_id: string | null;
     error: string | null;
     events: readonly EngineEvent[];
@@ -102,6 +103,17 @@ export class TradingEngine {
 
     get snapshot(): TradingEngineSnapshot {
         return {
+            active_contract: this.active_contract ? {
+                account_id: this.account?.loginid || '',
+                amount: this.active_contract.stake,
+                barrier: this.active_contract.parameters.barrier,
+                contract_id: this.active_contract.id,
+                contract_type: this.active_contract.contract_type,
+                currency: this.active_contract.parameters.currency,
+                duration: this.active_contract.parameters.duration,
+                purchased_at: this.active_contract.purchased_at,
+                symbol: this.active_contract.parameters.symbol,
+            } : null,
             active_contract_id: this.active_contract?.id || null,
             error: this.error?.message || null,
             events: this.events,
@@ -201,6 +213,9 @@ export class TradingEngine {
 
     /** Receives a tick in the API event path; it never waits for React rendering. */
     ingest_tick = (tick: EngineTick) => {
+        if (this.current_strategy?.require_latest_tick && this.state_machine.state === 'RECONNECTING') return;
+        const previous_tick = this.ticks.last();
+        if (this.current_strategy?.require_latest_tick && previous_tick && tick.epoch < previous_tick.epoch) return;
         if (!this.ticks.push(tick)) return;
         if (this.state_machine.state !== 'ANALYSING' || !this.current_strategy || !this.current_settings || !this.account) return;
         if (this.ticks.size < this.current_strategy.required_tick_history || this.pending_purchase || this.active_contract) return;
@@ -210,7 +225,7 @@ export class TradingEngine {
             signal = this.current_strategy.evaluate_signal({
                 account: this.account,
                 settings: this.current_settings,
-                ticks: this.ticks.to_array(),
+                ticks: this.ticks.to_array(this.current_strategy.tick_history_limit),
             });
         } catch (error) {
             this.fail(error, false);
@@ -243,8 +258,8 @@ export class TradingEngine {
             this.transition('ANALYSING');
             return;
         }
-        this.record('info', `Signal accepted after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
-        void this.purchase(signal, this.session.current_generation);
+        this.record('info', `Signal accepted: ${signal.contract_type} barrier ${signal.barrier ?? 'none'} after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
+        void this.purchase(signal, this.session.current_generation, tick);
     };
 
     /** Stop invalidates all not-yet-sent work; an already purchased contract is settled safely. */
@@ -289,6 +304,7 @@ export class TradingEngine {
     async on_connection_change(connected: boolean) {
         if ((!this.session.is_active && !this.active_contract) || this.state_machine.state === 'STOPPED') return;
         if (!connected) {
+            if (this.current_strategy?.require_latest_tick) this.ticks.clear();
             this.transition('RECONNECTING');
             this.record('warning', 'Connection interrupted; waiting to reconcile the active contract.');
             return;
@@ -340,7 +356,7 @@ export class TradingEngine {
         return true;
     };
 
-    private async purchase(signal: StrategySignal, generation: number) {
+    private async purchase(signal: StrategySignal, generation: number, signal_tick: EngineTick) {
         if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase) return;
 
         this.pending_purchase = true;
@@ -348,7 +364,7 @@ export class TradingEngine {
         let purchase_sent = false;
         try {
             const parameters = prepareDigitContract(this.current_settings, signal, this.stake.current_stake);
-            const purchased = await this.execute_purchase(parameters, generation, () => {
+            const purchased = await this.execute_purchase(parameters, generation, signal_tick, () => {
                 purchase_sent = true;
             });
             if (!purchased) return;
@@ -365,7 +381,7 @@ export class TradingEngine {
         }
     }
 
-    private async execute_purchase(parameters: ContractParameters, generation: number, on_purchase_sent: () => void): Promise<PurchasedContract | null> {
+    private async execute_purchase(parameters: ContractParameters, generation: number, signal_tick: EngineTick, on_purchase_sent: () => void): Promise<PurchasedContract | null> {
         if (!this.gateway || !this.current_settings) return null;
         const max_price = this.current_settings.max_purchase_price || parameters.amount;
         if (this.gateway.supports_direct_purchase && this.gateway.purchase_direct) {
@@ -378,6 +394,10 @@ export class TradingEngine {
         }
 
         const proposal = await this.gateway.request_proposal(parameters);
+        if (this.current_strategy?.require_latest_tick && this.ticks.last() !== signal_tick) {
+            this.record('info', 'Signal expired before the proposal arrived; waiting for a fresh tick.');
+            return null;
+        }
         if (!isProposalFresh(proposal.expires_at, Date.now())) throw Object.assign(new Error('Proposal has expired.'), { code: 'ProposalExpired' });
         if (proposal.ask_price > max_price) throw new Error('Proposal price exceeds the maximum purchase price.');
         if (!this.session.isCurrent(generation) || this.stop_requested) return null;
@@ -440,6 +460,7 @@ export class TradingEngine {
         if (settings) {
             const next_stake = applyConfirmedSettlementToStake(this.stake, { profit_loss: settlement.profit_loss, status }, settings);
             this.stake = next_stake.state;
+            if (settings.martingale) this.record('info', `Martingale stake is ${this.stake.current_stake} ${settings.currency} after ${status}.`);
             this.performance = { ...this.performance, current_martingale_level: this.stake.martingale_level };
             if (next_stake.error) {
                 this.stop_requested = true;
@@ -452,15 +473,18 @@ export class TradingEngine {
         }
         this.history = [
             {
+                account_id: this.account?.loginid,
                 barrier: this.active_contract.parameters.barrier == null ? '' : String(this.active_contract.parameters.barrier),
                 contract_id: settlement.contract_id,
                 contract_type: this.active_contract.contract_type,
+                currency: this.active_contract.parameters.currency,
                 duration: `${this.active_contract.parameters.duration} ticks`,
                 entry_spot: settlement.entry_spot == null ? '' : String(settlement.entry_spot),
                 exit_spot: settlement.exit_spot == null ? '' : String(settlement.exit_spot),
                 market: this.active_contract.parameters.symbol,
                 payout: String(settlement.payout),
                 profit_loss: String(settlement.profit_loss),
+                purchased_at: this.active_contract.purchased_at,
                 stake: String(this.active_contract.stake),
                 status,
                 strategy_name: this.active_contract.strategy_name,

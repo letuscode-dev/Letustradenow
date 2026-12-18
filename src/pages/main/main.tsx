@@ -309,7 +309,7 @@ const AppWrapper = observer(() => {
                     })}
                 >
                     <div>
-                        <Tabs active_index={active_tab} className='main__tabs' onTabItemClick={handleTabChange} top>
+                        <Tabs active_index={active_tab} className='main__tabs' keep_mounted_indices={[DBOT_TABS.TUTORIAL]} onTabItemClick={handleTabChange} top>
                             <div
                                 label={
                                     <>

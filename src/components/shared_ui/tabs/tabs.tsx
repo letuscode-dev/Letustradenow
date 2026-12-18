@@ -32,6 +32,7 @@ type TTabsProps = {
     is_full_width?: boolean;
     is_overflow_hidden?: boolean;
     is_scrollable?: boolean;
+    keep_mounted_indices?: number[];
     onTabItemClick?: (active_tab_index: number) => void;
     should_update_hash?: boolean;
     single_tab_has_no_label?: boolean;
@@ -57,6 +58,7 @@ const Tabs = ({
     is_full_width = false,
     is_overflow_hidden = false,
     is_scrollable = false,
+    keep_mounted_indices = [],
     onTabItemClick,
     should_update_hash = false,
     single_tab_has_no_label = false,
@@ -104,6 +106,8 @@ const Tabs = ({
     });
 
     const [active_tab_index, setActiveTabIndex] = React.useState(initial_index_to_show);
+    const visited_tabs = React.useRef(new Set<number>());
+    visited_tabs.current.add(active_tab_index);
 
     React.useEffect(() => {
         if (active_tab_index >= 0 && active_index !== active_tab_index) {
@@ -217,6 +221,10 @@ const Tabs = ({
             >
                 {React.Children.map(children, (child, index) => {
                     if (!child) return null;
+                    if (keep_mounted_indices.includes(index)) {
+                        if (!visited_tabs.current.has(index)) return null;
+                        return <div style={{ display: index === active_tab_index ? 'contents' : 'none' }}>{child.props.children}</div>;
+                    }
                     if (index !== active_tab_index) {
                         return undefined;
                     }

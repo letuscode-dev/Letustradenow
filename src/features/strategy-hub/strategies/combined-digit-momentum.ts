@@ -1,0 +1,60 @@
+import type { EngineSettings, EngineStrategy, EngineTick, StrategySignal } from '../engine/types';
+
+export const COMBINED_DIGIT_MOMENTUM_ID = 'combined-digit-momentum';
+type Settings = EngineSettings['strategy_settings'];
+type Tick = Pick<EngineTick, 'digit' | 'epoch' | 'quote'>;
+
+export const getCombinedDigitMomentumAnalysis = (ticks: readonly Tick[], settings: Settings) => {
+    const recent = ticks.slice(-5);
+    const digits = recent.map(tick => tick.digit);
+    const counts = { over2: 0, over3: 0, under7: 0, under6: 0 };
+    for (const digit of digits) {
+        if (digit > 2) counts.over2++;
+        if (digit > 3) counts.over3++;
+        if (digit < 7) counts.under7++;
+        if (digit < 6) counts.under6++;
+    }
+    let status = 'Waiting for Sufficient Ticks';
+    let direction = 'Waiting';
+    let strength = 'Waiting';
+    let signal: StrategySignal | null = null;
+    if (digits.length === 5 && digits.every(digit => Number.isInteger(digit) && digit >= 0 && digit <= 9)) {
+        const [, , d3, d4, d5] = digits;
+        const ascending = d3 < d4 && d4 < d5;
+        const descending = d3 > d4 && d4 > d5;
+        direction = ascending ? 'Upward' : descending ? 'Downward' : 'Mixed';
+        const strongUp = ascending && d5 >= 7 && counts.over3 >= 4;
+        const strongDown = descending && d5 <= 2 && counts.under6 >= 4;
+        const moderateUp = ascending && d5 >= 4 && counts.over2 >= 3;
+        const moderateDown = descending && d5 <= 5 && counts.under7 >= 3;
+        strength = strongUp || strongDown ? 'Strong' : moderateUp || moderateDown ? 'Moderate' : 'Unconfirmed';
+        status = strength === 'Strong' || strength === 'Moderate'
+            ? `${strength} ${direction} Momentum`
+            : direction === 'Mixed' ? 'Mixed Momentum' : 'Waiting for Confirmation';
+        if (strongUp && settings.enable_over_3 !== false) signal = { contract_type: 'DIGITOVER', barrier: 3 };
+        else if (strongDown && settings.enable_under_6 !== false) signal = { contract_type: 'DIGITUNDER', barrier: 6 };
+        else if (moderateUp && settings.enable_over_2 !== false) signal = { contract_type: 'DIGITOVER', barrier: 2 };
+        else if (moderateDown && settings.enable_under_7 !== false) signal = { contract_type: 'DIGITUNDER', barrier: 7 };
+        if (signal) signal.id = `${COMBINED_DIGIT_MOMENTUM_ID}:${recent[4].epoch}:${recent[4].quote}`;
+    }
+    return { counts, digits, direction, signal, status, strength };
+};
+
+const options = [
+    { id: 'enable_over_2', label: 'Enable Over 2' },
+    { id: 'enable_over_3', label: 'Enable Over 3' },
+    { id: 'enable_under_7', label: 'Enable Under 7' },
+    { id: 'enable_under_6', label: 'Enable Under 6' },
+];
+
+export const COMBINED_DIGIT_MOMENTUM_STRATEGY: EngineStrategy = {
+    configuration_fields: options.map(option => ({ ...option, default_value: true, type: 'toggle' })),
+    description: 'Selects digit over or under contracts using five-digit momentum and cluster confirmation.',
+    evaluate_signal: context => getCombinedDigitMomentumAnalysis(context.ticks, context.settings.strategy_settings).signal,
+    id: COMBINED_DIGIT_MOMENTUM_ID,
+    name: 'Combined Digit Momentum',
+    required_tick_history: 5,
+    require_latest_tick: true,
+    tick_history_limit: 5,
+    validate_settings: settings => options.some(option => settings[option.id] !== false) ? null : 'Enable at least one contract type.',
+};

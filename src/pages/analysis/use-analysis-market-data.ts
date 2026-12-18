@@ -31,7 +31,8 @@ export const TIMEFRAME_OPTIONS: TimeframeOption[] = [
 
 const getPipDecimals = (pip?: number) => {
     if (!pip) return 2;
-    return Math.max(0, Math.min(8, String(pip).split('.')[1]?.length ?? 0));
+    const [coefficient, exponent = '0'] = String(pip).toLowerCase().split('e');
+    return Math.max(0, Math.min(8, (coefficient.split('.')[1]?.length ?? 0) - Number(exponent)));
 };
 
 const getLastDigit = (quote: number | string, pip?: number) => {

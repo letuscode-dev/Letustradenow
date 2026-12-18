@@ -30,4 +30,28 @@ describe('mobile tab navigation', () => {
         expect(jest.getTimerCount()).toBe(0);
         unmount();
     });
+
+    it('keeps an opted-in tab mounted after its first visit', () => {
+        const mounted = jest.fn();
+        const unmounted = jest.fn();
+        const Feed = () => {
+            React.useEffect(() => { mounted(); return unmounted; }, []);
+            return <div>Live feed</div>;
+        };
+        const { unmount } = render(
+            <Tabs active_index={0} history={{ replace: jest.fn(), location: { pathname: '/' } } as unknown as History} keep_mounted_indices={[1]} top>
+                <div label='Dashboard'>Dashboard content</div>
+                <div label='Strategy'><Feed /></div>
+            </Tabs>
+        );
+        expect(mounted).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByText('Strategy'));
+        expect(mounted).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByText('Dashboard'));
+        expect(unmounted).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByText('Strategy'));
+        expect(mounted).toHaveBeenCalledTimes(1);
+        unmount();
+        expect(unmounted).toHaveBeenCalledTimes(1);
+    });
 });

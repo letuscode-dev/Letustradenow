@@ -1,6 +1,7 @@
 import { extractTickDigit, RollingTickBuffer } from '../../market-data/rolling-tick-buffer';
 import { checkPurchaseRisk } from '../../risk/risk-management';
 import { applyConfirmedSettlementToStake, getInitialStakeState } from '../../stake/stake-management';
+import { COMBINED_DIGIT_MOMENTUM_STRATEGY } from '../../strategies/combined-digit-momentum';
 import { IDENTICAL_DIGIT_PRO_STRATEGY } from '../../strategies/identical-digit-pro';
 import { TradingEngine } from '../trading-engine';
 import type { ContractUpdate, EngineSettings, EngineStrategy, TradingAccount, TradingGateway } from '../types';
@@ -55,6 +56,53 @@ const startEngine = async (gateway: TradingGateway) => {
 };
 
 describe('central Strategy Hub trading engine', () => {
+    it('buys a fresh momentum signal, settles once, and waits for a new signal for recovery', async () => {
+        const { emit, gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY], now: () => 10 });
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, settings, account);
+        [1, 2, 3, 4, 6].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenCalledWith(expect.objectContaining({ barrier: 2, contract_type: 'DIGITOVER', amount: 0.5 }));
+        expect(engine.snapshot.active_contract).toMatchObject({ account_id: 'VRT100', amount: 0.5, barrier: 2, contract_id: '42', contract_type: 'DIGITOVER' });
+        engine.ingest_tick({ ...tick(6), digit: 8 });
+        emit({ contract_id: '42', date_expiry: 7, is_sold: 1, payout: 0, profit: -0.5, status: 'lost' });
+        emit({ contract_id: '42', date_expiry: 7, is_sold: 1, payout: 0, profit: -0.5, status: 'lost' });
+        expect(engine.snapshot.history).toHaveLength(1);
+        expect(engine.snapshot.active_contract).toBeNull();
+        expect(engine.snapshot.stake.current_stake).toBe(1);
+        expect(gateway.purchase).toHaveBeenCalledTimes(1);
+        [5, 5, 9, 8, 5].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 7), digit }));
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenLastCalledWith(expect.objectContaining({ barrier: 7, contract_type: 'DIGITUNDER', amount: 1 }));
+    });
+
+    it('does not buy a momentum signal after a newer tick arrives during proposal', async () => {
+        const { gateway } = createGateway();
+        let resolveProposal!: (value: { ask_price: number; expires_at: number; id: string; payout: number }) => void;
+        gateway.request_proposal.mockReturnValue(new Promise(resolve => { resolveProposal = resolve; }));
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY], now: () => 10 });
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, settings, account);
+        [1, 2, 3, 4, 6, 8].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
+        resolveProposal({ ask_price: 0.5, expires_at: Date.now() + 60000, id: 'proposal-42', payout: 0.95 });
+        await flushEngine();
+        expect(gateway.purchase).not.toHaveBeenCalled();
+        expect(engine.snapshot.state).toBe('ANALYSING');
+    });
+
+    it('requires five fresh momentum ticks after reconnecting', async () => {
+        const { gateway } = createGateway();
+        const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY], now: () => 10 });
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, settings, account);
+        [1, 2, 3, 4].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
+        await engine.on_connection_change(false);
+        await engine.on_connection_change(true);
+        engine.ingest_tick({ ...tick(5), digit: 6 });
+        await flushEngine();
+        expect(gateway.request_proposal).not.toHaveBeenCalled();
+        [1, 2, 3, 4, 6].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 6), digit }));
+        await flushEngine();
+        expect(gateway.request_proposal).toHaveBeenCalledTimes(1);
+    });
     it('remains inert when production execution is disabled', async () => {
         const { gateway } = createGateway();
         const engine = new TradingEngine({ execution_enabled: false, gateway, strategies: [strategy] });
@@ -218,6 +266,8 @@ describe('engine risk, stake, and bounded market processing', () => {
         expect(buffer.to_array().map(item => item.epoch)).toEqual([9998, 9999, 10000]);
         expect(extractTickDigit(100.2, 0.01)).toBe(0);
         expect(extractTickDigit(100.27, 0.01)).toBe(7);
+        expect(extractTickDigit(100.0000001, 0.0000001)).toBe(1);
+        expect(extractTickDigit(100.0000001, 0.00000001)).toBe(0);
         expect(elapsedMs).toBeLessThan(500);
         console.info(`[Strategy Hub benchmark] 10,000 bounded tick-buffer writes: ${elapsedMs.toFixed(2)} ms`);
     });
