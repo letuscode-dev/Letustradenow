@@ -68,6 +68,7 @@ export type EngineStrategy = {
     description: string;
     evaluate_signal: (context: StrategyContext) => StrategySignal | null;
     id: string;
+    instant_recovery_setting?: string;
     initialize?: (context: StrategyContext) => void | Promise<void>;
     name: string;
     required_tick_history: number;

@@ -60,7 +60,7 @@ describe('central Strategy Hub trading engine', () => {
     it('buys a fresh momentum signal, settles once, and waits for a new signal for recovery', async () => {
         const { emit, gateway } = createGateway();
         const engine = new TradingEngine({ execution_enabled: true, gateway, strategies: [COMBINED_DIGIT_MOMENTUM_STRATEGY], now: () => 10 });
-        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, settings, account);
+        await engine.start(COMBINED_DIGIT_MOMENTUM_STRATEGY.id, { ...settings, strategy_settings: { instant_recovery_mode: false } }, account);
         [1, 2, 3, 4, 6].forEach((digit, index) => engine.ingest_tick({ ...tick(index + 1), digit }));
         await flushEngine();
         expect(gateway.request_proposal).toHaveBeenCalledWith(expect.objectContaining({ barrier: 2, contract_type: 'DIGITOVER', amount: 0.5 }));

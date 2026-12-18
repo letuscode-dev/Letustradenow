@@ -1,6 +1,19 @@
 import { createDerivTradingGateway, type DerivApi } from '../strategy-execution';
 
 describe('Deriv Strategy Hub gateway', () => {
+    it('does not turn missing settlement values into a confirmed zero', () => {
+        let onMessage: ((message: { data?: unknown }) => void) | undefined;
+        const api: DerivApi = {
+            onMessage: () => ({ subscribe: callback => { onMessage = callback; return { unsubscribe: jest.fn() }; } }),
+            send: jest.fn().mockResolvedValue({}),
+        };
+        const onUpdate = jest.fn();
+        const subscription = createDerivTradingGateway(api).subscribe_contract('42', onUpdate);
+        onMessage?.({ data: { proposal_open_contract: { contract_id: 42, status: 'lost', is_sold: 1, profit: null, payout: null } } });
+        expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ contract_id: '42', profit: undefined, payout: undefined }));
+        subscription.unsubscribe();
+    });
+
     it('uses a proposal ID for purchase and releases the contract stream', async () => {
         let onMessage: ((message: { data?: unknown }) => void) | undefined;
         const send = jest.fn((request: Record<string, unknown>) => {

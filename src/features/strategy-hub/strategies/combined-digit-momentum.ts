@@ -48,10 +48,14 @@ const options = [
 ];
 
 export const COMBINED_DIGIT_MOMENTUM_STRATEGY: EngineStrategy = {
-    configuration_fields: options.map(option => ({ ...option, default_value: true, type: 'toggle' })),
+    configuration_fields: [
+        ...options.map(option => ({ ...option, default_value: true, type: 'toggle' as const })),
+        { default_value: true, id: 'instant_recovery_mode', label: 'Instant Recovery Mode (after confirmed loss)', type: 'toggle' },
+    ],
     description: 'Selects digit over or under contracts using five-digit momentum and cluster confirmation.',
     evaluate_signal: context => getCombinedDigitMomentumAnalysis(context.ticks, context.settings.strategy_settings).signal,
     id: COMBINED_DIGIT_MOMENTUM_ID,
+    instant_recovery_setting: 'instant_recovery_mode',
     name: 'Combined Digit Momentum',
     required_tick_history: 5,
     require_latest_tick: true,

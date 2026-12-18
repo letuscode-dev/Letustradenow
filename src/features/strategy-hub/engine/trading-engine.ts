@@ -7,6 +7,7 @@ import { SessionManager } from '../session/session-manager';
 import { SettlementProcessor } from '../settlement/contract-settlement';
 import { SignalProcessor } from '../signal/signal-processor';
 import { applyConfirmedSettlementToStake, getInitialStakeState, type StakeState, validateStakeSettings } from '../stake/stake-management';
+import { roundStake } from '../stake/stake-precision';
 import type { TradeHistoryRecord } from '../trade-history/trade-history';
 import { TradingStateMachine } from './state-machine';
 import type {
@@ -25,9 +26,12 @@ import type {
 } from './types';
 
 type ActiveContract = {
+    balance_before_purchase: number;
     contract_type: string;
     id: string;
+    is_recovery: boolean;
     parameters: ContractParameters;
+    recovery_plan?: ContractParameters;
     purchased_at: number;
     stake: number;
     strategy_name: string;
@@ -85,6 +89,11 @@ export class TradingEngine {
     private readonly listeners = new Set<() => void>();
     private readonly now: () => number;
     private pending_purchase = false;
+    private deferred_recovery: { parameters: ContractParameters; generation: number; settlement_started_at: number; finish_reporting: () => void } | null = null;
+    private defer_notifications = false;
+    private notification_pending = false;
+    private connection_available = true;
+    private connection_generation = 0;
     private performance: SessionPerformance = { ...EMPTY_SESSION_PERFORMANCE };
     private readonly session = new SessionManager();
     private readonly settlements = new SettlementProcessor();
@@ -302,6 +311,8 @@ export class TradingEngine {
 
     /** The shared API owner calls this after connection changes. Purchases are never replayed. */
     async on_connection_change(connected: boolean) {
+        if (!connected && this.connection_available) this.connection_generation += 1;
+        this.connection_available = connected;
         if ((!this.session.is_active && !this.active_contract) || this.state_machine.state === 'STOPPED') return;
         if (!connected) {
             if (this.current_strategy?.require_latest_tick) this.ticks.clear();
@@ -356,33 +367,44 @@ export class TradingEngine {
         return true;
     };
 
-    private async purchase(signal: StrategySignal, generation: number, signal_tick: EngineTick) {
+    private async purchase(signal: StrategySignal, generation: number, signal_tick?: EngineTick, prepared?: ContractParameters, is_recovery = false) {
         if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase) return;
 
         this.pending_purchase = true;
         this.transition('PURCHASING');
         let purchase_sent = false;
+        const balance_before_purchase = this.account?.balance ?? 0;
         try {
-            const parameters = prepareDigitContract(this.current_settings, signal, this.stake.current_stake);
+            const parameters = prepared || prepareDigitContract(this.current_settings, signal, this.stake.current_stake);
             const purchased = await this.execute_purchase(parameters, generation, signal_tick, () => {
                 purchase_sent = true;
             });
             if (!purchased) return;
-            this.attach_contract(purchased, parameters);
+            this.attach_contract(purchased, parameters, balance_before_purchase, is_recovery);
         } catch (error) {
             this.fail(error, purchase_sent);
         } finally {
             this.pending_purchase = false;
-            if (!this.active_contract && !this.stop_requested && this.state_machine.state === 'PURCHASING') this.transition('ANALYSING');
-            if (!this.active_contract && this.stop_requested && this.state_machine.state === 'STOPPING') {
+            const deferred = this.deferred_recovery;
+            this.deferred_recovery = null;
+            if (deferred && !this.stop_requested && this.session.isCurrent(deferred.generation) && this.state_machine.state === 'SETTLING') {
+                void this.purchase({ contract_type: deferred.parameters.contract_type, barrier: deferred.parameters.barrier }, deferred.generation, undefined, deferred.parameters, true);
+                this.record('info', `Instant recovery request dispatched in ${elapsed(deferred.settlement_started_at, this.now()).toFixed(3)} ms of local processing.`);
+            }
+            deferred?.finish_reporting();
+            if (this.defer_notifications && !this.deferred_recovery) this.flushNotifications();
+            if (!this.pending_purchase && !this.active_contract && !this.stop_requested && this.state_machine.state === 'PURCHASING') this.transition('ANALYSING');
+            if (!this.pending_purchase && !this.active_contract && this.stop_requested && this.state_machine.state === 'STOPPING') {
                 await this.cleanupStrategy();
                 this.transition('STOPPED');
             }
         }
     }
 
-    private async execute_purchase(parameters: ContractParameters, generation: number, signal_tick: EngineTick, on_purchase_sent: () => void): Promise<PurchasedContract | null> {
+    private async execute_purchase(parameters: ContractParameters, generation: number, signal_tick: EngineTick | undefined, on_purchase_sent: () => void): Promise<PurchasedContract | null> {
         if (!this.gateway || !this.current_settings) return null;
+        if (!signal_tick && !this.connection_available) return null;
+        const connection_generation = this.connection_generation;
         const max_price = this.current_settings.max_purchase_price || parameters.amount;
         if (this.gateway.supports_direct_purchase && this.gateway.purchase_direct) {
             if (!this.session.isCurrent(generation) || this.stop_requested) return null;
@@ -394,12 +416,13 @@ export class TradingEngine {
         }
 
         const proposal = await this.gateway.request_proposal(parameters);
-        if (this.current_strategy?.require_latest_tick && this.ticks.last() !== signal_tick) {
+        if (signal_tick && this.current_strategy?.require_latest_tick && this.ticks.last() !== signal_tick) {
             this.record('info', 'Signal expired before the proposal arrived; waiting for a fresh tick.');
             return null;
         }
         if (!isProposalFresh(proposal.expires_at, Date.now())) throw Object.assign(new Error('Proposal has expired.'), { code: 'ProposalExpired' });
         if (proposal.ask_price > max_price) throw new Error('Proposal price exceeds the maximum purchase price.');
+        if (!signal_tick && (!this.connection_available || connection_generation !== this.connection_generation)) return null;
         if (!this.session.isCurrent(generation) || this.stop_requested) return null;
 
         on_purchase_sent();
@@ -409,16 +432,29 @@ export class TradingEngine {
         return purchased;
     }
 
-    private attach_contract(purchased: PurchasedContract, parameters: ContractParameters) {
+    private attach_contract(purchased: PurchasedContract, parameters: ContractParameters, balance_before_purchase: number, is_recovery: boolean) {
         if (this.state_machine.state === 'STOPPING') {
             this.transition('CONTRACT_ACTIVE');
         } else {
             this.transition('CONTRACT_ACTIVE');
         }
+        let recovery_plan: ContractParameters | undefined;
+        const setting = this.current_strategy?.instant_recovery_setting;
+        if (!is_recovery && setting && this.current_settings && this.current_settings.strategy_settings[setting] !== false) {
+            try {
+                const next = applyConfirmedSettlementToStake(this.stake, { profit_loss: 0, status: 'lost' }, this.current_settings);
+                if (!next.error) recovery_plan = prepareDigitContract(this.current_settings, { barrier: parameters.barrier, contract_type: parameters.contract_type }, next.state.current_stake);
+            } catch {
+                this.record('warning', 'Instant recovery could not be prepared; the active contract will continue to be monitored.');
+            }
+        }
         this.active_contract = {
+            balance_before_purchase,
             contract_type: parameters.contract_type,
             id: purchased.contract_id,
+            is_recovery,
             parameters,
+            recovery_plan,
             purchased_at: purchased.purchase_time,
             stake: parameters.amount,
             strategy_name: this.current_strategy?.name || 'Unknown strategy',
@@ -436,16 +472,29 @@ export class TradingEngine {
 
     private subscribe_to_contract(contract_id: string) {
         if (!this.gateway || !this.active_contract) return;
-        this.active_contract.subscription?.unsubscribe();
-        this.active_contract.subscription = this.gateway.subscribe_contract(contract_id, this.handle_contract_update);
+        const active = this.active_contract;
+        active.subscription?.unsubscribe();
+        const subscription = this.gateway.subscribe_contract(contract_id, this.handle_contract_update);
+        if (this.active_contract === active) active.subscription = subscription;
+        else subscription.unsubscribe();
     }
 
     private handle_contract_update = (update: ContractUpdate) => {
         if (!this.active_contract || update.contract_id !== this.active_contract.id) return;
+        const started_at = this.now();
+        const active = this.active_contract;
+        const setting = this.current_strategy?.instant_recovery_setting;
+        const instant_enabled = Boolean(setting && this.current_settings?.strategy_settings[setting] !== false);
+        if (instant_enabled && !this.connection_available && this.state_machine.state === 'RECONNECTING') return;
+        const update_status = update.status?.toLowerCase();
+        const is_finished = update_status === 'won' || update_status === 'lost' || update_status === 'sold';
+        if (instant_enabled && is_finished && (!Number.isFinite(update.profit) || !Number.isFinite(update.payout))) return;
+        if (instant_enabled && is_finished && !update.is_sold) return;
+        if (instant_enabled && ((update_status === 'lost' && Number(update.profit) >= 0) || (update_status === 'won' && Number(update.profit) < 0))) return;
         const settlement = this.settlements.accept(update);
         if (!settlement) return;
 
-        const started_at = this.now();
+        if (instant_enabled) this.defer_notifications = true;
         this.transition('SETTLING');
         const status = settlement.status === 'won' || settlement.status === 'lost'
             ? settlement.status
@@ -471,37 +520,73 @@ export class TradingEngine {
                 this.record('warning', 'A session risk limit was reached; no further entries will be sent.');
             }
         }
-        this.history = [
-            {
-                account_id: this.account?.loginid,
-                barrier: this.active_contract.parameters.barrier == null ? '' : String(this.active_contract.parameters.barrier),
-                contract_id: settlement.contract_id,
-                contract_type: this.active_contract.contract_type,
-                currency: this.active_contract.parameters.currency,
-                duration: `${this.active_contract.parameters.duration} ticks`,
-                entry_spot: settlement.entry_spot == null ? '' : String(settlement.entry_spot),
-                exit_spot: settlement.exit_spot == null ? '' : String(settlement.exit_spot),
-                market: this.active_contract.parameters.symbol,
-                payout: String(settlement.payout),
-                profit_loss: String(settlement.profit_loss),
-                purchased_at: this.active_contract.purchased_at,
-                stake: String(this.active_contract.stake),
-                status,
-                strategy_name: this.active_contract.strategy_name,
-                timestamp: new Date(settlement.settled_at * 1000).toISOString(),
-            },
-            ...this.history,
-        ].slice(0, 500);
-        this.active_contract.subscription?.unsubscribe();
+        const finish_reporting = () => {
+            this.history = [
+                {
+                    account_id: this.account?.loginid,
+                    barrier: active.parameters.barrier == null ? '' : String(active.parameters.barrier),
+                    contract_id: settlement.contract_id,
+                    contract_type: active.contract_type,
+                    currency: active.parameters.currency,
+                    duration: `${active.parameters.duration} ticks`,
+                    entry_spot: settlement.entry_spot == null ? '' : String(settlement.entry_spot),
+                    exit_spot: settlement.exit_spot == null ? '' : String(settlement.exit_spot),
+                    market: active.parameters.symbol,
+                    payout: String(settlement.payout),
+                    profit_loss: String(settlement.profit_loss),
+                    purchased_at: active.purchased_at,
+                    stake: String(active.stake),
+                    status,
+                    strategy_name: active.strategy_name,
+                    timestamp: new Date(settlement.settled_at * 1000).toISOString(),
+                },
+                ...this.history,
+            ].slice(0, 500);
+            this.latency.record_settlement_processing(elapsed(started_at, this.now()));
+            this.record('success', `Contract ${settlement.contract_id} settled ${status} with ${settlement.profit_loss.toFixed(2)} P/L.`);
+        };
         this.active_contract = null;
-        this.latency.record_settlement_processing(elapsed(started_at, this.now()));
-        this.record('success', `Contract ${settlement.contract_id} settled ${status} with ${settlement.profit_loss.toFixed(2)} P/L.`);
 
+        let recovery_started = false;
+        if (instant_enabled && settlement.status === 'lost' && (!this.account || !Number.isFinite(this.account.balance) || !Number.isFinite(active.balance_before_purchase))) {
+            this.stop_requested = true;
+            this.record('warning', 'Account balance is unavailable; instant recovery and further entries are stopped.');
+        }
+        if (instant_enabled && !active.is_recovery && settlement.status === 'lost' && settlement.profit_loss < 0 && active.recovery_plan && !this.stop_requested && this.connection_available && this.session.is_active && this.current_settings && this.account && Number.isFinite(this.account.balance) && Number.isFinite(active.balance_before_purchase) && active.recovery_plan.amount === this.stake.current_stake) {
+            const settings = this.current_settings;
+            const risk = checkPurchaseRisk({
+                available_balance: Math.min(this.account.balance, roundStake(active.balance_before_purchase - active.stake, settings.currency)),
+                max_consecutive_losses: settings.max_consecutive_losses,
+                max_trade_exposure: settings.max_trade_exposure,
+                maximum_stake: settings.max_stake,
+                session_stop_loss: settings.session_stop_loss,
+                session_take_profit: settings.session_take_profit,
+            }, {
+                active_exposure: 0,
+                consecutive_losses: this.performance.consecutive_losses,
+                session_profit_loss: this.performance.session_profit_loss,
+            }, active.recovery_plan.amount);
+            if (risk.allowed) {
+                const generation = this.session.current_generation;
+                this.record('info', `Instant recovery: ${active.recovery_plan.contract_type} barrier ${active.recovery_plan.barrier}, stake ${active.recovery_plan.amount} ${settings.currency}.`);
+                if (this.pending_purchase) this.deferred_recovery = { finish_reporting, generation, parameters: active.recovery_plan, settlement_started_at: started_at };
+                else {
+                    void this.purchase({ barrier: active.recovery_plan.barrier, contract_type: active.recovery_plan.contract_type }, generation, undefined, active.recovery_plan, true);
+                    this.record('info', `Instant recovery request dispatched in ${elapsed(started_at, this.now()).toFixed(3)} ms of local processing.`);
+                }
+                recovery_started = true;
+            } else {
+                this.record('warning', risk.reason || 'Risk validation rejected instant recovery.');
+            }
+        }
+        if (!this.deferred_recovery) finish_reporting();
+        active.subscription?.unsubscribe();
         if (this.stop_requested) {
             void this.cleanupStrategy().then(() => this.transition('STOPPED'));
-        } else {
+        } else if (!recovery_started) {
             this.transition('ANALYSING');
         }
+        if (instant_enabled && !this.deferred_recovery) this.flushNotifications();
     };
 
     private reachedSessionLimit(settings: EngineSettings) {
@@ -529,11 +614,23 @@ export class TradingEngine {
 
     private record(level: EngineEvent['level'], detail: string) {
         this.events = latestEvents(this.events, { at: Date.now(), detail, level });
-        this.listeners.forEach(listener => listener());
+        this.notifyListeners();
     }
 
     private transition(next: EngineState) {
         this.state_machine.transition(next);
+        this.notifyListeners();
+    }
+
+    private notifyListeners() {
+        if (this.defer_notifications) this.notification_pending = true;
+        else this.listeners.forEach(listener => listener());
+    }
+
+    private flushNotifications() {
+        this.defer_notifications = false;
+        if (!this.notification_pending) return;
+        this.notification_pending = false;
         this.listeners.forEach(listener => listener());
     }
 }

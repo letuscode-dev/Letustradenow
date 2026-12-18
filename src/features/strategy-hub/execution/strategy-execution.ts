@@ -12,6 +12,7 @@ type ApiRecord = Record<string, unknown>;
 
 const asRecord = (value: unknown): ApiRecord => (value && typeof value === 'object' ? value as ApiRecord : {});
 const optionalNumber = (value: unknown) => {
+    if (value == null || value === '') return undefined;
     const number = Number(value);
     return Number.isFinite(number) ? number : undefined;
 };
