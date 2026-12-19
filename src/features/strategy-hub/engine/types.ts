@@ -78,6 +78,9 @@ export type EngineStrategy = {
     defer_signal_notifications?: boolean;
     description: string;
     evaluate_signal: (context: StrategyContext) => StrategySignal | null;
+    get_tick_history_limit?: (settings: EngineSettings['strategy_settings']) => number;
+    get_reporting_name?: (settings: EngineSettings['strategy_settings']) => string;
+    live_setting_ids?: readonly string[];
     id: string;
     instant_recovery_setting?: string;
     create_recovery?: (settings: EngineSettings) => StrategyRecovery;

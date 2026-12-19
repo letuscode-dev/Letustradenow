@@ -30,6 +30,11 @@ describe('Strategy Hub configuration', () => {
         expect(loadStrategyHubPreferences().market).toBe('1HZ100V');
     });
 
+    it('persists the selected momentum mode and cluster settings across reloads', () => {
+        saveStrategyHubPreferences({ ...DEFAULT_STRATEGY_HUB_CONFIG, strategy_id: 'combined-digit-momentum', strategy_settings: { momentum_mode: 'cluster', cluster_window: '8', cluster_minimum: '6' } });
+        expect(loadStrategyHubPreferences().strategy_settings).toEqual({ momentum_mode: 'cluster', cluster_window: '8', cluster_minimum: '6' });
+    });
+
     it('validates the initial stake using account currency precision', () => {
         const fractional = { ...DEFAULT_STRATEGY_HUB_CONFIG, initial_stake: '0.501' };
         expect(validateStrategyHubConfig(fractional, 'USD').initial_stake).toBe(false);

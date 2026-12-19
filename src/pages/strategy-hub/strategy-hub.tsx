@@ -22,7 +22,7 @@ import {
 } from '@/features/strategy-hub/market-data/market-analysis';
 import { checkPurchaseRisk } from '@/features/strategy-hub/risk/risk-management';
 import { getStakeDecimalPlaces, roundStake } from '@/features/strategy-hub/stake/stake-precision';
-import { COMBINED_DIGIT_MOMENTUM_ID, getCombinedDigitMomentumAnalysis } from '@/features/strategy-hub/strategies/combined-digit-momentum';
+import { COMBINED_DIGIT_MOMENTUM_ID, getMomentumAnalysis, getMomentumMode, momentumModeLabel } from '@/features/strategy-hub/strategies/combined-digit-momentum';
 import { getIdenticalDigitProAnalysis, IDENTICAL_DIGIT_PRO_ID } from '@/features/strategy-hub/strategies/identical-digit-pro';
 import { STRATEGY_REGISTRY } from '@/features/strategy-hub/strategies/registry';
 import { toOpenStrategyHubTransaction, toStrategyHubTransaction } from '@/features/strategy-hub/transaction-bridge';
@@ -82,6 +82,7 @@ const StrategyHub = () => {
     const [config, setConfig] = useState<StrategyHubConfig>(loadStrategyHubPreferences);
     const [analysisWindow, setAnalysisWindow] = useState(100);
     const [barrier, setBarrier] = useState(4);
+    const [modeChangeTick, setModeChangeTick] = useState<string | null>(null);
     const lastLoggedStatus = useRef('');
     const publishedEventIds = useRef(new Set<string>());
     const publishedSettlementIds = useRef(new Set<string>());
@@ -186,9 +187,11 @@ const StrategyHub = () => {
         [config.strategy_settings, selectedStrategy?.id, ticks]
     );
     const momentumAnalysis = useMemo(
-        () => selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID ? getCombinedDigitMomentumAnalysis(ticks, config.strategy_settings) : null,
+        () => selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID ? getMomentumAnalysis(ticks, config.strategy_settings) : null,
         [config.strategy_settings, selectedStrategy?.id, ticks]
     );
+    const latestMomentumTick = ticks[ticks.length - 1];
+    const momentumSignal = modeChangeTick && latestMomentumTick && modeChangeTick === `${latestMomentumTick.epoch}:${latestMomentumTick.quote}` ? null : momentumAnalysis?.signal || null;
     const currentPrice = formatAnalysisPrice(distribution.lastPrice, selectedSymbolInfo?.pip);
     const accountBalance = client.is_logged_in ? Number(client.balance) : Number.NaN;
     const currentMarketName = selectedSymbolInfo?.displayName || selectedSymbol || 'Loading markets';
@@ -232,7 +235,7 @@ const StrategyHub = () => {
                   ? strategySettingsError
                   : !initialRisk.allowed
                     ? initialRisk.reason || 'Initial stake does not meet the configured risk limits.'
-                    : engineSnapshot.error || recoveryMessage || (recoveryConfigLocked ? 'Stop the strategy to edit its active settings.' : 'Start sends genuine contracts only after your explicit confirmation.');
+                    : engineSnapshot.error || recoveryMessage || (recoveryConfigLocked ? 'Momentum settings can be changed while running; stop the strategy to edit risk settings.' : 'Start sends genuine contracts only after your explicit confirmation.');
     const latestRiskWarning = engineSnapshot.events.find(event =>
         event.level === 'warning' && /(risk|limit|maximum|stop-loss|take-profit)/i.test(event.detail)
     );
@@ -286,6 +289,16 @@ const StrategyHub = () => {
 
     const updateConfig = <Key extends keyof StrategyHubConfig>(key: Key, value: StrategyHubConfig[Key]) => {
         setConfig(current => ({ ...current, [key]: value }));
+    };
+
+    const updateStrategyField = (id: string, value: boolean | string) => {
+        if (isPayoutStrategy && ['momentum_mode', 'cluster_window', 'cluster_minimum'].includes(id)) {
+            const last = ticks[ticks.length - 1];
+            setModeChangeTick(last ? `${last.epoch}:${last.quote}` : null);
+            const queued = strategyHubEngine.update_live_strategy_settings({ [id]: value });
+            if (id === 'momentum_mode' && !queued) journal.pushMessage(`Combined Digit Momentum | ${momentumModeLabel({ ...config.strategy_settings, [id]: value })} selected.`, MessageTypes.NOTIFY);
+        }
+        setConfig(current => ({ ...current, strategy_settings: { ...current.strategy_settings, [id]: value } }));
     };
 
     const selectMarket = (market: string) => {
@@ -558,19 +571,16 @@ const StrategyHub = () => {
                             </div>
                         ) : null}
 
-                        {selectedStrategy?.configuration_fields?.map(field => (
+                        {selectedStrategy?.configuration_fields?.filter(field => !isPayoutStrategy || !['cluster_window', 'cluster_minimum'].includes(field.id) || getMomentumMode(config.strategy_settings) === 'cluster').map(field => (
                             <label key={field.id}>
                                 <span>{field.label}</span>
                                 {field.type === 'select' ? (
                                     <select
-                                        disabled={recoveryConfigLocked}
+                                        disabled={recoveryConfigLocked && !(isPayoutStrategy && field.id === 'momentum_mode')}
                                         value={String(config.strategy_settings[field.id] ?? field.default_value ?? '')}
-                                        onChange={event => setConfig(current => ({
-                                            ...current,
-                                            strategy_settings: { ...current.strategy_settings, [field.id]: event.target.value },
-                                        }))}
+                                        onChange={event => updateStrategyField(field.id, event.target.value)}
                                     >
-                                        <option value=''>Select an option</option>
+                                        {field.id !== 'momentum_mode' ? <option value=''>Select an option</option> : null}
                                         {field.values?.map(value => <option key={value.value} value={value.value}>{value.label}</option>)}
                                     </select>
                                 ) : field.type === 'toggle' ? (
@@ -578,23 +588,17 @@ const StrategyHub = () => {
                                         checked={Boolean(config.strategy_settings[field.id] ?? field.default_value)}
                                         disabled={recoveryConfigLocked}
                                         type='checkbox'
-                                        onChange={event => setConfig(current => ({
-                                            ...current,
-                                            strategy_settings: { ...current.strategy_settings, [field.id]: event.target.checked },
-                                        }))}
+                                        onChange={event => updateStrategyField(field.id, event.target.checked)}
                                     />
                                 ) : (
                                     <input
-                                        disabled={recoveryConfigLocked}
+                                        disabled={recoveryConfigLocked && !(isPayoutStrategy && ['cluster_window', 'cluster_minimum'].includes(field.id))}
                                         max={field.max}
                                         min={field.min}
                                         step={field.step}
                                         type={field.type === 'number' ? 'number' : 'text'}
                                         value={String(config.strategy_settings[field.id] ?? field.default_value ?? '')}
-                                        onChange={event => setConfig(current => ({
-                                            ...current,
-                                            strategy_settings: { ...current.strategy_settings, [field.id]: event.target.value },
-                                        }))}
+                                        onChange={event => updateStrategyField(field.id, event.target.value)}
                                     />
                                 )}
                             </label>
@@ -708,18 +712,23 @@ const StrategyHub = () => {
 
                     {momentumAnalysis ? (
                         <section className='strategy-hub__strategy-analysis' aria-label='Combined Digit Momentum live analysis'>
-                            <div className='strategy-hub__section-label'><span>Combined Digit Momentum</span><small>{momentumAnalysis.status}</small></div>
+                            <div className='strategy-hub__section-label'><span>Combined Digit Momentum | {momentumModeLabel(config.strategy_settings)}</span><small>{momentumSignal ? momentumAnalysis.status : 'Waiting for a valid signal'}</small></div>
                             <div className='strategy-hub__strategy-analysis-grid'>
-                                <article><span>Last five digits</span><strong>{momentumAnalysis.digits.join(' · ') || '—'}</strong></article>
-                                <article><span>Direction</span><strong>{momentumAnalysis.direction}</strong></article>
-                                <article><span>Strength</span><strong>{momentumAnalysis.strength}</strong></article>
-                                <article><span>Over 2 confirmation</span><strong>{momentumAnalysis.counts.over2}/5</strong></article>
-                                <article><span>Over 3 confirmation</span><strong>{momentumAnalysis.counts.over3}/5</strong></article>
-                                <article><span>Under 7 confirmation</span><strong>{momentumAnalysis.counts.under7}/5</strong></article>
-                                <article><span>Under 6 confirmation</span><strong>{momentumAnalysis.counts.under6}/5</strong></article>
-                                <article><span>Current signal</span><strong>{signalLabel(momentumAnalysis.signal)}</strong></article>
-                                <article><span>Contract type</span><strong>{momentumAnalysis.signal?.contract_type || '—'}</strong></article>
-                                <article><span>Barrier</span><strong>{momentumAnalysis.signal?.barrier ?? '—'}</strong></article>
+                                <article><span>{momentumAnalysis.mode === 'cluster' ? 'Recent digits' : momentumAnalysis.mode === 'directional' ? 'Last three digits' : 'Last five digits'}</span><strong className='strategy-hub__momentum-digits'>{momentumAnalysis.digits.join(' · ') || '—'}</strong></article>
+                                <article><span>{momentumAnalysis.mode === 'cluster' ? 'Dominant cluster direction' : 'Direction'}</span><strong>{momentumAnalysis.direction}</strong></article>
+                                {momentumAnalysis.mode !== 'cluster' ? <article><span>{momentumAnalysis.mode === 'directional' ? 'Momentum classification' : 'Strength'}</span><strong>{momentumAnalysis.strength}</strong></article> : null}
+                                {momentumAnalysis.mode === 'directional' ? <>
+                                    <article><span>First movement</span><strong>{momentumAnalysis.digits.length === 3 ? momentumAnalysis.digits[1] - momentumAnalysis.digits[0] : '—'}</strong></article>
+                                    <article><span>Second movement</span><strong>{momentumAnalysis.digits.length === 3 ? momentumAnalysis.digits[2] - momentumAnalysis.digits[1] : '—'}</strong></article>
+                                </> : (['over2', 'over3', 'under7', 'under6'] as const).map(key => {
+                                    const count = momentumAnalysis.counts[key];
+                                    const label = { over2: 'Over 2', over3: 'Over 3', under7: 'Under 7', under6: 'Under 6' }[key];
+                                    const window = momentumAnalysis.mode === 'cluster' ? momentumAnalysis.window : 5;
+                                    return <article key={key}><span>{label} confirmation</span><strong>{count}/{window}{momentumAnalysis.mode === 'cluster' ? ` (${formatPercent(momentumAnalysis.digits.length ? count / momentumAnalysis.digits.length * 100 : 0)})` : ''}</strong></article>;
+                                })}
+                                <article><span>Current signal</span><strong>{signalLabel(momentumSignal)}</strong></article>
+                                <article><span>Contract type</span><strong>{momentumSignal?.contract_type || '—'}</strong></article>
+                                <article><span>Barrier</span><strong>{momentumSignal?.barrier ?? '—'}</strong></article>
                             </div>
                         </section>
                     ) : null}

@@ -33,6 +33,7 @@ type ActiveContract = {
     contract_type: string;
     id: string;
     is_recovery: boolean;
+    journal_prefix: boolean;
     parameters: ContractParameters;
     recovery_plan?: ContractParameters;
     purchased_at: number;
@@ -51,7 +52,7 @@ type ExecutedSignal = {
 export type TradingEngineSnapshot = {
     recovery: StrategyRecoverySnapshot | null;
     recovery_account_id: string | null;
-    active_contract: { account_id: string; amount: number; barrier?: number; contract_id: string; contract_type: string; currency: string; duration: number; purchased_at: number; symbol: string } | null;
+    active_contract: { account_id: string; amount: number; barrier?: number; contract_id: string; contract_type: string; currency: string; duration: number; purchased_at: number; symbol: string; strategy_name?: string } | null;
     active_contract_id: string | null;
     error: string | null;
     events: readonly EngineEvent[];
@@ -89,6 +90,7 @@ export class TradingEngine {
     private account: TradingAccount | null = null;
     private current_settings: EngineSettings | null = null;
     private current_strategy: EngineStrategy | null = null;
+    private pending_strategy_settings: EngineSettings['strategy_settings'] | null = null;
     private recovery: StrategyRecovery | null = null;
     private recovery_account_id: string | null = null;
     private recovery_balance_cap = 0;
@@ -136,6 +138,7 @@ export class TradingEngine {
                 duration: this.active_contract.parameters.duration,
                 purchased_at: this.active_contract.purchased_at,
                 symbol: this.active_contract.parameters.symbol,
+                strategy_name: this.active_contract.strategy_name,
             } : null,
             active_contract_id: this.active_contract?.id || null,
             error: this.error?.message || null,
@@ -212,6 +215,7 @@ export class TradingEngine {
         this.transition('CONNECTING');
         this.account = account;
         this.current_settings = settings;
+        this.pending_strategy_settings = null;
         this.current_strategy = strategy;
         this.recovery = next_recovery;
         this.recovery_account_id = this.recovery ? account.loginid : null;
@@ -249,12 +253,18 @@ export class TradingEngine {
         if (this.state_machine.state !== 'ANALYSING' || !this.current_strategy || !this.current_settings || !this.account) return;
         if (this.ticks.size < this.current_strategy.required_tick_history || this.pending_purchase || this.active_contract) return;
 
+        if (this.pending_strategy_settings) {
+            if (this.current_strategy.validate_settings?.(this.pending_strategy_settings)) return;
+            this.current_settings = { ...this.current_settings, strategy_settings: this.pending_strategy_settings };
+            this.pending_strategy_settings = null;
+        }
+
         let signal: StrategySignal | null = null;
         try {
             signal = this.current_strategy.evaluate_signal({
                 account: this.account,
                 settings: this.current_settings,
-                ticks: this.ticks.to_array(this.current_strategy.tick_history_limit),
+                ticks: this.ticks.to_array(this.current_strategy.get_tick_history_limit?.(this.current_settings.strategy_settings) ?? this.current_strategy.tick_history_limit),
             });
         } catch (error) {
             this.fail(error, false);
@@ -290,7 +300,8 @@ export class TradingEngine {
                 this.transition('ANALYSING');
                 return;
             }
-            this.record('info', `Signal accepted: ${signal.contract_type} barrier ${signal.barrier ?? 'none'} after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
+            const name = this.current_strategy.get_reporting_name?.(this.current_settings.strategy_settings);
+            this.record('info', `${name ? `${name} | ` : ''}Signal accepted: ${signal.contract_type} barrier ${signal.barrier ?? 'none'} after ${elapsed(risk_started_at, this.now()).toFixed(2)} ms of risk validation.`);
             void this.purchase(signal, this.session.current_generation, tick);
         } finally {
             if (!already_deferring && this.defer_notifications && !this.deferred_recovery) this.flushNotifications();
@@ -394,6 +405,20 @@ export class TradingEngine {
         return true;
     };
 
+    /** Queue permitted live changes; the next eligible tick applies them without restarting recovery or the session. */
+    update_live_strategy_settings = (changes: EngineSettings['strategy_settings']) => {
+        if (!this.session.is_active || !this.current_strategy || !this.current_settings || !this.current_strategy.live_setting_ids) return false;
+        if (Object.keys(changes).some(key => !this.current_strategy!.live_setting_ids!.includes(key))) return false;
+        const next = { ...(this.pending_strategy_settings || this.current_settings.strategy_settings), ...changes };
+        const previous = this.pending_strategy_settings || this.current_settings.strategy_settings;
+        if (Object.keys(changes).every(key => previous[key] === next[key])) return true;
+        this.pending_strategy_settings = next;
+        this.last_signal = null;
+        const name = this.current_strategy.get_reporting_name?.(next) || this.current_strategy.name;
+        this.record('info', `${name} settings changed; new entries will use the updated settings on a fresh tick.`);
+        return true;
+    };
+
     private async purchase(signal: StrategySignal, generation: number, signal_tick?: EngineTick, prepared?: ContractParameters, is_recovery = false) {
         if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase || this.unresolved_purchase) return;
 
@@ -477,6 +502,8 @@ export class TradingEngine {
         const recovery = this.recovery;
         const settings = this.current_settings;
         if (!gateway || !recovery || !settings || !this.account) throw new Error('Recovery execution is unavailable.');
+        const reporting_name = this.current_strategy?.get_reporting_name?.(settings.strategy_settings);
+        const reporting_prefix = reporting_name ? `${reporting_name} | ` : '';
         if (settings.max_martingale_steps != null && recovery.snapshot.step >= settings.max_martingale_steps) {
             await this.stop('Maximum recovery steps reached.');
             return null;
@@ -526,7 +553,7 @@ export class TradingEngine {
                 on_purchase_sent();
                 const purchase_started_at = this.now();
                 const pending = gateway.purchase(final_quote.id, final_quote.ask_price);
-                this.record('info', `Payout recovery ${parameters.contract_type} barrier ${parameters.barrier}: ${(recovery.snapshot.quoted_rate! * 100).toFixed(2)}% net, stake ${amount} ${settings.currency}, step ${recovery.snapshot.step + 1}; outstanding ${recovery.snapshot.outstanding_loss} ${settings.currency}.`);
+                this.record('info', `${reporting_prefix}Payout recovery ${parameters.contract_type} barrier ${parameters.barrier}: ${(recovery.snapshot.quoted_rate! * 100).toFixed(2)}% net, stake ${amount} ${settings.currency}, step ${recovery.snapshot.step + 1}; outstanding ${recovery.snapshot.outstanding_loss} ${settings.currency}.`);
                 this.record('info', `Recovery final-quote calculation took ${elapsed(final_quote_received_at, purchase_started_at).toFixed(3)} ms locally; quote-to-purchase request took ${elapsed(quote_started_at, purchase_started_at).toFixed(3)} ms including proposal latency.`);
                 const purchased = await pending;
                 this.latency.record_purchase_network(elapsed(purchase_started_at, this.now()));
@@ -563,11 +590,12 @@ export class TradingEngine {
             contract_type: parameters.contract_type,
             id: purchased.contract_id,
             is_recovery,
+            journal_prefix: Boolean(this.current_strategy?.get_reporting_name),
             parameters,
             recovery_plan,
             purchased_at: purchased.purchase_time,
             stake: parameters.amount,
-            strategy_name: this.current_strategy?.name || 'Unknown strategy',
+            strategy_name: (this.current_strategy && this.current_settings && this.current_strategy.get_reporting_name?.(this.current_settings.strategy_settings)) || this.current_strategy?.name || 'Unknown strategy',
         };
         if (this.recovery) {
             const actual = Number.isFinite(purchased.buy_price) && purchased.buy_price > 0 ? purchased.buy_price : parameters.amount;
@@ -580,9 +608,10 @@ export class TradingEngine {
             contract_type: parameters.contract_type,
             strategy_id: this.current_strategy?.id || '',
         };
+        const strategy_name = this.active_contract.strategy_name;
         this.subscribe_to_contract(purchased.contract_id);
         if (this.stop_requested) this.transition('STOPPING');
-        this.record('success', `Contract ${purchased.contract_id} purchased.`);
+        this.record('success', `${this.current_strategy?.get_reporting_name ? `${strategy_name} | ` : ''}Contract ${purchased.contract_id} purchased.`);
     }
 
     private subscribe_to_contract(contract_id: string) {
@@ -643,7 +672,7 @@ export class TradingEngine {
             }
             if (this.recovery?.enabled) {
                 const after = this.recovery.snapshot.outstanding_loss;
-                this.record('info', `Recovery: ${status}, net ${settlement.profit_loss} ${settings.currency}; outstanding loss ${after} ${settings.currency}, step ${this.recovery.snapshot.step}.`);
+                this.record('info', `${active.journal_prefix ? `${active.strategy_name} | ` : ''}Recovery: ${status}, net ${settlement.profit_loss} ${settings.currency}; outstanding loss ${after} ${settings.currency}, step ${this.recovery.snapshot.step}.`);
                 if (before > after) this.record('info', `Recovered ${Math.min(before, Math.max(0, settlement.profit_loss))} ${settings.currency}; remaining loss ${after} ${settings.currency}.`);
                 if (before > 0 && after === 0) this.record('success', 'Outstanding recovery loss fully recovered.');
             }
@@ -683,7 +712,7 @@ export class TradingEngine {
                 ...this.history,
             ].slice(0, 500);
             this.latency.record_settlement_processing(elapsed(started_at, this.now()));
-            this.record('success', `Contract ${settlement.contract_id} settled ${status} with ${settlement.profit_loss.toFixed(2)} P/L.`);
+            this.record('success', `${active.journal_prefix ? `${active.strategy_name} | ` : ''}Contract ${settlement.contract_id} settled ${status} with ${settlement.profit_loss.toFixed(2)} P/L.`);
         };
         this.active_contract = null;
 
@@ -708,7 +737,7 @@ export class TradingEngine {
             }, active.recovery_plan.amount);
             if (risk.allowed) {
                 const generation = this.session.current_generation;
-                this.record('info', `Instant recovery: ${active.recovery_plan.contract_type} barrier ${active.recovery_plan.barrier}, stake ${active.recovery_plan.amount} ${settings.currency}.`);
+                this.record('info', `${active.journal_prefix ? `${active.strategy_name} | ` : ''}Instant recovery: ${active.recovery_plan.contract_type} barrier ${active.recovery_plan.barrier}, stake ${active.recovery_plan.amount} ${settings.currency}.`);
                 if (this.pending_purchase) this.deferred_recovery = { finish_reporting, generation, parameters: active.recovery_plan, settlement_started_at: started_at };
                 else {
                     void this.purchase({ barrier: active.recovery_plan.barrier, contract_type: active.recovery_plan.contract_type }, generation, undefined, active.recovery_plan, true);
@@ -741,6 +770,7 @@ export class TradingEngine {
         const strategy = this.current_strategy;
         this.current_strategy = null;
         this.current_settings = null;
+        this.pending_strategy_settings = null;
         this.session.stop();
         await strategy?.cleanup?.();
     }

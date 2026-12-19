@@ -30,6 +30,81 @@ const setup = async (overrides: Partial<EngineSettings> = {}, accountOverride: P
 };
 
 describe('Combined Digit Momentum payout recovery', () => {
+    it('blocks new entries while queued cluster settings are invalid and resumes on a fresh tick after correction', async () => {
+        const { engine, feed, purchaseDirect } = await setup();
+        engine.update_live_strategy_settings({ momentum_mode: 'cluster', cluster_window: '5', cluster_minimum: '6' });
+        feed([8, 8, 8, 8, 8]);
+        await flush();
+        expect(purchaseDirect).not.toHaveBeenCalled();
+        engine.update_live_strategy_settings({ cluster_minimum: '4' });
+        expect(purchaseDirect).not.toHaveBeenCalled();
+        feed([8], 5);
+        await flush();
+        expect(purchaseDirect).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['combined', [1, 2, 3, 4, 6], 2], ['cluster', [8, 6, 9, 4, 7], 3], ['directional', [1, 3, 5], 2],
+    ])('preserves immediate payout recovery in %s mode', async (mode, digits, barrier) => {
+        const { engine, feed, emit, purchase, requestProposal } = await setup({ strategy_settings: { momentum_mode: mode as string } });
+        feed(digits as number[]);
+        await flush();
+        emit({ contract_id: '41', is_sold: 1, profit: -0.5, status: 'lost' });
+        await flush();
+        expect(requestProposal).toHaveBeenCalledTimes(2);
+        expect(requestProposal).toHaveBeenLastCalledWith(expect.objectContaining({ barrier, contract_type: 'DIGITOVER', amount: 1.29 }));
+        expect(purchase).toHaveBeenCalledTimes(1);
+        expect(engine.snapshot.recovery?.outstanding_loss).toBe(0.5);
+    });
+
+    it.each([
+        ['combined', [1, 2, 3, 4, 6]], ['cluster', [8, 6, 9, 4, 7]], ['directional', [1, 3, 5]],
+    ])('waits for a fresh %s signal when instant recovery is disabled', async (mode, digits) => {
+        const { feed, emit, requestProposal } = await setup({ strategy_settings: { momentum_mode: mode as string, instant_recovery_mode: false } });
+        feed(digits as number[]);
+        await flush();
+        emit({ contract_id: '41', is_sold: 1, profit: -0.5, status: 'lost' });
+        expect(requestProposal).not.toHaveBeenCalled();
+        feed(mode === 'cluster' ? [8] : mode === 'directional' ? [7] : [8, 3, 5, 9], 10);
+        await flush();
+        expect(requestProposal).toHaveBeenCalled();
+    });
+
+    it('queues a mode change through an active contract and its instant recovery without resetting loss', async () => {
+        const { engine, feed, emit, purchase, requestProposal } = await setup();
+        feed([1, 2, 3, 4, 6]);
+        await flush();
+        expect(engine.snapshot.active_contract?.strategy_name).toContain('Combined Momentum');
+        expect(engine.update_live_strategy_settings({ momentum_mode: 'directional' })).toBe(true);
+        expect(engine.snapshot.last_signal).toBeNull();
+        expect(engine.snapshot.history).toHaveLength(0);
+        emit({ contract_id: '41', is_sold: 1, profit: -0.5, status: 'lost' });
+        await flush();
+        expect(requestProposal).toHaveBeenLastCalledWith(expect.objectContaining({ barrier: 2, contract_type: 'DIGITOVER' }));
+        expect(engine.snapshot.active_contract?.strategy_name).toContain('Combined Momentum');
+        emit({ contract_id: '42', is_sold: 1, profit: -1.29, status: 'lost' });
+        expect(engine.snapshot.recovery?.outstanding_loss).toBe(1.79);
+        expect(purchase).toHaveBeenCalledTimes(1);
+        feed([1, 3, 5], 10);
+        await flush();
+        expect(purchase).toHaveBeenCalledTimes(2);
+        expect(engine.snapshot.active_contract?.strategy_name).toContain('Directional Only');
+        expect(engine.snapshot.history).toHaveLength(2);
+        expect(engine.snapshot.performance.total_trades).toBe(2);
+    });
+
+    it('keeps the original mode on a purchase already in flight', async () => {
+        const { engine, feed, purchaseDirect } = await setup();
+        let resolvePurchase!: (value: { buy_price: number; contract_id: string; payout: number; purchase_time: number }) => void;
+        purchaseDirect.mockImplementationOnce(() => new Promise(resolve => { resolvePurchase = resolve; }));
+        feed([1, 2, 3, 4, 6]);
+        expect(engine.update_live_strategy_settings({ momentum_mode: 'cluster' })).toBe(true);
+        resolvePurchase({ buy_price: 0.5, contract_id: '41', payout: 0.695, purchase_time: 1 });
+        await flush();
+        expect(engine.snapshot.active_contract?.strategy_name).toContain('Combined Momentum');
+        expect(purchaseDirect).toHaveBeenCalledTimes(1);
+    });
+
     it('quotes twice and immediately buys the calculated stake after loss, independently of the global multiplier', async () => {
         const { engine, feed, emit, purchase, requestProposal } = await setup();
         feed([1, 2, 3, 4, 6]);
