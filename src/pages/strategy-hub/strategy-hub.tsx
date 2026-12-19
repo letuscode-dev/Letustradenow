@@ -167,6 +167,7 @@ const StrategyHub = () => {
         [config.strategy_id]
     );
     const isPayoutStrategy = selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID;
+    const momentumModeField = isPayoutStrategy ? selectedStrategy?.configuration_fields?.find(field => field.id === 'momentum_mode') : undefined;
     const recoveryConfigLocked = engineSnapshot.strategy_id === COMBINED_DIGIT_MOMENTUM_ID && !['IDLE', 'STOPPED'].includes(engineSnapshot.state);
     const recoveryInfo = engineSnapshot.recovery_account_id === client.loginid && (engineSnapshot.strategy_id === COMBINED_DIGIT_MOMENTUM_ID || (!engineSnapshot.strategy_id && isPayoutStrategy)) ? engineSnapshot.recovery : null;
     const engineSettings = useMemo(() => toEngineSettings(config, client.currency || 'USD'), [client.currency, config]);
@@ -386,6 +387,18 @@ const StrategyHub = () => {
                                 ))}
                             </select>
                         </label>
+                        {!isPayoutStrategy ? <p className='strategy-hub__field-hint'>Choose Combined Digit Momentum above to access its momentum modes.</p> : null}
+                        {momentumModeField ? (
+                            <label>
+                                <span>{momentumModeField.label}</span>
+                                <select
+                                    value={String(config.strategy_settings[momentumModeField.id] ?? momentumModeField.default_value ?? '')}
+                                    onChange={event => updateStrategyField(momentumModeField.id, event.target.value)}
+                                >
+                                    {momentumModeField.values?.map(value => <option key={value.value} value={value.value}>{value.label}</option>)}
+                                </select>
+                            </label>
+                        ) : null}
 
                         <label>
                             <span>Market</span>
@@ -571,16 +584,16 @@ const StrategyHub = () => {
                             </div>
                         ) : null}
 
-                        {selectedStrategy?.configuration_fields?.filter(field => !isPayoutStrategy || !['cluster_window', 'cluster_minimum'].includes(field.id) || getMomentumMode(config.strategy_settings) === 'cluster').map(field => (
+                        {selectedStrategy?.configuration_fields?.filter(field => !isPayoutStrategy || (field.id !== 'momentum_mode' && (!['cluster_window', 'cluster_minimum'].includes(field.id) || getMomentumMode(config.strategy_settings) === 'cluster'))).map(field => (
                             <label key={field.id}>
                                 <span>{field.label}</span>
                                 {field.type === 'select' ? (
                                     <select
-                                        disabled={recoveryConfigLocked && !(isPayoutStrategy && field.id === 'momentum_mode')}
+                                        disabled={recoveryConfigLocked}
                                         value={String(config.strategy_settings[field.id] ?? field.default_value ?? '')}
                                         onChange={event => updateStrategyField(field.id, event.target.value)}
                                     >
-                                        {field.id !== 'momentum_mode' ? <option value=''>Select an option</option> : null}
+                                        <option value=''>Select an option</option>
                                         {field.values?.map(value => <option key={value.value} value={value.value}>{value.label}</option>)}
                                     </select>
                                 ) : field.type === 'toggle' ? (

@@ -224,6 +224,13 @@
         min-width: 0;
     }
 
+    &__field-hint {
+        color: var(--text-less-prominent);
+        font-size: 1.1rem;
+        line-height: 1.4;
+        margin: -0.5rem 0 0;
+    }
+
     &__input-with-suffix {
         position: relative;
 
