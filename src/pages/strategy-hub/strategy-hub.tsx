@@ -6,6 +6,7 @@ import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observab
 import { toEngineSettings } from '@/features/strategy-hub/config/engine-settings';
 import {
     DEFAULT_STRATEGY_HUB_CONFIG,
+    isPayoutRecoveryStrategy,
     isStrategyHubConfigValid,
     loadStrategyHubPreferences,
     saveStrategyHubPreferences,
@@ -24,6 +25,7 @@ import { checkPurchaseRisk } from '@/features/strategy-hub/risk/risk-management'
 import { getStakeDecimalPlaces, roundStake } from '@/features/strategy-hub/stake/stake-precision';
 import { COMBINED_DIGIT_MOMENTUM_ID, getMomentumAnalysis, getMomentumMode, momentumModeLabel } from '@/features/strategy-hub/strategies/combined-digit-momentum';
 import { getIdenticalDigitProAnalysis, IDENTICAL_DIGIT_PRO_ID } from '@/features/strategy-hub/strategies/identical-digit-pro';
+import { getOverUnderAnalysis, OVER_UNDER_BOT_ID } from '@/features/strategy-hub/strategies/over-under-bot';
 import { STRATEGY_REGISTRY } from '@/features/strategy-hub/strategies/registry';
 import { toOpenStrategyHubTransaction, toStrategyHubTransaction } from '@/features/strategy-hub/transaction-bridge';
 import { useApiBase } from '@/hooks/useApiBase';
@@ -166,10 +168,13 @@ const StrategyHub = () => {
         () => STRATEGY_REGISTRY.find(strategy => strategy.id === config.strategy_id),
         [config.strategy_id]
     );
-    const isPayoutStrategy = selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID;
-    const momentumModeField = isPayoutStrategy ? selectedStrategy?.configuration_fields?.find(field => field.id === 'momentum_mode') : undefined;
-    const recoveryConfigLocked = engineSnapshot.strategy_id === COMBINED_DIGIT_MOMENTUM_ID && !['IDLE', 'STOPPED'].includes(engineSnapshot.state);
-    const recoveryInfo = engineSnapshot.recovery_account_id === client.loginid && (engineSnapshot.strategy_id === COMBINED_DIGIT_MOMENTUM_ID || (!engineSnapshot.strategy_id && isPayoutStrategy)) ? engineSnapshot.recovery : null;
+    const isCombinedStrategy = selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID;
+    const isOverUnderStrategy = selectedStrategy?.id === OVER_UNDER_BOT_ID;
+    const isPayoutStrategy = isPayoutRecoveryStrategy(selectedStrategy?.id || '');
+    const momentumModeField = isCombinedStrategy ? selectedStrategy?.configuration_fields?.find(field => field.id === 'momentum_mode') : undefined;
+    const overUnderContractField = isOverUnderStrategy ? selectedStrategy?.configuration_fields?.find(field => field.id === 'contract_selection') : undefined;
+    const recoveryConfigLocked = isPayoutRecoveryStrategy(engineSnapshot.strategy_id || '') && !['IDLE', 'STOPPED'].includes(engineSnapshot.state);
+    const recoveryInfo = engineSnapshot.recovery_account_id === client.loginid && engineSnapshot.recovery_strategy_id === selectedStrategy?.id ? engineSnapshot.recovery : null;
     const engineSettings = useMemo(() => toEngineSettings(config, client.currency || 'USD'), [client.currency, config]);
     const stakeDecimals = getStakeDecimalPlaces(client.currency || 'USD');
     const validation = validateStrategyHubConfig(config, client.currency || 'USD');
@@ -191,6 +196,18 @@ const StrategyHub = () => {
         () => selectedStrategy?.id === COMBINED_DIGIT_MOMENTUM_ID ? getMomentumAnalysis(ticks, config.strategy_settings) : null,
         [config.strategy_settings, selectedStrategy?.id, ticks]
     );
+    const overUnderAnalysis = useMemo(
+        () => isOverUnderStrategy ? getOverUnderAnalysis(ticks, config.strategy_settings) : null,
+        [config.strategy_settings, isOverUnderStrategy, ticks]
+    );
+    const overUnderStatus = (() => {
+        if (engineSnapshot.strategy_id !== OVER_UNDER_BOT_ID) return overUnderAnalysis?.status;
+        if (engineSnapshot.instant_recovery_pending || engineSnapshot.active_contract?.is_recovery) return 'Instant recovery active.';
+        if (engineSnapshot.active_contract_id) return 'Contract active.';
+        if (engineSnapshot.state === 'PURCHASING') return 'Submitting contract.';
+        if (engineSnapshot.history[0]?.strategy_name === 'Over/Under Bot' && engineSnapshot.events.slice(0, 2).some(event => event.detail === 'Outstanding recovery loss fully recovered.')) return 'Recovery completed.';
+        return overUnderAnalysis?.status;
+    })();
     const latestMomentumTick = ticks[ticks.length - 1];
     const momentumSignal = modeChangeTick && latestMomentumTick && modeChangeTick === `${latestMomentumTick.epoch}:${latestMomentumTick.quote}` ? null : momentumAnalysis?.signal || null;
     const currentPrice = formatAnalysisPrice(distribution.lastPrice, selectedSymbolInfo?.pip);
@@ -236,7 +253,7 @@ const StrategyHub = () => {
                   ? strategySettingsError
                   : !initialRisk.allowed
                     ? initialRisk.reason || 'Initial stake does not meet the configured risk limits.'
-                    : engineSnapshot.error || recoveryMessage || (recoveryConfigLocked ? 'Momentum settings can be changed while running; stop the strategy to edit risk settings.' : 'Start sends genuine contracts only after your explicit confirmation.');
+                    : engineSnapshot.error || recoveryMessage || (recoveryConfigLocked ? isCombinedStrategy ? 'Momentum settings can be changed while running; stop the strategy to edit risk settings.' : 'Stop the strategy to edit its settings.' : 'Start sends genuine contracts only after your explicit confirmation.');
     const latestRiskWarning = engineSnapshot.events.find(event =>
         event.level === 'warning' && /(risk|limit|maximum|stop-loss|take-profit)/i.test(event.detail)
     );
@@ -293,7 +310,7 @@ const StrategyHub = () => {
     };
 
     const updateStrategyField = (id: string, value: boolean | string) => {
-        if (isPayoutStrategy && ['momentum_mode', 'cluster_window', 'cluster_minimum'].includes(id)) {
+        if (isCombinedStrategy && ['momentum_mode', 'cluster_window', 'cluster_minimum'].includes(id)) {
             const last = ticks[ticks.length - 1];
             setModeChangeTick(last ? `${last.epoch}:${last.quote}` : null);
             const queued = strategyHubEngine.update_live_strategy_settings({ [id]: value });
@@ -387,7 +404,7 @@ const StrategyHub = () => {
                                 ))}
                             </select>
                         </label>
-                        {!isPayoutStrategy ? <p className='strategy-hub__field-hint'>Choose Combined Digit Momentum above to access its momentum modes.</p> : null}
+                        {!selectedStrategy ? <p className='strategy-hub__field-hint'>Choose Combined Digit Momentum above for momentum modes, or Over/Under Bot for crossover entries.</p> : null}
                         {momentumModeField ? (
                             <label>
                                 <span>{momentumModeField.label}</span>
@@ -396,6 +413,18 @@ const StrategyHub = () => {
                                     onChange={event => updateStrategyField(momentumModeField.id, event.target.value)}
                                 >
                                     {momentumModeField.values?.map(value => <option key={value.value} value={value.value}>{value.label}</option>)}
+                                </select>
+                            </label>
+                        ) : null}
+                        {overUnderContractField ? (
+                            <label>
+                                <span>{overUnderContractField.label}</span>
+                                <select
+                                    disabled={recoveryConfigLocked}
+                                    value={String(config.strategy_settings[overUnderContractField.id] ?? overUnderContractField.default_value ?? '')}
+                                    onChange={event => updateStrategyField(overUnderContractField.id, event.target.value)}
+                                >
+                                    {overUnderContractField.values?.map(value => <option key={value.value} value={value.value}>{value.label}</option>)}
                                 </select>
                             </label>
                         ) : null}
@@ -584,7 +613,7 @@ const StrategyHub = () => {
                             </div>
                         ) : null}
 
-                        {selectedStrategy?.configuration_fields?.filter(field => !isPayoutStrategy || (field.id !== 'momentum_mode' && (!['cluster_window', 'cluster_minimum'].includes(field.id) || getMomentumMode(config.strategy_settings) === 'cluster'))).map(field => (
+                        {selectedStrategy?.configuration_fields?.filter(field => !(isOverUnderStrategy && field.id === 'contract_selection') && (!isCombinedStrategy || (field.id !== 'momentum_mode' && (!['cluster_window', 'cluster_minimum'].includes(field.id) || getMomentumMode(config.strategy_settings) === 'cluster')))).map(field => (
                             <label key={field.id}>
                                 <span>{field.label}</span>
                                 {field.type === 'select' ? (
@@ -598,14 +627,14 @@ const StrategyHub = () => {
                                     </select>
                                 ) : field.type === 'toggle' ? (
                                     <input
-                                        checked={Boolean(config.strategy_settings[field.id] ?? field.default_value)}
-                                        disabled={recoveryConfigLocked}
+                                        checked={!(isOverUnderStrategy && field.id === 'instant_recovery_mode' && config.strategy_settings.payout_recovery === false) && Boolean(config.strategy_settings[field.id] ?? field.default_value)}
+                                        disabled={recoveryConfigLocked || (isOverUnderStrategy && field.id === 'instant_recovery_mode' && config.strategy_settings.payout_recovery === false)}
                                         type='checkbox'
                                         onChange={event => updateStrategyField(field.id, event.target.checked)}
                                     />
                                 ) : (
                                     <input
-                                        disabled={recoveryConfigLocked && !(isPayoutStrategy && ['cluster_window', 'cluster_minimum'].includes(field.id))}
+                                        disabled={recoveryConfigLocked && !(isCombinedStrategy && ['cluster_window', 'cluster_minimum'].includes(field.id))}
                                         max={field.max}
                                         min={field.min}
                                         step={field.step}
@@ -742,6 +771,22 @@ const StrategyHub = () => {
                                 <article><span>Current signal</span><strong>{signalLabel(momentumSignal)}</strong></article>
                                 <article><span>Contract type</span><strong>{momentumSignal?.contract_type || '—'}</strong></article>
                                 <article><span>Barrier</span><strong>{momentumSignal?.barrier ?? '—'}</strong></article>
+                            </div>
+                        </section>
+                    ) : null}
+                    {overUnderAnalysis ? (
+                        <section className='strategy-hub__strategy-analysis' aria-label='Over/Under Bot live entry analysis'>
+                            <div className='strategy-hub__section-label'><span>Over/Under Bot</span><small>{overUnderStatus}</small></div>
+                            <div className='strategy-hub__strategy-analysis-grid'>
+                                <article><span>Previous digit</span><strong>{overUnderAnalysis.previous_digit ?? '—'}</strong></article>
+                                <article><span>Current digit</span><strong>{overUnderAnalysis.current_digit ?? '—'}</strong></article>
+                                <article><span>Selected contract</span><strong>{overUnderAnalysis.contract_type || '—'}</strong></article>
+                                <article><span>Selected barrier</span><strong>{overUnderAnalysis.barrier ?? '—'}</strong></article>
+                                <article><span>Entry conditions</span><strong>{overUnderAnalysis.entry_conditions}</strong></article>
+                                <article><span>Current signal</span><strong>{signalLabel(engineSnapshot.active_contract_id || engineSnapshot.state === 'PURCHASING' ? null : overUnderAnalysis.signal)}</strong></article>
+                                <article><span>Outstanding recovery</span><strong>{recoveryInfo ? `${recoveryInfo.outstanding_loss} ${client.currency || ''}` : '0'}</strong></article>
+                                <article><span>Calculated recovery stake</span><strong>{recoveryInfo?.calculated_stake ?? '—'}</strong></article>
+                                <article><span>Recovery step</span><strong>{recoveryInfo?.step ?? 0}</strong></article>
                             </div>
                         </section>
                     ) : null}

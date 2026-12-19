@@ -57,10 +57,18 @@ describe('Strategy Hub configuration', () => {
         });
     });
 
-    it('ignores global Martingale and compounding for Combined Digit Momentum only', () => {
+    it('ignores global Martingale and compounding for Combined Digit Momentum without changing Identical Digit Pro', () => {
         const config = { ...DEFAULT_STRATEGY_HUB_CONFIG, strategy_id: 'combined-digit-momentum', martingale: true, martingale_multiplier: '0', compound_profit: true };
         expect(isStrategyHubConfigValid(config)).toBe(true);
         expect(toEngineSettings(config, 'USD')).toMatchObject({ martingale: false, martingale_multiplier: 1, compound_profit: false });
         expect(toEngineSettings({ ...config, strategy_id: 'identical-digit-pro' }, 'USD')).toMatchObject({ martingale: true, martingale_multiplier: 0, compound_profit: true });
+    });
+
+    it('persists the Over/Under contract and ignores the global multiplier for that strategy', () => {
+        const config = { ...DEFAULT_STRATEGY_HUB_CONFIG, strategy_id: 'over-under-bot', strategy_settings: { contract_selection: 'under6', payout_recovery: true }, martingale: true, martingale_multiplier: '0', compound_profit: true };
+        saveStrategyHubPreferences(config);
+        expect(loadStrategyHubPreferences().strategy_settings).toEqual(config.strategy_settings);
+        expect(isStrategyHubConfigValid(config)).toBe(true);
+        expect(toEngineSettings(config, 'USD')).toMatchObject({ martingale: false, martingale_multiplier: 1, compound_profit: false });
     });
 });

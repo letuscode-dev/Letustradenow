@@ -1,7 +1,8 @@
-import { act, render, renderHook, screen, within } from '@testing-library/react';
 import chart_api from '@/external/bot-skeleton/services/api/chart-api';
+import { evaluateDigitCrossover } from '@/features/strategy-hub/strategies/digit-crossover';
 import DigitPanel from '@/pages/bot-builder/digit-panel/digit-panel';
-import { subscribeToTicks, useAnalysisMarketData } from '../use-analysis-market-data';
+import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { parseTick, subscribeToTicks, useAnalysisMarketData } from '../use-analysis-market-data';
 
 jest.mock('@/external/bot-skeleton', () => ({
     api_base: { active_symbols: [{ symbol: '1HZ50V', display_name: 'Volatility 50 (1s) Index',
@@ -32,6 +33,14 @@ const makeApi = () => {
     (chart_api as any).api = api;
     return { api, listeners, emit: (data: any) => [...listeners].forEach(listener => listener({ data })) };
 };
+
+it('uses market precision and trailing zeroes when producing crossover digits', () => {
+    const previous = parseTick({ epoch: 1, quote: 100.2 }, 0.01);
+    const current = parseTick({ epoch: 2, quote: 100.24 }, 0.01);
+    expect([previous.digit, current.digit]).toEqual([0, 4]);
+    expect(evaluateDigitCrossover([previous, current], 'over3')).toMatchObject({ contract_type: 'DIGITOVER', barrier: 3 });
+    expect(parseTick({ epoch: 3, quote: 100.2 }, 0.001).digit).toBe(0);
+});
 
 afterEach(() => {
     jest.useRealTimers();

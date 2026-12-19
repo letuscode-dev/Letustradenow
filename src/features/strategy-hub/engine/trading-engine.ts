@@ -52,8 +52,10 @@ type ExecutedSignal = {
 export type TradingEngineSnapshot = {
     recovery: StrategyRecoverySnapshot | null;
     recovery_account_id: string | null;
-    active_contract: { account_id: string; amount: number; barrier?: number; contract_id: string; contract_type: string; currency: string; duration: number; purchased_at: number; symbol: string; strategy_name?: string } | null;
+    recovery_strategy_id: string | null;
+    active_contract: { account_id: string; amount: number; barrier?: number; contract_id: string; contract_type: string; currency: string; duration: number; is_recovery?: boolean; purchased_at: number; symbol: string; strategy_name?: string } | null;
     active_contract_id: string | null;
+    instant_recovery_pending: boolean;
     error: string | null;
     events: readonly EngineEvent[];
     history: readonly TradeHistoryRecord[];
@@ -93,6 +95,7 @@ export class TradingEngine {
     private pending_strategy_settings: EngineSettings['strategy_settings'] | null = null;
     private recovery: StrategyRecovery | null = null;
     private recovery_account_id: string | null = null;
+    private recovery_strategy_id: string | null = null;
     private recovery_balance_cap = 0;
     private error: EngineError | null = null;
     private events: EngineEvent[] = [];
@@ -103,6 +106,7 @@ export class TradingEngine {
     private readonly listeners = new Set<() => void>();
     private readonly now: () => number;
     private pending_purchase = false;
+    private instant_recovery_pending = false;
     private deferred_recovery: { parameters: ContractParameters; generation: number; settlement_started_at: number; finish_reporting: () => void } | null = null;
     private defer_notifications = false;
     private notification_pending = false;
@@ -128,6 +132,7 @@ export class TradingEngine {
         return {
             recovery: this.recovery?.snapshot || null,
             recovery_account_id: this.recovery_account_id,
+            recovery_strategy_id: this.recovery_strategy_id,
             active_contract: this.active_contract && (!this.recovery || this.active_contract.buy_price_confirmed) ? {
                 account_id: this.account?.loginid || '',
                 amount: this.active_contract.stake,
@@ -136,11 +141,13 @@ export class TradingEngine {
                 contract_type: this.active_contract.contract_type,
                 currency: this.active_contract.parameters.currency,
                 duration: this.active_contract.parameters.duration,
+                is_recovery: this.active_contract.is_recovery,
                 purchased_at: this.active_contract.purchased_at,
                 symbol: this.active_contract.parameters.symbol,
                 strategy_name: this.active_contract.strategy_name,
             } : null,
             active_contract_id: this.active_contract?.id || null,
+            instant_recovery_pending: this.instant_recovery_pending,
             error: this.error?.message || null,
             events: this.events,
             history: this.history,
@@ -219,6 +226,7 @@ export class TradingEngine {
         this.current_strategy = strategy;
         this.recovery = next_recovery;
         this.recovery_account_id = this.recovery ? account.loginid : null;
+        this.recovery_strategy_id = this.recovery ? strategy.id : null;
         this.recovery_balance_cap = account.balance;
         this.error = null;
         this.performance = { ...EMPTY_SESSION_PERFORMANCE };
@@ -423,6 +431,7 @@ export class TradingEngine {
         if (!this.gateway || !this.current_settings || !this.session.isCurrent(generation) || this.stop_requested || this.pending_purchase || this.unresolved_purchase) return;
 
         this.pending_purchase = true;
+        this.instant_recovery_pending = is_recovery;
         this.transition('PURCHASING');
         let purchase_sent = false;
         const balance_before_purchase = this.account?.balance ?? 0;
@@ -449,6 +458,7 @@ export class TradingEngine {
             }
         } finally {
             this.pending_purchase = false;
+            this.instant_recovery_pending = false;
             const deferred = this.deferred_recovery;
             this.deferred_recovery = null;
             if (deferred && !this.stop_requested && this.session.isCurrent(deferred.generation) && this.state_machine.state === 'SETTLING') {
